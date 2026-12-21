@@ -2,13 +2,11 @@
 
 from collections.abc import Sequence
 
-from muxtower.runtimes.spec import ANSI
 from muxtower.sessions.models import ConversationItem, ConversationItemKind
 from muxtower.side_chat.models import SideChatMessage, SideChatRole
 
 MAX_CONTEXT_ITEMS = 40
 MAX_CONTEXT_CHARS = 12_000
-MAX_SCREEN_CHARS = 8_000
 MAX_HISTORY_MESSAGES = 20
 MAX_HISTORY_CHARS = 12_000
 
@@ -16,8 +14,7 @@ INSTRUCTIONS = (
     "You are answering a side-chat question alongside an active coding-agent session. "
     "Use the session context, selected excerpt, and prior side-chat turns as reference. "
     "Answer concisely and clearly in Markdown, in the same language as the user's question. "
-    "You may use read-only file inspection and web search when needed to verify facts or code details, "
-    "but never modify files, run state-changing commands, or alter the workspace."
+    "Answer from the supplied context alone. No external tools are available."
 )
 
 
@@ -36,25 +33,15 @@ def _clip_tail(chunks: list[str], budget: int) -> str:
     return "\n\n".join(kept)
 
 
-def format_session_context(items: Sequence[ConversationItem], screen: str | None = None) -> str:
-    """Compact text view of the main session's recent turns (or plain terminal screen fallback)."""
+def format_session_context(items: Sequence[ConversationItem]) -> str:
+    """Only ordinary public prompt and reply text, after an explicit excerpt request."""
     chunks: list[str] = []
     for item in items[-MAX_CONTEXT_ITEMS:]:
         if item.kind == ConversationItemKind.PROMPT and item.text:
             chunks.append(f"User:\n{item.text.strip()}")
         elif item.kind == ConversationItemKind.REPLY and item.text:
             chunks.append(f"Assistant:\n{item.text.strip()}")
-        elif item.kind == ConversationItemKind.TOOL and (item.description or item.tool_name):
-            label = item.description or item.tool_name or ""
-            chunks.append(f"[Tool] {label.strip()}")
-    if chunks:
-        return _clip_tail(chunks, MAX_CONTEXT_CHARS)
-    if screen:
-        plain = ANSI.sub("", screen).strip()
-        if len(plain) > MAX_SCREEN_CHARS:
-            plain = "…" + plain[-(MAX_SCREEN_CHARS - 1) :]
-        return plain
-    return ""
+    return _clip_tail(chunks, MAX_CONTEXT_CHARS)
 
 
 def format_history(messages: Sequence[SideChatMessage]) -> str:

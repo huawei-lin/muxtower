@@ -6,7 +6,7 @@ export interface InboxProject {
   hue: number | null
 }
 
-/** What the Inbox needs from the rest of the app, composed by the route: the projects (in the owner's
+/** What Todo needs from the rest of the app, composed by the route: the projects (in the owner's
  *  order) and a session's name by its id (a handed item names who got it). */
 export interface InboxDirectory {
   projects: InboxProject[]

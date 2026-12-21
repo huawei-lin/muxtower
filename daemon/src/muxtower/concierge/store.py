@@ -42,5 +42,4 @@ class FileConciergeStore:
             return ConciergeState()
 
     def save(self, state: ConciergeState) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(asdict(state)))
+        write_private(self.path, json.dumps(asdict(state)))

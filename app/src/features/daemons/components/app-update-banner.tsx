@@ -16,7 +16,7 @@ export function useNewerDaemon(): string | null {
   return useQueries({
     queries: daemons.map((d) => ({
       queryKey: daemonKey(d.id, 'me'), // the same as the login check: one request a minute for both
-      queryFn: () => fetchDaemonMe(d),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchDaemonMe(d, signal),
       refetchInterval: CHECK_MS,
     })),
     combine: (results) => {

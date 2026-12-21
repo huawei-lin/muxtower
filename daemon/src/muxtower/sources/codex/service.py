@@ -77,6 +77,12 @@ class CodexSource:
 
     # --- the app-server's messages ------------------------------------------------------------
 
+    def _load_goal(self, thread_id: str, raw: dict[str, Any]) -> None:
+        try:
+            raw["goal"] = self.port.request("thread/goal/get", {"threadId": thread_id}).get("goal")
+        except (Conflict, Unavailable):
+            pass  # optional on older servers
+
     def _adopt(self, raw: dict[str, Any], turns: list[Any]) -> CodexThread:
         """Under the lock: a thread started or resumed here, with the turns it already has."""
         thread = self.threads.get(str(raw.get("id"))) or CodexThread(raw=raw)
@@ -113,6 +119,7 @@ class CodexSource:
                 continue
             found = resumed.get("thread")
             raw: dict[str, Any] = found if isinstance(found, dict) else {"id": thread_id}
+            self._load_goal(thread_id, raw)
             with self._lock:
                 self._adopt(raw, list(raw.get("turns") or resumed.get("turns") or []))
             kept.append(thread_id)

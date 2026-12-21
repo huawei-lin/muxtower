@@ -26,7 +26,7 @@ from muxtower.errors import Conflict, Invalid
 from muxtower.recovery.resumable import relaunch_of
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import ANSI, Runtime, RuntimeConfig
-from muxtower.sessions.interrupted import launch_options
+from muxtower.sessions.interrupted import RECOVERY_OPTIONS, launch_options
 from muxtower.sessions.launch import find, launch_args
 from muxtower.sessions.models import ForkSession, Session
 from muxtower.sessions.transcript_formats import agent_id_of
@@ -185,6 +185,8 @@ class ForkService:
             agent_id = self.recovery.resumability.main_agent(runtime.name, agent_id, account)
         if not agent_id:
             raise Conflict("this session has no conversation to fork yet")
+        if (policy := RECOVERY_OPTIONS.get(runtime.config.processes or "")) and not policy[1](agent_id):
+            raise Conflict("invalid conversation id")
 
         if saved_args is not None:
             base_options = launch_options(list(saved_args), runtime.config)

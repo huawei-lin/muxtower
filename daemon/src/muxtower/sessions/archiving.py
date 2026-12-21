@@ -57,11 +57,11 @@ class Archiver:
         seen.add(session_id)
         directory = self.directory
         session = directory.get(session_id)
+        seen.add(session.id)
         if session.archived_at and session.id != session_id:
             return self._bridge(session_id)
         if not session.capabilities.archive:
             raise Conflict("archiving is not available for this session")
-        seen.add(session.id)
         if not ends_when_archived(session):
             directory.hide(session.id, True)
             return False

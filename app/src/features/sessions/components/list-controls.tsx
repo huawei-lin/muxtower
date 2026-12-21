@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CheckCheck, MoreHorizontal, Rows3, Search, X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { CheckCheck, Rows3, Search, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { HeaderButton } from '@/components/ui/header-link'
 import {
@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { GROUPINGS, GROUP_LABEL, type GroupBy, type SessionQuery } from '../model/query'
+import { GROUP_OPTIONS, type GroupBy, type SessionQuery } from '../model/query'
 import { useMarkRead } from '../api/use-session-marks'
 import { folderName, type SessionEntry } from '../model/facets'
 import { scopeOf, scopeSearch, type ListSearch } from '../model/search'
@@ -49,24 +49,14 @@ export function SearchField({ search }: { search: ListSearch }) {
   )
 }
 
-export interface ListMenuMark {
-  count?: number
-  alert?: boolean
-  /** Plain-language summary appended to the trigger's accessible name and tooltip. */
-  label?: string
-}
-
 /** The list's view menu: how rows are grouped (remembered as the default), and marking what it shows
- *  read. When narrow, folded header controls (Inbox, Settings, Layout) can be passed via `extra` and
- *  their unread/alert signal surfaced on the trigger via `mark`. */
+ *  read. */
 export function ListMenu({
   query,
   unread,
   agents,
   accounts,
-  size = 'sm',
-  extra,
-  mark,
+  size,
 }: {
   query: SessionQuery
   unread: SessionEntry[]
@@ -74,31 +64,17 @@ export function ListMenu({
   agents: boolean
   accounts: boolean
   /** The header's control size (`useControlSize`), as its other icon buttons. */
-  size?: ControlSize
-  /** Overflow items folded in from the header when the pane is narrow. */
-  extra?: ReactNode
-  /** Aggregated badge/dot for folded items shown on the trigger button. */
-  mark?: ListMenuMark | null
+  size: ControlSize
 }) {
   const navigate = useNavigate()
   const setGroup = useListPrefs((s) => s.setGroup)
   const markRead = useMarkRead()
-  const count = mark?.count ?? 0
-  const alert = Boolean(mark?.alert)
-  const label = mark?.label ? `List options (${mark.label})` : 'List options'
-  const title = mark?.label ? label : extra ? 'More options' : 'Group by, mark read'
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <HeaderButton icon={extra ? <MoreHorizontal /> : <Rows3 />} label={label} title={title} size={size} count={count} alert={alert} />
+        <HeaderButton icon={<Rows3 />} label="List options" title="Group by, mark read" size={size} />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        {extra ? (
-          <>
-            {extra}
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
         <DropdownMenuLabel>Group by</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={query.group}
@@ -108,9 +84,9 @@ export function ListMenu({
             void navigate({ to: '.', search: (prev: ListSearch) => ({ ...prev, group }) })
           }}
         >
-          {GROUPINGS.filter((group) => (group !== 'account' || accounts) && (group !== 'agent' || agents)).map((group) => (
-            <DropdownMenuRadioItem key={group} value={group}>
-              {GROUP_LABEL[group]}
+          {GROUP_OPTIONS.filter((o) => !o.only || { agents, accounts }[o.only]).map((o) => (
+            <DropdownMenuRadioItem key={o.key} value={o.key} detail={o.detail}>
+              {o.label}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

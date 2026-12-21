@@ -1,3 +1,4 @@
+import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookPlus, History, Info, MessageSquarePlus, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
@@ -74,7 +75,7 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 import { SideChatButton } from '@/features/side-chat/components/side-chat-button'
 import { SideChatPanel } from '@/features/side-chat/components/side-chat-panel'
 import { useSideChatStore } from '@/features/side-chat/store'
-import { quoteOf } from '@/lib/quotes'
+import { quoteOf } from '@/features/terminal/quotes'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
@@ -180,7 +181,15 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const atPrompt = !!session.capabilities.holds_dialog_input && dialogShown
   const textDialog =
     session.pending?.takes_text && session.matched_rule ? { rule: session.matched_rule, login: !!session.pending.login } : undefined
-  const outgoing = useOutgoing(daemonId, session.id, hasConversation ? conversation.data : undefined, active, atPrompt)
+  const outgoing = useOutgoing(
+    daemonId,
+    session.id,
+    hasConversation ? conversation.data : undefined,
+    active,
+    atPrompt,
+    session.capabilities.shell_prefixes,
+    !!session.capabilities.submit_checked,
+  )
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
   const now = useSendNow(daemonId, session.id, session.queue)
@@ -198,6 +207,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
   useSeenWhileOpen(daemonId, session)
   const views = useRef<HTMLDivElement>(null)
+  useContainSelection(views)
   const addQuote = useDrafts((s) => s.addQuote)
   const setDraft = useDrafts((s) => s.setDraft)
   // Spoken words go into the message box after what is typed, to read before sending.
@@ -207,7 +217,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     setDraft(key, typed ? `${typed} ${said}` : said)
   })
   const writable = !session.archived_at && !session.offline && !session.interrupted_at
-  const canSideChat = Boolean(session.capabilities.side_chat && !session.offline && !session.interrupted_at)
+  const canSideChat = writable && !session.fresh_start && session.capabilities.side_chat
   const openSideChat = useSideChatStore((s) => s.open)
   // Live's chip stays while it fades out (`useLiveChipShown`): the box keeps its two rows until it has gone.
   const liveChipShown = useLiveChipShown(liveOn)
@@ -252,7 +262,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       })
       try {
         const encoded = await Promise.all(
-          (message.images ?? []).map(async (img) => ({ media_type: img.type, data: await base64(img.blob) })),
+          (message.images ?? []).map(async (img) => ({ media_type: img.type, data: await base64(img.blob, new AbortController().signal) })),
         )
         send.mutate(
           {
@@ -315,7 +325,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
               {canPinTab ? <PinTabButton daemonId={daemonId} sessionId={session.id} name={session.name} size={controlSize} /> : null}
               {phone ? null : <PlayButton {...play} size={controlSize} />}
-              {canSideChat ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={key} size={controlSize} /> : null}
+              {canSideChat ? (
+                <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={canSideChat || key} size={controlSize} />
+              ) : null}
               {screen && hasConversation ? (
                 <Segmented
                   aria-label="Show"
@@ -428,6 +440,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       queued={{ note: now.note, action: nowAction, detail: nowLine }}
                       source={{ daemonId, sessionId: session.id }}
                       working={session.state === 'busy'}
+                      goal={session.goal}
                       backgroundTasks={session.background_tasks}
                       scrollKey={canPinTab ? key : undefined}
                       onOpenFile={(target) => openPreviewFile(key, target)}
@@ -479,7 +492,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                 ? {
                     label: 'Side chat',
                     icon: MessageSquarePlus,
-                    onAction: (text) => openSideChat(key, quoteOf(text) || text.trim()),
+                    onAction: (text) => openSideChat(canSideChat || key, quoteOf(text) || text.trim()),
                   }
                 : null,
               writable && liveOn && dictation.available
@@ -557,7 +570,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         ) : null}
       </Pane>
       <FilePreviewDialog daemonId={daemonId} sessionId={session.id} path={previewPath} onClose={() => closePreviewFile(key)} />
-      <SideChatPanel daemonId={daemonId} sessionId={session.id} sessionKey={key} enabled={canSideChat} />
+      <SideChatPanel daemonId={daemonId} sessionId={session.id} sessionKey={canSideChat || key} enabled={!!canSideChat} />
     </div>
   )
 }

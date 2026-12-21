@@ -17,7 +17,7 @@ import { useSettingsPage } from '../model/use-settings-page'
 import { SUB_PAGES } from '../model/words'
 import { VendorMarksPanel } from './vendor-marks'
 import { Car } from './car'
-import { DaemonsHere } from './daemons-here'
+import { DaemonsHere, type OpenPairing } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
 import { PlanAccounts } from './plan-accounts'
@@ -30,6 +30,7 @@ import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
 const START_MODE_KEY = 'triggers.start_mode'
 
 export interface PanelProps {
+  onPair?: OpenPairing
   hubs: Daemon[]
   hub?: Daemon
   settings?: MachineSettings

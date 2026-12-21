@@ -20,27 +20,20 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
-from muxtower.agents.codex.metadata import rollout_parent
+from muxtower.agents.codex.goals import goal_label
+from muxtower.agents.codex.metadata import classify, indexed, managed_path, query, rollout_parent
 from muxtower.agents.home import within
-from muxtower.infra.procfs import (
-    Children,
-    all_commands,
-    argv_of,
-    cwd_of,
-    family,
-    open_files,
-    process_alive,
-    start_ticks,
-    started_at,
-)
+from muxtower.infra.file_version import FileVersion
+from muxtower.infra.pane_reads import once_per_pane
+from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
 SEARCH_DEPTH = 3
 THREAD_ID = re.compile(r"rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-STATE_DB = "state_5.sqlite"
 SHARED_TTL_SECONDS = 3.0  # an answer is kept this long when no thread was found, FOUND_TTL_SECONDS when one was
 FOUND_TTL_SECONDS = 10.0
 FORGET_SECONDS = 120.0  # an answer for a pane nobody has asked about for this long is dropped
@@ -67,62 +60,69 @@ def runs_embedded(argv: list[str]) -> bool:
 
 class CodexProcesses:
     def __init__(self, codex_home: Path, proc: Path = Path("/proc"), shared: bool = True, *, binary: str) -> None:
+        self._cached = lru_cache(maxsize=256)(classify)
         self.binary = binary  # the runtime's executable (`RuntimeConfig.binary`): which processes are its clients
         self.home = codex_home  # the Codex runtime's home (`agents/home.py` runtime_home)
-        self.sessions = str(self.home / "sessions") + os.sep
         self.proc = proc
         self.shared = shared  # the threads of the shared app-server can be driven from here (`SharedCodexSource`)
         self._found: dict[int, tuple[float, tuple[str, str] | None]] = {}  # pane pid -> (when, thread)
-        self._rollouts: dict[int, tuple[float, str | None, str | None]] = {}  # pane pid -> (when, rollout, ticks)
-        self._seen: tuple[float, dict[int, list[str]], set[str]] = (-SHARED_TTL_SECONDS, {}, set())
+        self._seen: tuple[float, dict[int, list[str]], set[Path]] = (-SHARED_TTL_SECONDS, {}, set())
+
+    def _session_file(self, path: str) -> Path | None:
+        """The kernel names an open file by its real path. The database and home may use a symlink.
+        Compare their targets, keeping both the sessions directory and the file inside this account."""
+        try:
+            root = self.home.resolve(strict=True)
+            sessions = (root / "sessions").resolve(strict=True)
+            if sessions == root or not sessions.is_relative_to(root):
+                return None
+            target = Path(path).resolve(strict=True)
+            return target if target.is_relative_to(sessions) and target.is_file() else None
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    def _classification(self, path: str) -> tuple[str | None, bool]:
+        try:
+            return self._cached(FileVersion.of(path, os.stat(path)))
+        except (OSError, ValueError):
+            return None, False
+
+    def main_hint(self, home: str, path: str) -> str | None:
+        return self._classification(path)[0] if managed_path(home, path) else None
+
+    @once_per_pane
+    def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]:
+        """An attachment may be open after the first main file and before its first hook."""
+        pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))
+        mains = []
+        side = False
+        for path in open_files(pids, self.proc):
+            if not path.endswith(".jsonl") or not THREAD_ID.search(path) or not self._session_file(path):
+                continue
+            main, attachment = self._classification(path)
+            if main:
+                mains.append(path)
+            side |= attachment
+        return tuple(mains), side
+
+    def only_root(self, pane_pid: int, thread: str) -> bool | None:
+        """Unlike `open_threads`, an incomplete, unnamed or helper file of the account makes it unknown (None)."""
+        found, others = False, False
+        for path in open_files(list(family(pane_pid, Children(self.proc), SEARCH_DEPTH)), self.proc):
+            if not path.endswith(".jsonl") or not self._session_file(path):
+                continue
+            main = self._classification(path)[0]
+            if main is None:
+                return None
+            found, others = found or main == thread, others or main != thread
+        return not others if found else None
 
     def _rollout(self, pane_pid: int) -> str | None:
-        """The rollout file the pane's Codex holds open, if it runs one (cached per pane pid)."""
-        if not (self.home / "sessions").is_dir():
-            return None
-        now = time.monotonic()
-        if len(self._rollouts) > 512:
-            for gone in [p for p, (at, _, _) in self._rollouts.items() if now - at > FORGET_SECONDS]:
-                del self._rollouts[gone]
-        ticks = start_ticks(pane_pid, self.proc)
-        cached = self._rollouts.get(pane_pid)
-        if cached is not None:
-            at, rollout, cached_ticks = cached
-            ttl = FOUND_TTL_SECONDS if rollout else SHARED_TTL_SECONDS
-            if (
-                now - at < ttl
-                and cached_ticks == ticks
-                and process_alive(pane_pid, self.proc)
-                and (rollout is None or os.path.isfile(rollout))
-            ):
-                return rollout
-        pids = list(family(pane_pid, Children(self.proc), SEARCH_DEPTH))
-        found = next(
-            (
-                f
-                for f in open_files(pids, self.proc)
-                if f.startswith(self.sessions)
-                and THREAD_ID.search(f)
-                and within(self.home, f)
-                and rollout_parent(f) is None
-            ),
-            None,
-        )
-        if process_alive(pane_pid, self.proc):
-            self._rollouts[pane_pid] = (now, found, ticks)
-        return found
+        mains, _ = self.open_threads(pane_pid)
+        return mains[0] if mains else None
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
-        database = self.home / STATE_DB
-        if not within(self.home, database):
-            return []
-        try:
-            # closed here: `with` on a connection only ends its transaction, and each one left to the garbage
-            # collector keeps the database and its WAL open (macOS gives a process 256 files)
-            with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=1)) as db:
-                return db.execute(sql, args).fetchall()
-        except sqlite3.Error:
-            return []
+        return query(self.home, sql, args)
 
     def _tui(self, pane_pid: int) -> int | None:
         """The pane's interactive `codex` process (not an app-server or a hook relay)."""
@@ -131,13 +131,17 @@ class CodexProcesses:
                 return pid
         return None
 
-    def _clients(self) -> tuple[dict[int, list[str]], set[str]]:
+    def _clients(self) -> tuple[dict[int, list[str]], set[Path]]:
         """Every Codex someone types into on this machine, and the rollouts those hold open themselves (those
         threads are theirs, not the shared app-server's). Looked at once for all panes, every few seconds."""
         at, clients, held = self._seen
         if time.monotonic() - at >= SHARED_TTL_SECONDS:
             clients = {pid: argv for pid, argv in all_commands(self.proc).items() if is_codex_client(argv, self.binary)}
-            held = {f for f in open_files(clients, self.proc) if f.startswith(self.sessions)}
+            held = {
+                target
+                for f in open_files(clients, self.proc)
+                if f.endswith(".jsonl") and (target := self._session_file(f)) is not None
+            }
             self._seen = (time.monotonic(), clients, held)
         return clients, held
 
@@ -148,14 +152,14 @@ class CodexProcesses:
             del self._found[gone]
         at, found = self._found.get(pane_pid, (-FOUND_TTL_SECONDS, None))
         if now - at < (FOUND_TTL_SECONDS if found else SHARED_TTL_SECONDS):
+            if found and (not within(self.home, found[1]) or self._classification(found[1])[0] != found[0]):
+                return None
             return found
         found = self._lookup(pane_pid, screen)
         self._found[pane_pid] = (now, found)
         return found
 
     def _lookup(self, pane_pid: int, screen: str) -> tuple[str, str] | None:
-        if not (self.home / STATE_DB).is_file():
-            return None
         pid = self._tui(pane_pid)
         if pid is None:
             return None
@@ -170,7 +174,7 @@ class CodexProcesses:
                 if rows
                 and os.path.isfile(str(rows[0][1]))
                 and within(self.home, str(rows[0][1]))
-                and rollout_parent(str(rows[0][1])) is None
+                and self._classification(str(rows[0][1]))[0] == named
                 else None
             )
         started = started_at(pid, self.proc) or 0.0
@@ -184,7 +188,9 @@ class CodexProcesses:
         rows = [
             r
             for r in rows
-            if str(r[1]) not in held and within(self.home, str(r[1])) and rollout_parent(str(r[1])) is None
+            if (target := self._session_file(str(r[1]))) is not None
+            and target not in held
+            and self._classification(str(r[1]))[0] == r[0]
         ]
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
@@ -226,6 +232,23 @@ class CodexProcesses:
         name = next((str(v).strip() for v in row or () if v and str(v).strip()), None)
         return name[:80] if name else None
 
+    def goal_for(self, transcript: str) -> str | None:
+        """The goal belongs to one thread and account. Older installs have no goal store."""
+        match = THREAD_ID.search(transcript)
+        if not match or not managed_path(str(self.home), transcript):
+            return None
+        database = self.home / "goals_1.sqlite"
+        if not database.is_file() or not within(self.home, database):
+            return None
+        try:
+            with closing(sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
+                row = db.execute(
+                    "SELECT status, substr(objective, 1, 2048) FROM thread_goals WHERE thread_id = ?", (match[1],)
+                ).fetchone()
+        except sqlite3.Error:
+            return None
+        return goal_label(*row) if row else None
+
     def transcript_for(self, agent_id: str) -> str | None:
         # A session kept before helpers were filtered may still name a child.
         seen: set[str] = set()
@@ -240,9 +263,8 @@ class CodexProcesses:
     def _path(self, agent_id: str) -> str | None:
         if not UUID.fullmatch(agent_id):
             return None
-        rows = self._query("SELECT rollout_path FROM threads WHERE id = ?", (agent_id,))
-        for (raw,) in rows:
-            path = Path(str(raw))
+        if raw := indexed(str(self.home), agent_id, timeout=1):
+            path = Path(raw)
             if path.is_file() and path.resolve().is_relative_to(self.home.resolve()):
                 return str(path)
         for directory in ("sessions", "archived_sessions"):

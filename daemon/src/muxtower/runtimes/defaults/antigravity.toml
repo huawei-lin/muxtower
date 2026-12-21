@@ -1,33 +1,21 @@
-# Antigravity CLI (the `agy` TUI). Sessions muxtower starts report through Antigravity's command hooks
-# (hooks/antigravity.py); these screen rules handle permission/trust dialogs (which have no dedicated
-# hook event yet), adopted panes, and cross-checks. Rules are tried in order, first match wins.
-# Override by copying this file to ~/.config/muxtower/runtimes/antigravity.toml.
 name = "antigravity"
 label = "Antigravity CLI"
-icon = "triangle.svg"  # a generic shape, not a vendor's mark (docs/agents.md › Marks)
 binary = "agy"
-hooks = "antigravity"
-plan = "antigravity"
-processes = "agy"
-transcript = "agy-jsonl"
-trigger_start_mode = "auto"
-default_state = "idle"
-# Auto-approve (a session's switch) answers only these. Never a trust prompt (needs_trust):
-# trusting is the owner's own security decision, answered from the phone.
-auto_approve_states = ["needs_permission"]
-resume = ["--conversation"]
+icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
+resume = ["--conversation"]
 fork_command = "/fork"
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
 # Pasting an image path attaches it above the divider, leaving the text box empty so Enter is ignored.
 image_only_text = "[Image]"
-option_values = [
-  "--add-dir", "--agent", "--conversation", "--effort", "-i", "--input-format", "--json-schema",
-  "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
-  "--prompt-interactive", "-r", "--resume", "--settings",
-]
+default_state = "unknown"
+transcript = "agy-jsonl"
+processes = "agy"
+hooks = "agy-events"
+plan = "antigravity"
+option_values = ["--mode", "--model", "--effort"]
 model_args = ["--model", "{model}"]
 model_options = ["--model"]
 model_discovery = "cli-table"
@@ -35,148 +23,21 @@ models_command = ["models"]
 effort_args = ["--effort", "{effort}"]
 effort_options = ["--effort"]
 default_effort = "high"
-# Its input box between two full-width rules (`> ` inside horizontal borders), or a bare `>\n───\n? for shortcuts`.
-# While it shows, no dialog is up: Antigravity dialogs replace the input box, so words quoted in the conversation,
-# typed into a multi-line input box, or shown in an inline slash/mention autocomplete popup ("tab Complete") below
-# the box are never a dialog.
-prompt = '^─{8,}[^\n]*\n>[^\n]*(?:\n(?![ \t]*[●⏺○✻✢✳✶✽*─])[^\n]*)*\n─{8,}[^\n]*(?:(?:\n(?![ \t]*(?:[>❯]|↑/↓|Run\s+this|Allow\s+|Accept\s+this))[^\n]*){0,12}|(?:\n(?![ \t]*(?:Run\s+this|Allow\s+|Accept\s+this|Do\s+you\s+trust|Requesting\s+permission|Select\s+login|Approve\s+plan|Question\s+\d|↑/↓))[^\n]*){1,16}\n[ \t]*↑/↓[ \t]+Navigate[^\n]*\btab[ \t]+Complete[^\n]*(?:\n[^\n]*){0,3})\Z|^>[^\n]*\n─{8,}[^\n]*\n[ \t]*\?[ \t]+for[ \t]+shortcuts(?:[ \t][^\n]*)?\Z'
-prompt_last_lines = 35
-busy_stale_seconds = 60
-busy_stale_hidden_seconds = 600
+auto_approve_states = []
+busy_stale_seconds = 20
 
-[[rules]]
-# Remote SSH OAuth flow: pasting the browser authorization code.
-name = "login-code"
-state = "needs_answer"
-takes_text = true
-login = true
-replaces_prompt = true
-last_lines = 15
-pattern = '[Pp]aste\s+the\s+authorization\s+code\s+below:|Enter\s+the\s+authorization\s+code:'
-
-[[rules]]
-# First launch when not signed in: choose Google OAuth or Google Cloud project.
-name = "first-start-sign-in"
-state = "needs_answer"
-pattern = 'Welcome\s+to\s+the\s+Antigravity\s+CLI\.\s+You\s+are\s+currently\s+not\s+signed\s+in\.|Select\s+login\s+method:.*↑/↓\s+Navigate\s*·\s*enter\s+Select'
-last_lines = 30
-
-[[rules]]
-# First-run onboarding wizard: color scheme picker (preview includes a simulated tool error).
-name = "theme"
-state = "needs_trust"
-pattern = '(?m)^Choose your color scheme:'
-last_lines = 35
-
-[[rules]]
-# Onboarding Terms of Service / Data Use consent. Leave consent to the owner in the terminal.
-name = "consent"
-state = "needs_trust"
-pattern = '(?im)^\s*(?:Terms of Service|Data Use)\s*$'
-last_lines = 35
-
-[[rules]]
-# Workspace trust prompt when opening an untrusted project folder.
-name = "workspace-trust"
-state = "needs_trust"
-pattern = '(?m)^[ \t]*Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?[^\n]*(?:\n[^\n]*){0,10}\n[ \t]*[>❯][ \t]*(?:\d+\.[ \t]+)?(?:Yes|No)\b|(?m)^Do you trust the contents of this project\?$'
-last_lines = 20
-
-[[rules]]
-# Tool / command / file / network permission confirmation dialogs.
-name = "tool-permission"
-state = "needs_permission"
-pattern = '(?m)^[ \t]*(?:Allow\s+(?:access\s+to\s+this\s+(?:file|URL)|creation\s+of\s+this\s+file|calling\s+this\s+tool|administrator\s+elevation|all\s+network\s+access|agent\s+to\s+access\s+files)|Run\s+this\s+command\?|Accept\s+this\s+file\s+edit\?)[^\n]*(?:\n[^\n]*){0,18}\n[ \t]*[>❯][ \t]*(?:\d+\.[ \t]+)?(?:Yes|No|Allow|Deny|Accept|Reject)\b'
-last_lines = 25
-
-[[rules]]
-# Fallback matcher for permission choice lists (numbered or unnumbered).
-name = "tool-permission-choices"
-state = "needs_permission"
-pattern = '(?m)^[ \t]*[>❯]?[ \t]*(?:\d+\.[ \t]+)?Yes,\s*(?:allow\s+(?:tool\s+call|access|creation|command|this)|accept\s+this\s+change|and\s+always\s+allow|run\s+(?:this\s+)?command)'
-last_lines = 15
-
-[[rules]]
-# Plan review approval prompt.
-name = "plan-review"
-state = "plan_review"
-pattern = '(?m)^[ \t]*[>❯]?[ \t]*(?:\d+\.[ \t]+)?Approve\s+plan\b'
-last_lines = 15
-
-[[rules]]
-# Agent ask_question prompt ("Question 1/1: ..." with "esc Skip"): typing in the message box skips it and sends the message.
-name = "question"
-state = "needs_answer"
-dismiss_on_input = true
-pattern = 'Question\s+\d+/\d+:.*↑/↓\s+Navigate|↑/↓\s+Navigate\s*·[^\n]*\besc\s+Skip\b'
-last_lines = 40
-
-[[rules]]
-# Other interactive selection menus (/model, /settings, etc. with navigation footer).
-# Exclude inline input autocomplete popups ("↑/↓ Navigate · enter Select · tab Complete").
-name = "dialog-menu"
-state = "needs_answer"
-kind = "dialog"
-pattern = '↑/↓\s+Navigate\s*·(?![^\n]*\btab\s+Complete\b)'
-last_lines = 6
-
-[[rules]]
-# Active Braille spinner right above the input box (e.g. "⣯  Generating...", "⣻  Running command... 3s"):
-# still shown when a queued message replaces "esc to cancel" with "Press up to edit queued messages",
-# never while the idle "? for shortcuts" footer is showing at the bottom.
-name = "working-spinner"
-state = "busy"
-pattern = '(?m)^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+\S[^\n]*(?:\n(?![ \t]*\?[ \t]+for[ \t]+shortcuts\b)[^\n]*)*\Z'
-last_lines = 15
-
-[[rules]]
-# Active generation / tool execution indicator in the bottom status bar (or side-question thinking
-# prompt); restricted to the bottom lines so a reply mentioning "esc to cancel" never keeps it busy,
-# and ignored when paired with an inline autocomplete popup footer ("↑/↓ Navigate ... tab Complete").
-name = "working"
-state = "busy"
-pattern = '(?m)\A(?!(?:[^\n]*\n){0,2}[ \t]*↑/↓\s+Navigate[^\n]*\btab\s+Complete\b)(?:[^\n]*\n){0,2}[ \t]*(?:[Ee]sc\s+to\s+(?:cancel|interrupt|can…|inter…)|Thinking(?:\.\.\.|…)[ \t]+\([^)\n]*[Ee]sc\s+to\s+cancel\))'
-last_lines = 3
-
-[context]
-detail = [
-  '(?m)^[ \t]*Run\s+this\s+command\?[^\n]*\n(?:[^\n]*\n){0,8}?[ \t]*([^\n]+)',
-  '(?m)^[ \t]*((?:Allow\s+(?:access|creation|calling|administrator|all\s+network|agent)|Accept\s+this\s+file\s+edit)[^\n]*)',
-]
-
-[menu]
-cursor = ">"
-other_cursors = ["❯"]
-
-[approve]
-default = ['^Yes\b']
-toggle_key = "Space"
-
-[approve.prefer]
-needs_permission = [
-  '^Yes,\s*(?:allow\s+(?:tool\s+call|access|creation)|accept\s+this\s+change)\b',
-  '^Yes,\s*(?:run|proceed)\b',
-  '^Yes\b',
-]
-# Trusting is the owner's: nothing is recommended or picked for them (pending.recommended null).
-needs_trust = []
-plan_review = ['^Approve\b', '^Yes\b']
-needs_answer = []
-
-[deny]
-send = [{ key = "Escape" }]
-
-[busy_input]
-# While working (under Antigravity's default queuedMessages = "queue"), Enter queues and Alt+m steers.
-steer = [{ key = "M-m" }]
+# The box may have a task strip or completions below it. Also guard a wrapped draft whose
+# bottom border has yet to redraw. The queue footer exception lets us report workspace
+# trust. A retained queue still has a second ">" and requires answering in the terminal:
+# a single capture cannot tell retained history from a redraw of the queued composer.
+prompt = '^(?:─{8,} *\n>|>(?=[^\n]*\n─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
+prompt_last_lines = 1000
 
 [background_tasks]
-# Running background commands, timers, and subagents shown in the tray below the input box
-# (e.g. "  ● [10:08:47] for host in lightsail mac-mini m... running",
-#       "  ● [10:05:45] 16m timer running",
-#       "  ● Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon  Generating · 20m42s").
+goal = '^[ \t]*[●⏺○]?[ \t]*Goal:[ \t]+(\S.*)$'
+require_prompt = true
 lines = [
-  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+((?:\[\d{2}:\d{2}:\d{2}\][ \t]+)?\S[^\n]*?\b(?i:running|waiting|in[ \t]+progress)\b[^\n]*)$',
+  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+(?!Goal:)((?:\[\d{2}:\d{2}:\d{2}\][ \t]+)?\S[^\n]*?\b(?i:running|waiting|in[ \t]+progress)\b[^\n]*)$',
   '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+(Agent\([^\n]+\)(?:[ \t]+·[ \t]+|[ \t]{2,})(?![^\n]*\b(?i:idle|done|completed|finished|failed|stopped|cancell?ed|exited|killed)\b)\S[^\n]*|Agent\([^\n]+(?:…|\.\.\.))$',
 ]
 fallback = [
@@ -190,20 +51,130 @@ keeps_busy_patterns = [
 ]
 last_lines = 12
 
-# Out-of-band side chat (`side_chat/`): single-turn print mode in the session's folder (read-only + web search).
-[side_chat]
-args = [
-  "--disable-slash-commands",
-  "--output-format", "text",
-  "--print-timeout", "120s",
-  "-p={prompt}",
-]
-input = "arg"
-output = "stdout"
-timeout_seconds = 120
+[menu]
+cursor = ">"
+rule_only = true
 
-# Permission modes a session can be started in, least to most permissive (`--mode` or bypass).
-# Without one, Antigravity CLI's own settings.json decides.
+[approve]
+default = []
+
+# Only a complete dialog with a "choices" group exposes manual arrow/Enter actions.
+# Login, onboarding and trust stay in the terminal, including cancellation.
+[[rules]]
+name = "sign-in"
+state = "needs_answer"
+login = true
+deny = []
+last_lines = 8
+pattern = '(?m)^Select login method:\n[> ] 1\. Google OAuth\n[> ] 2\. Use a Google Cloud project\n\n  ↑/↓ Navigate · enter Select\Z'
+
+[[rules]]
+name = "workspace"
+state = "needs_trust"
+deny = []
+last_lines = 12
+pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trust this folder\n[> ] No, exit\n\n?  ↑/↓ Navigate · enter Confirm\Z'
+
+[[rules]]
+name = "file-edit"
+state = "needs_permission"
+last_lines = 6
+pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change\n[> ] 2\. No, reject this change)\n\n  ↑/↓ Navigate · f full diff\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Accept this file edit\?)$']
+
+[[rules]]
+name = "tool-permission"
+state = "needs_permission"
+last_lines = 10
+pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow tool call\n(?:[> ] [23]\. Yes, and always allow tool [^\n]+\n){0,2}[> ] [234]\. No, deny tool call(?:\n[> ] [3-6]\. No, and always deny tool [^\n]+){0,2})\n\n  ↑/↓ Navigate · tab Amend\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Allow calling this tool\?)$']
+
+[[rules]]
+name = "command"
+state = "needs_permission"
+last_lines = 8
+pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command\n(?:[> ] [23]\. Yes, and always allow [^\n]+\n){0,2}[> ] [234]\. No, cancel)\n\n  ↑/↓ Navigate · tab Amend · ctrl\+g edit/expand command\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Run this command\?)$']
+
+[[rules]]
+name = "question"
+state = "needs_answer"
+last_lines = 13
+pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*){1,8})\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^Question 1/1: ([^\n]+)\n[> ] 1\. ']
+
+# The quota dialog draws under the input box, which stays above it. Each choice has its description on
+# the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.
+[[rules]]
+name = "quota-limit"
+state = "needs_answer"
+kind = "dialog"
+below_prompt = true
+choice_lines = 2
+last_lines = 16
+pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] \S[^\n]*\n  \S[^\n]*(?:\n[> ] \S[^\n]*\n  \S[^\n]*){1,3})\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+detail = ['(?m)^(Quota limit reached[^\n]*)$']
+resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
+# The turn ended on the quota banner (the dialog closed, or not yet drawn): the last thing above the box.
+# A prompt typed after it (">") is a new turn.
+[[rules]]
+name = "quota-banner"
+state = "error"
+above_prompt = true
+last_lines = 10
+pattern = '(?m)^▲ You(?:\x27|’)ve reached your [^\n]*(?:\n(?![>▲])[^\n]*){0,6}\Z'
+detail = ['(?m)^▲ ([^\n]+)']
+resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
+# Captured on 1.5.31. The preview includes a simulated tool error.
+[[rules]]
+name = "theme"
+state = "needs_trust"
+deny = []
+pattern = '(?m)^Choose your color scheme:'
+
+[[rules]]
+name = "consent"
+state = "needs_trust"
+deny = []
+pattern = '(?im)^\s*(?:Terms of Service|Data Use)\s*$'
+
+# A completion list belongs to the composer, even with a cancel hint below it.
+[[rules]]
+name = "generating-with-completions"
+state = "busy"
+last_lines = 20
+pattern = '(?m)^[\u2801-\u28ff]  Generating\.\.\.\n─{8,}\n>[^\n]*\n─{8,}\n(?:[> ][^\n]*\n){1,12}\n  ↑/↓ Navigate · enter Select · tab Complete\n *esc to cancel(?:  +[^\n]+)?\Z'
+
+[[rules]]
+name = "completions"
+state = "idle"
+last_lines = 18
+pattern = '(?m)^─{8,}\n(?:[> ][^\n]*\n){1,12}\n  ↑/↓ Navigate · enter Select · tab Complete\n *esc to cancel(?:  +[^\n]+)?\Z'
+
+[[rules]]
+name = "working"
+state = "busy"
+last_lines = 1
+pattern = '^ *(?:[Ee]sc to (?:cancel|interrupt)(?: |$)|Thinking(?:\.\.\.|…) \(Enter/Esc to cancel\)$)'
+
+[[rules]]
+name = "ready"
+state = "idle"
+last_lines = 5
+pattern = '(?m)^>[^\n]*\n─{8,}\n(?:  ● \[\d\d:\d\d:\d\d\] [^\n]+\n─{8,}\n)?\? for shortcuts(?: [^\n]*)?\Z'
+
+# A queued follow-up replaces the cancel hint. Require the spinner and queue directly above the empty box.
+[[rules]]
+name = "queued-generation"
+state = "busy"
+last_lines = 6
+pattern = '^[\u2801-\u28ff]  Generating\.\.\.\n▸ [^\n]+\n─{8,}\n> *\n─{8,}\n *Press up to edit queued messages$'
+
+# No trigger or launch override. Without a selection the CLI uses its own settings.
 [[permission_modes]]
 id = "plan"
 label = "Plan first"
@@ -216,14 +187,8 @@ args = ["--mode", "accept-edits"]
 
 [[permission_modes]]
 id = "auto"
-label = "Auto"
+label = "Auto (requires sandbox)"
 args = ["--mode", "auto"]
-usual = true
-
-[[permission_modes]]
-id = "bypass"
-label = "Bypass permissions"
-args = ["--dangerously-skip-permissions"]
 dangerous = true
 
 [[effort_levels]]

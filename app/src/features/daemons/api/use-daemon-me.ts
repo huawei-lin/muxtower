@@ -1,36 +1,41 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, createDaemonClient, unwrap } from '@/lib/api/client'
-import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
+import { useDaemon, useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 
 const LOGIN_CHECK_MS = 60_000
 
-/** Keeps the locally saved daemon label aligned when the server's name changes (`config.toml` / hostname). */
-function syncDaemonName(id: string, name: string | undefined) {
-  if (!name) return
-  const current = useDaemonsStore.getState().daemons.find((d) => d.id === id)
-  if (current && !current.via && current.name !== name) useDaemonsStore.getState().update(id, { name })
-}
-
-export async function fetchDaemonMe(daemon: Daemon) {
-  const me = unwrap(await createDaemonClient(daemon).GET('/v1/me'))
-  syncDaemonName(daemon.id, me.daemon_name)
+/** Only an automatic label follows renames. An old label must first match the name we observe. */
+export async function fetchDaemonMe(daemon: Daemon, signal: AbortSignal, client = createDaemonClient(daemon)) {
+  const me = unwrap(await client.GET('/v1/me', { signal }))
+  const name = me.daemon_name
+  const store = useDaemonsStore.getState()
+  // Re-pairing, rejection, removal and newer label writes all replace the immutable entry.
+  if (
+    !signal.aborted &&
+    typeof name === 'string' &&
+    name.trim() &&
+    !daemon.via &&
+    !daemon.preset &&
+    !daemon.rejected &&
+    store.daemons.includes(daemon)
+  ) {
+    if (daemon.followName && daemon.name !== name) store.update(daemon.id, { name })
+    else if (daemon.followName === undefined && daemon.name === name) store.update(daemon.id, { followName: true })
+  }
   return me
 }
 
 /** Confirms a daemon is reachable and accepts the stored token. */
 export function useDaemonMe(daemonId: string) {
+  const daemon = useDaemon(daemonId)
   const client = useDaemonClient(daemonId)
   return useQuery({
     queryKey: daemonKey(daemonId, 'me'),
     enabled: client !== null,
-    queryFn: async () => {
-      const me = unwrap(await client!.GET('/v1/me'))
-      syncDaemonName(daemonId, me.daemon_name)
-      return me
-    },
+    queryFn: ({ signal }) => fetchDaemonMe(daemon!, signal, client!),
     staleTime: LOGIN_CHECK_MS, // not asked again for each session opened: checked every minute while shown
   })
 }
@@ -42,7 +47,7 @@ export function useExpiredLogins(): Daemon[] {
   return useQueries({
     queries: daemons.map((d) => ({
       queryKey: daemonKey(d.id, 'me'),
-      queryFn: () => fetchDaemonMe(d),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchDaemonMe(d, signal),
       refetchInterval: LOGIN_CHECK_MS,
     })),
     combine: (results) => daemons.filter((_, i) => results[i].data?.claude_login_expired),

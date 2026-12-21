@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Inbox } from 'lucide-react'
+import { ListChecks } from 'lucide-react'
 import { look, ink } from '@/components/ui/intents'
 import { navItemClass } from '@/components/ui/nav'
 import { SettingsEntry } from '@/features/daemons/components/settings-entry'
@@ -41,14 +41,14 @@ export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   )
 }
 
-/** The Inbox, first in the sidebar on a line of its own: it is no scope of the session list (every entry under
- *  it is). No count: it is the owner's notes and to-dos, not a queue (a due reminder comes as a push, and
+/** Todo, first in the sidebar on a line of its own: it is no scope of the session list (every entry under
+ *  it is). No count (a due reminder comes as a push and
  *  shows as due inside it). */
 function InboxEntry({ replace }: { replace: boolean }) {
   return (
     <Link to="/inbox" replace={replace} className={navItemClass}>
-      <Inbox aria-hidden />
-      <span className="truncate">Inbox</span>
+      <ListChecks aria-hidden />
+      <span className="truncate">Todo</span>
     </Link>
   )
 }

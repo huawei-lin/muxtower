@@ -23,6 +23,7 @@ from muxtower.inbox.service import FROM as INBOX
 from muxtower.infra.db import Database
 from muxtower.mcp.caller import CALLER, UNKNOWN, Caller
 from muxtower.mcp.team_tools import TaskArgs
+from muxtower.mcp.tool import Tool
 from muxtower.nodes.asked import _team_tool
 from muxtower.nodes.client import HubClient
 from muxtower.runtimes.spec import RuntimeConfig
@@ -57,6 +58,11 @@ REFUSED = "muxtower refuses text that starts a line with '!' into"
         "\uff01ls",  # a CJK input method's full-width "！" (NFKC: "!")
         "\u3000\uff01ls",  # after an ideographic space
         "ok\n\ufe57ls",  # a small "﹗"
+        "\ufeff!ls",  # a byte-order mark first: a prompt may drop it (format characters count as nothing)
+        "\u200b\u2060 !ls",  # zero-width space, word joiner
+        "ok\n\u200d!ls",  # on a later line, after a zero-width joiner
+        "clear it\x15\ufeff!ls",  # after a control character
+        "clear it\x1b\u200b\u2060 !ls",
     ],
 )
 def test_a_line_that_would_start_with_the_prefix_is_found(text: str) -> None:
@@ -259,7 +265,7 @@ def _hub_caller(params: dict[str, object]) -> Caller:
         seen.append(CALLER.get())
         return ""
 
-    tools: Any = SimpleNamespace(tools={"send_task": SimpleNamespace(args=TaskArgs, run=run)})
+    tools: Any = SimpleNamespace(tools={"send_task": Tool("send_task", "", TaskArgs, run)})
     contextvars.copy_context().run(
         _team_tool, tools, "build-box", {"tool": "send_task", "arguments": {"to": "x", "text": "y"}, **params}
     )

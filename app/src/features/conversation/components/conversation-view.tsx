@@ -5,7 +5,8 @@ import { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget 
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
-import { conversationMedia, itemMediaPaths } from '../model/gallery'
+import { conversationMedia, nextReply } from '../model/gallery'
+
 import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
 import { conversationRows, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
@@ -13,14 +14,14 @@ import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, Tool
 import { FilePreviewDialog } from './file-preview-dialog'
 import { filePreviewKey, useFilePreviewStore } from '../file-preview-store'
 import { NextStepCard } from './next-step-card'
-import { TeamGroupRow, TeamPrompt } from './team-group'
+import { TeamCardPart, TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, senderOf, teamKey } from '../model/team'
 import { useTeamOpen } from '../team-open'
-import { groupCard, ink, look } from '@/components/ui/intents'
+import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { Banner } from '@/components/ui/banner'
-import { Spinner } from '@/components/ui/indicators'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Spinner } from '@/components/ui/indicators'
 import { useHoldSelection } from '@/components/ui/use-hold-selection'
 import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
@@ -49,6 +50,17 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
 const rowHas = (row: Row, seq: number) =>
   row.kind === 'team' ? false : row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq
 
+const timerLabel = /^(?:\[\d\d:\d\d:\d\d\] )?\d[\dhms. ]* (?:timers?|cron(?: jobs?)?)(?: running)?$/i
+
+function StatusLine({ text, spinning = false }: { text: string; spinning?: boolean }) {
+  return (
+    <li className={`${ink.codeMeta} flex items-center gap-2`}>
+      {spinning ? <Spinner className="size-3 shrink-0" /> : <span aria-hidden className="size-3 shrink-0" />}
+      <span className="min-w-0 truncate">{text}</span>
+    </li>
+  )
+}
+
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
  *  was sent and is not in it yet (`pending`), or else the next step the agent offers (`onReply` sends a
  *  pick). The images items show come from `source`, under them. Follows new items while at the bottom;
@@ -66,12 +78,14 @@ export function ConversationView({
   waiting = 'Not taken in yet',
   onSendAgain,
   queued,
-  working = false,
+  goal,
   backgroundTasks = [],
-  scrollKey,
-  onOpenFile,
+  working = false,
   loaded = true,
   onShowTerminal,
+  scrollKey,
+
+  onOpenFile,
 }: {
   items: ConversationItem[]
   pending?: ShownOutgoing[]
@@ -91,19 +105,21 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
-  /** The agent is at work: a team group or trailing tool run at the end is still going on. */
-  working?: boolean
+  goal?: string | null
   /** Running background tasks, timers, shells, or subagents read from the terminal's status area. */
   backgroundTasks?: string[]
-  /** Open-tab key whose reading position is preserved across tab switches (omitted when not in tab mode). */
-  scrollKey?: string
-  /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
-  onOpenFile?: (target: MarkdownLinkTarget) => void
+  /** The agent is at work: a team group at the end is still going on. */
+  working?: boolean
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
   loaded?: boolean
   /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
    *  why there, a model picker or a sign-in error). */
   onShowTerminal?: () => void
+  /** Open-tab key whose reading position is preserved across tab switches (omitted when not in tab mode). */
+  scrollKey?: string
+
+  /** Optional host handler for local file links (lets the session page dock the preview beside the whole pane). */
+  onOpenFile?: (target: MarkdownLinkTarget) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
@@ -278,6 +294,19 @@ export function ConversationView({
   }, [focus, focusAt >= 0]) // eslint-disable-line react-hooks/exhaustive-deps -- once per search, not as items come
   const keep = useMemo(() => (focusAt >= 0 && focused !== undefined ? [focusAt] : undefined), [focusAt, focused])
 
+  const collapse = (key: string, bottom: number, keyboard: boolean) => {
+    const el = scroller.current
+    if (el)
+      list.current?.scrollToIndex(
+        entries.findIndex((entry) => entryKey(entry) === key),
+        {
+          bottom: bottom - el.getBoundingClientRect().top,
+          onLand: keyboard ? () => el.querySelector<HTMLElement>(`[data-team-group="${key}"]`)?.focus({ preventScroll: true }) : undefined,
+        },
+      )
+    setGroupOpen(groupPrefix + key, false)
+  }
+
   // The view follows the end while the reader is there, not led here by a search, nor selecting.
   const following = useCallback(() => focus === undefined && !holding(), [focus, holding])
   const reachedEnd = useCallback(() => {
@@ -315,22 +344,30 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
-    const body = rowView(entry, i, key, mark)
+    const next = entries[i + 1]
+    const body = rowView(entry, key, mark, next)
     if (entry.group) {
       // An open group's row: a part of its card, the last one closing it.
-      const next = entries[i + 1]
       const last = next?.kind !== 'row' || next.group !== entry.group
       return (
-        <div className={last ? 'pb-1' : undefined} data-in-group={entry.group}>
-          <div className={cn(groupCard(last ? 'bottom' : 'middle'), 'flex flex-col gap-3 px-3', last && 'pb-3')}>{body}</div>
-        </div>
+        <TeamCardPart group={entry.group} last={last} collapse={collapse}>
+          {body}
+        </TeamCardPart>
       )
     }
     // A group's card stands a little apart from its neighbours (open, its last row closes it).
     const apart = row.kind === 'team' ? (isOpen(key) ? 'pt-1' : 'py-1') : undefined
     return <div className={cn('flex flex-col gap-3', apart)}>{body}</div>
   }
-  const rowView = (entry: Extract<Entry, { kind: 'row' }>, i: number, key: string, mark: Mark | null) => {
+  // The side padding is each row's, not the scroller's: a pointer beside the text (a drag that runs past the
+  // edge) is then over a row, and the selection ends at that row's line instead of the conversation's end.
+  // `data-row-content`: where a row's content goes (its content box), for a check that measures against it.
+  const padded = (i: number) => (
+    <div data-row-content className="px-3">
+      {render(i)}
+    </div>
+  )
+  const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null, next: Entry | undefined) => {
     const { row } = entry
     const rowIndex = shown.indexOf(row)
     const activeRow = working && rowIndex === shown.length - 1
@@ -347,15 +384,10 @@ export function ConversationView({
         ) : row.kind === 'tools' ? (
           <ToolRun
             tools={row.items}
-            trailingThinking={row.trailingThinking}
             source={source}
+            trailingThinking={row.trailingThinking}
             active={activeRow}
-            skipPaths={(() => {
-              const next = entries[i + 1]
-              return next?.kind === 'row' && next.row.kind === 'item' && next.row.item.kind === 'reply' && next.group === entry.group
-                ? itemMediaPaths(next.row.item)
-                : undefined
-            })()}
+            followingReply={next?.kind === 'row' && next.group === entry.group ? nextReply(next.row) : undefined}
             opened={opened.current.has(key)}
             onToggle={(open) => toggle(key, open)}
           />
@@ -394,7 +426,7 @@ export function ConversationView({
 
   // Every picture and video the conversation shows, shared ones too, in its order: one gallery (a tap on
   // any opens it there).
-  const allMedia = useMemo(() => byItems(mediaOf, items, conversationMedia), [items])
+  const allMedia = useMemo(() => byItems(mediaOf, items, () => conversationMedia(shown)), [items, shown])
   const view = (
     <div className={`${look.surface} flex min-h-0 flex-1 flex-col overflow-hidden`}>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -405,12 +437,12 @@ export function ConversationView({
           data-component="conversation"
           data-bounded // its items are kept to a bound (diagnostics measure growth without them)
           tabIndex={0}
-          className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3`}
+          className={`${ink.body} relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain`}
         >
           {entries.length === 0 && loaded ? (
             // None yet: a fresh agent before its first message (OpenCode makes its session only then), or one that
             // never had one. Calm, as a fresh Claude session looks: the first message fills it in.
-            <div className="py-6">
+            <div className="px-3 py-6">
               <EmptyState icon={<MessagesSquare />} title="No conversation yet">
                 {onShowTerminal ? (
                   <Button variant="link" size="sm" onClick={onShowTerminal}>
@@ -426,7 +458,7 @@ export function ConversationView({
             count={entries.length}
             keyOf={keyOf}
             estimate={estimate}
-            render={render}
+            render={padded}
             keep={keep}
             atEnd={focus === undefined && !initialScroll}
             endSlack={BOTTOM_SLACK}
@@ -452,14 +484,12 @@ export function ConversationView({
           </Button>
         ) : null}
       </div>
-      {backgroundTasks.length ? (
+      {goal || backgroundTasks.length ? (
         <div role="status" aria-label="Running in background" className={`${look.bar.top} shrink-0 px-3 py-2`}>
           <ul className="flex flex-col gap-1">
+            {goal ? <StatusLine text={`Goal · ${goal}`} /> : null}
             {backgroundTasks.map((task) => (
-              <li key={task} className={`${ink.codeMeta} flex items-center gap-2`}>
-                <Spinner className="size-3 shrink-0" />
-                <span className="min-w-0 truncate">{task}</span>
-              </li>
+              <StatusLine key={task} text={task} spinning={!timerLabel.test(task)} />
             ))}
           </ul>
         </div>

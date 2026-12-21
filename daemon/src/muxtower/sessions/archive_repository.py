@@ -27,18 +27,11 @@ class SqliteArchiveRepository:
 
     def add(self, record: ArchiveRecord, replace: bool = True) -> bool:
         """Whether it was written: `replace` False keeps a record already there (a newer one) instead."""
-        sql = (
-            """INSERT OR REPLACE INTO archived_sessions
-               (session_id, remote_id, session, transcript, items, archived_at, relaunch)
-               VALUES (?, ?, ?, ?, ?, ?, ?)"""
-            if replace
-            else """INSERT OR IGNORE INTO archived_sessions
-               (session_id, remote_id, session, transcript, items, archived_at, relaunch)
-               VALUES (?, ?, ?, ?, ?, ?, ?)"""
-        )
         with self.db.connect() as conn:
             cursor = conn.execute(
-                sql,
+                f"""INSERT OR {"REPLACE" if replace else "IGNORE"} INTO archived_sessions
+                   (session_id, remote_id, session, transcript, items, archived_at, relaunch)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
                     record.session_id,
                     record.remote_id,

@@ -665,8 +665,8 @@ export interface paths {
         };
         /**
          * Plan Usage
-         * @description The Claude and Codex plans the machines here are signed into, each with how much is used and which
-         *     machines use it; read every five minutes while the setting is on. Asking costs nothing.
+         * @description Plan usage by account and machine, checked every five minutes while enabled.
+         *     Native CLI checks also require a local opt-in. This request reads only the latest reports.
          */
         get: operations["plan_usage_v1_plan_usage_get"];
         put?: never;
@@ -1476,6 +1476,26 @@ export interface paths {
          *     machine the session runs on. The same types and headers as a file.
          */
         get: operations["get_inline_media_v1_sessions__session_id__items__seq__media__index__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Identified Media
+         * @description Read a specific inline image. Never fall back to a sequence-only lookup on failure.
+         */
+        get: operations["get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2548,6 +2568,11 @@ export interface components {
          * @description One question sent to a session's side chat, optionally anchored to selected text.
          */
         AskSideChat: {
+            /**
+             * Excerpt
+             * @default false
+             */
+            excerpt: boolean;
             /** Question */
             question: string;
             /** Quote */
@@ -2820,10 +2845,15 @@ export interface components {
             shell_prefixes?: string[];
             /**
              * Side Chat
-             * @description out-of-band side chat is available alongside this session (/side-chat)
+             * @description Opaque current thread key for /side-chat, absent if unavailable
+             */
+            side_chat?: string | null;
+            /**
+             * Submit Checked
+             * @description a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does
              * @default false
              */
-            side_chat: boolean;
+            submit_checked: boolean;
             /**
              * Terminate
              * @description it can be stopped (DELETE); for an archived one: deleted from the archive
@@ -3975,6 +4005,12 @@ export interface components {
         Logo: {
             /** Icon */
             icon: string;
+            /**
+             * Presentation
+             * @default legacy
+             * @enum {string}
+             */
+            presentation: "legacy" | "color" | "mask";
             /** Shape */
             shape: string;
         };
@@ -4138,6 +4174,11 @@ export interface components {
              * @description inline: its place among the item's inline images, from 0
              */
             index?: number | null;
+            /**
+             * Inline Id
+             * @description When present, use the identified inline media route with this opaque ID, never the index alone.
+             */
+            inline_id?: string | null;
             /** @description file: by its name (what it is, the content decides when served); inline: as the content says */
             kind: components["schemas"]["MediaKind"];
             /**
@@ -4416,6 +4457,11 @@ export interface components {
              * @description the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
              */
             request_id?: string | null;
+            /**
+             * Resets At
+             * @description a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local time); null: not said
+             */
+            resets_at?: string | null;
             /**
              * Sender
              * @description peer_message: who sent it, as the dialog says
@@ -5136,6 +5182,11 @@ export interface components {
             fresh_start?: components["schemas"]["FreshStartPhase"] | null;
             /** @description its folder's repository; null outside one, or elsewhere */
             git?: components["schemas"]["GitPlace"] | null;
+            /**
+             * Goal
+             * @description current session goal or its visible status, for display only
+             */
+            goal?: string | null;
             /**
              * Held Inputs
              * @description the owner's messages held for a dialog
@@ -6739,7 +6790,7 @@ export interface components {
             label: string;
             /**
              * Model
-             * @description weekly_scoped: the model it counts
+             * @description the model or model group for a scoped window
              */
             model?: string | null;
             /**
@@ -9673,6 +9724,95 @@ export interface operations {
             };
         };
     };
+    get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                seq: number;
+                index: number;
+                inline_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the image, typed by its content */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/avif": unknown;
+                    "image/gif": unknown;
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                    "video/mp4": unknown;
+                    "video/webm": unknown;
+                };
+            };
+            /** @description the part a single `Range: bytes=…` asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the conversation shows no such image or video */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the session's machine cannot be reached now (a node whose link is down) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description it was there and is no longer (deleted since): show it as gone, quietly */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description larger than 25 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not an image or a video by its content (whatever its name says), or not a regular file */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a range outside the image */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_media_v1_sessions__session_id__media_get: {
         parameters: {
             query: {
@@ -10200,7 +10340,9 @@ export interface operations {
     };
     get_side_chat_v1_sessions__session_id__side_chat_get: {
         parameters: {
-            query?: never;
+            query: {
+                thread: string;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -10231,7 +10373,9 @@ export interface operations {
     };
     ask_side_chat_v1_sessions__session_id__side_chat_post: {
         parameters: {
-            query?: never;
+            query: {
+                thread: string;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -10266,7 +10410,9 @@ export interface operations {
     };
     clear_side_chat_v1_sessions__session_id__side_chat_delete: {
         parameters: {
-            query?: never;
+            query: {
+                thread: string;
+            };
             header?: never;
             path: {
                 session_id: string;

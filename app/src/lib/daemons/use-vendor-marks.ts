@@ -1,11 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from '@/lib/api/client'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { unwrap, type DaemonClient } from '@/lib/api/client'
+import type { VendorMarks } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { useDaemonClient } from './use-daemon-client'
 
-export function useVendorMarks(daemonId: string) {
-  const client = useDaemonClient(daemonId)
-  return useQuery({
+/** The one definition of a hub's vendor-logo query: every reader of the key (each agent mark, Settings, the
+ *  first-visit prompt) takes it from here, so its options (staleTime, retryOnMount) are the same for every
+ *  observer and none of them asks again on mount what another already has, or what an old hub refused. */
+export function vendorMarksQuery(daemonId: string, client: DaemonClient | null) {
+  return queryOptions({
     queryKey: daemonKey(daemonId, 'vendor-marks'),
     enabled: Boolean(daemonId && client),
     staleTime: 60_000,
@@ -13,14 +16,18 @@ export function useVendorMarks(daemonId: string) {
     // Scrolling mounts new rows even while an older or offline hub cannot answer.
     retryOnMount: false,
     refetchOnReconnect: true,
-    queryFn: async () => unwrap(await client!.GET('/v1/runtimes/marks')),
+    queryFn: async (): Promise<VendorMarks> => unwrap(await client!.GET('/v1/runtimes/marks')),
   })
+}
+
+export function useVendorMarks(daemonId: string) {
+  return useQuery(vendorMarksQuery(daemonId, useDaemonClient(daemonId)))
 }
 
 export function useSetVendorMarks(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const cache = useQueryClient()
-  const queryKey = daemonKey(daemonId, 'vendor-marks')
+  const { queryKey } = vendorMarksQuery(daemonId, client)
   return useMutation({
     mutationFn: async (enabled: boolean) => unwrap(await client!.PUT('/v1/runtimes/marks', { body: { enabled } })),
     onSuccess: async (data) => {

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower import web
@@ -43,3 +44,14 @@ def test_only_hashed_assets_are_cached(client: TestClient) -> None:
 def test_another_versions_asset_is_not_found(client: TestClient) -> None:
     assert client.get("/assets/index-old.js").status_code == 404
     assert client.get("/g2/assets/old.js").status_code == 404
+
+
+def test_only_inferred_config_uses_browser_origin(client: TestClient) -> None:
+    inferred = client.get("/config.json").json()
+    assert inferred["bundled_origin"] is True
+    assert inferred["daemons"][0]["url"] == "http://testserver"  # earlier apps still get the URL
+    explicit = FastAPI()
+    web.mount_ui(explicit, "http://other.example", "build-box")
+    assert TestClient(explicit).get("/config.json").json() == {
+        "daemons": [{"name": "build-box", "url": "http://other.example"}]
+    }

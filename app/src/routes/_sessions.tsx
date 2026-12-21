@@ -3,10 +3,8 @@ import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX, Server 
 import { useEffect, useMemo, useRef } from 'react'
 import { HeaderButton } from '@/components/ui/header-link'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
-import { DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
-import { ResizeHandle } from '@/components/ui/resize-handle'
 import { QuickApproval } from '@/features/approval/components/quick-approval'
 import { PairCodeForm } from '@/features/pairing/components/pair-code-form'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
@@ -37,29 +35,18 @@ import { foldSideChats } from '@/features/sessions/model/side-chats'
 import { parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
-import { byRole, chipMembers } from '@/features/sessions/model/chip-groups'
-import { searchTerms } from '@/features/sessions/model/filter'
+import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs, useNewSessionRequest } from '@/features/sessions/store'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
-import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
 import { cn } from '@/lib/cn'
-import { registerSessionTabCleanup } from '@/lib/session-scroll'
-import { useUnpairedDaemons } from '@/lib/daemons/store'
+import { usePairDestination } from '@/lib/runtime-config'
+import { ResizeHandle } from '@/components/ui/resize-handle'
+import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
-import {
-  LIST_WIDTH_MAX,
-  LIST_WIDTH_MIN,
-  MAIN_MIN_WIDTH,
-  listDrawerWidthCss,
-  listWidthCss,
-  useLayoutPrefs,
-  useListHeaderCompact,
-  usePanes,
-} from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
 import { ink, look } from '@/components/ui/intents'
-import { HeaderLinkMenuItems, HeaderLinks, PanesSwitchMenuItems, ShowPanes, ShowSidebarOver, useHeaderLinksMark } from './-panes'
+import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
@@ -81,7 +68,6 @@ function SessionsLayout() {
     [search, group, chipGroups],
   )
   const { entries, daemons, loading } = useSessionEntries()
-  const unpaired = useUnpairedDaemons()
   // Its params only, kept while equal: the layout draws again when another session opens, not on each step
   // of the router's navigation (the match itself is a new object at each).
   const open = useMatch({
@@ -91,26 +77,16 @@ function SessionsLayout() {
   })
   const inboxOpen = Boolean(useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }))
   const panes = usePanes(Boolean(open))
+  const controlSize = useControlSize()
   const tabsEnabled = useSessionTabs((s) => s.enabled)
   const tabsActive = tabsEnabled && panes.split
   useSessionTabsSync(open?.params, entries, tabsActive)
-  useEffect(
-    () =>
-      registerSessionTabCleanup((key) => {
-        if (key === null) useFilePreviewStore.getState().clearAll()
-        else useFilePreviewStore.getState().clear(key)
-      }),
-    [],
-  )
-  const controlSize = useControlSize()
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
-  const listPane = useRef<HTMLElement>(null)
   const listWidth = useLayoutPrefs((s) => s.listWidth)
   const setListWidth = useLayoutPrefs((s) => s.setListWidth)
-  const compactHeader = useListHeaderCompact(listPane, panes)
-  const foldedLinksMark = useHeaderLinksMark(!panes.sidebarDocked && compactHeader.foldLinks)
+  const listPane = useRef<HTMLElement>(null)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
   useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
   const listRef = useRef<HTMLDivElement>(null)
@@ -153,7 +129,7 @@ function SessionsLayout() {
   )
   const kept = keptEntries(entries, visible, opened, query)
 
-  if (!daemons.length) return <Onboarding unpairedName={unpaired[0]?.name} unpairedUrl={unpaired[0]?.url} />
+  if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
   // forked sessions stay top-level rows so they appear in Working / Needs you independently of their parent.
@@ -166,27 +142,7 @@ function SessionsLayout() {
 
   return (
     <div ref={splitContainer} className="flex min-h-0 min-w-0 flex-1">
-      <Drawer
-        drawer={asDrawer}
-        open={drawerOpen}
-        onOpenChange={setDrawer}
-        onPull={setPull}
-        wide={withSidebar}
-        label="Sessions"
-        resize={
-          asDrawer && !withSidebar
-            ? {
-                value: listWidth,
-                min: LIST_WIDTH_MIN,
-                max: LIST_WIDTH_MAX,
-                widthCss: listDrawerWidthCss,
-                maxWidth: () => Math.min(LIST_WIDTH_MAX, Math.floor(window.innerWidth * 0.92)),
-                onCommit: setListWidth,
-                onReset: () => setListWidth(null),
-              }
-            : undefined
-        }
-      >
+      <Drawer drawer={asDrawer} open={drawerOpen} onOpenChange={setDrawer} onPull={setPull} wide={withSidebar} label="Sessions">
         {withSidebar ? (
           <div ref={setSidebarSlot} className={`${look.bar.side} flex w-56 shrink-0 flex-col pt-[env(safe-area-inset-top)]`} />
         ) : null}
@@ -196,7 +152,7 @@ function SessionsLayout() {
           ref={listPane}
           ruled
           className={asDrawer ? 'flex min-w-0 flex-1 pt-[env(safe-area-inset-top)]' : 'relative flex w-full md:w-80 md:shrink-0 xl:w-96'}
-          style={dockedList && listWidth !== null ? { width: listWidthCss(listWidth) } : undefined}
+          style={dockedList ? paneStyle(listWidth, MAIN_MIN_WIDTH) : undefined}
           aria-label="Sessions"
           data-component="session list"
         >
@@ -214,25 +170,14 @@ function SessionsLayout() {
               subtitle={loading ? <Skeleton className="w-20" /> : within ? `${within} · ${counted}` : counted}
               actions={
                 <>
-                  {/* Where the sidebar is not docked, its Inbox and Settings one tap away when room allows;
-                      when the pane is narrowed, they fold into the list menu with an aggregated mark. */}
-                  {panes.sidebarDocked || compactHeader.foldLinks ? null : <HeaderLinks />}
+                  {/* Where the sidebar is not docked, its Todo and Daemons one tap away (each with its own mark). */}
+                  {panes.sidebarDocked ? null : <HeaderLinks />}
                   <ListMenu
                     query={query}
                     unread={visible.filter((e) => e.session.unread)}
                     agents={facets.agents.length > 0}
                     accounts={facets.accounts.length > 0}
                     size={controlSize}
-                    mark={foldedLinksMark}
-                    extra={
-                      !panes.sidebarDocked && (compactHeader.foldLinks || compactHeader.foldLayout) ? (
-                        <>
-                          {compactHeader.foldLinks ? <HeaderLinkMenuItems /> : null}
-                          {compactHeader.foldLinks && compactHeader.foldLayout ? <DropdownMenuSeparator /> : null}
-                          {compactHeader.foldLayout ? <PanesSwitchMenuItems /> : null}
-                        </>
-                      ) : undefined
-                    }
                   />
                   {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
                   <HeaderButton
@@ -270,8 +215,7 @@ function SessionsLayout() {
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />
-              {/* Not in the demo: its visitors are asked for no permission, offered no setting. */}
-              {import.meta.env.MODE === 'demo' ? null : <FirstVisitPrompt />}
+              <FirstVisitPrompt />
               <InterruptedBanner entries={entries} />
               {query.view === 'archived' ? <ArchiveTools entries={visible} /> : null}
               <ExpiredLogins />
@@ -291,7 +235,6 @@ function SessionsLayout() {
                     hideFolder: Boolean(query.folder),
                     hideSource: Boolean(query.source),
                     showAccount: facets.accounts.length > 0 && !query.account,
-                    projectTag: byRole(query.chip) || searchTerms(query.q ?? '').roles.length > 0,
                     places,
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                     tabs: tabsActive,
@@ -336,16 +279,12 @@ function SessionsLayout() {
           {dockedList ? (
             <ResizeHandle
               target={listPane}
+              container={splitContainer}
               label="Resize session list"
-              value={listWidth}
               min={LIST_WIDTH_MIN}
               max={LIST_WIDTH_MAX}
-              maxWidth={() =>
-                Math.min(
-                  LIST_WIDTH_MAX,
-                  Math.floor((splitContainer.current?.getBoundingClientRect().width ?? window.innerWidth) - MAIN_MIN_WIDTH),
-                )
-              }
+              reserve={MAIN_MIN_WIDTH}
+              value={listWidth}
               onCommit={setListWidth}
               onReset={() => setListWidth(null)}
             />
@@ -362,17 +301,19 @@ function SessionsLayout() {
   )
 }
 
-function Onboarding({ unpairedName, unpairedUrl }: { unpairedName?: string; unpairedUrl?: string }) {
+function Onboarding() {
+  const { target, isPending } = usePairDestination()
+  if (isPending) return <Loading />
   return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto p-4 md:items-center">
-      <div className="w-full max-w-md">
-        {unpairedName && unpairedUrl ? (
-          <EmptyState icon={<Server />} title={`Pair this device with ${unpairedName}`}>
+    <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4">
+      <div className="h-fit w-full min-w-0 max-w-md wrap-anywhere md:my-auto">
+        {target ? (
+          <EmptyState icon={<Server />} title={`Pair this device with ${target.name}`}>
             <div className="flex flex-col items-center gap-3">
               <p>
                 Run <code className={ink.code}>muxtower pair</code> on that machine and enter the code.
               </p>
-              <PairCodeForm url={unpairedUrl} />
+              <PairCodeForm key={target.url} url={target.url} />
             </div>
           </EmptyState>
         ) : (

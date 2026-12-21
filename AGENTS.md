@@ -2,6 +2,10 @@
 
 muxtower: approve and drive coding agents running in tmux on a remote machine (and, optionally, Claude Code Remote Control sessions), from a phone. Server-side, headless, API-first; one Bearer token; works behind any reverse proxy. Architecture and the reasoning behind it: `docs/design.md` — read it before changing the API, auth, or state detection.
 
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before proposing or implementing features. Keep muxtower focused on managing CLI agents. Do not turn it into an IDE.
+
+Keep the frontend and backend separate. Use the daemon’s HTTP API and WebSocket streams, support both bundled and separately hosted web clients, and keep core workflows usable in mobile and desktop browsers.
+
 ## Layout
 
 - `daemon/` — Python package `muxtower` (one command, `muxtower`; `muxtower serve` runs the daemon). Rules: `daemon/AGENTS.md`.

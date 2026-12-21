@@ -14,7 +14,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 
 from muxtower.runtimes.models import (
     APPROVABLE_STATES,
@@ -47,23 +47,31 @@ class HookState:
     detail: str | None = None
     last_message: str | None = None
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
-    transcript_path: str | None = None  # where the agent's hooks last said its transcript lives
-    cwd: str | None = None  # the working directory its hooks last reported
-    background: bool = False  # paused waiting on non-daemon background tasks or subagents
     options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
     request_id: str | None = None  # a linked server's id of the request it waits on
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
+    background: bool = False  # paused waiting on non-daemon background tasks or subagents
+
+    main_thread: str | None = None
+    multiple_threads: bool = False
+    launch: str | None = None
+    pending_start: tuple[str, str] | None = None  # a verified launch's /new whose first record was not complete
+    conflict: str | None = None  # `LiveSession.conflict`, kept for the same launch
 
     def dump(self) -> str:
         """JSON for storage; the wall-clock time is stored so the hook's true age survives a restart."""
         age = max(0.0, time.monotonic() - self.at)
-        data = {
+        data: dict[str, object] = {
             "state": self.state.value, "age": age, "wall": time.time() - age,
             "tool_name": self.tool_name, "detail": self.detail, "last_message": self.last_message,
-            "questions": [q.model_dump() for q in self.questions], "transcript_path": self.transcript_path,
-            "cwd": self.cwd, "background": self.background, "interrupted": self.interrupted,
+            "questions": [q.model_dump() for q in self.questions], "interrupted": self.interrupted,
             "options": [o.model_dump() for o in self.options], "request_id": self.request_id,
+            "background": self.background,
         }  # fmt: skip
+        if self.launch:
+            data.update(launch=self.launch, main_thread=self.main_thread, multiple_threads=self.multiple_threads,
+                        pending_start=list(self.pending_start) if self.pending_start else None,
+                        conflict=self.conflict)  # fmt: skip
         return json.dumps(data, ensure_ascii=False)
 
     @classmethod
@@ -78,13 +86,22 @@ class HookState:
             detail=data.get("detail"),
             last_message=data.get("last_message"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
-            transcript_path=data.get("transcript_path"),
-            cwd=data.get("cwd"),
-            background=bool(data.get("background", False)),
             interrupted=bool(data.get("interrupted")),
             options=[Option.model_validate(o) for o in data.get("options") or []],
             request_id=data.get("request_id"),
+            launch=data.get("launch"),
+            main_thread=data.get("main_thread"),
+            multiple_threads=data.get("multiple_threads", False),
+            pending_start=_pair(data.get("pending_start")),
+            conflict=data["conflict"] if isinstance(data.get("conflict"), str) else None,
+            background=bool(data.get("background", False)),
         )
+
+
+def _pair(value: object) -> tuple[str, str] | None:
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+        return value[0], value[1]
+    return None
 
 
 @dataclass
@@ -115,7 +132,6 @@ class LiveSession:
     transcript: str | None = None  # its Claude Code transcript file, when it has one
     event_offset: int = 0
     hook_transcript: str | None = None  # the transcript its hooks last named
-    hook_cwd: str | None = None  # the working directory its hooks last reported
     works_in: str | None = None  # the folder its transcript's latest line was written in (`transcript_cwd.py`)
     title: str | None = None  # the name its Claude Code goes by, when it has one
     title_origin: AgentName | None = None  # where that name came from, and since when
@@ -129,13 +145,33 @@ class LiveSession:
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)
     queue: Queue = Queue.NONE  # whether a message waits in its queue, as its screen shows it (`queued.py`)
-    background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
     trust_note: str | None = None  # why team trust left its trust dialog to the owner (`teamtrust/`)
+    goal: str | None = None
+    timer: str | None = None
+    background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
+
     # Pending async follow-up questions read from the transcript while a collapsed prompt shows above the box.
     async_questions: TranscriptQuestionBatch | None = None
     # Id of an above-prompt async question batch the owner already answered or dismissed in muxtower.
     dismissed_async_question_id: str | None = None
-    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime | None = None
+    main_thread: str | None = None
+    multiple_threads: bool = False
+    adopted_guard: str | None = None  # checked against the current server, pane and pid before use
+    pending_start: tuple[str, str] | None = None  # id and path awaiting a complete first record
+    revision: int = 0  # changes of main, pending start or a SessionStart: a check made outside the lock names one
+    evidence: int = 0  # a conflict set, seen again or resolved: a pane read names the one current before it
+    conflict: str | None = None  # a novel verified root open beside the main: unknown until identity is verified
+    attached_id: str | None = None  # pre-upgrade binding to discard on reconciliation
+
+    @property
+    def shared(self) -> bool:
+        """The screen, its dialogs and the main's reports may belong to another thread: answer in Terminal."""
+        return self.multiple_threads or self.conflict is not None
+
+    def advance(self, at: datetime) -> None:
+        if self.updated_at is None or at > self.updated_at:
+            self.updated_at = at
 
 
 def active_async_question_id(screen: ScreenState | None, async_questions: TranscriptQuestionBatch | None) -> str | None:
@@ -192,7 +228,13 @@ def _enrich_async_pending(
         shown_detail = questions[0].question if len(questions) == 1 else " · ".join(q.question for q in questions)
         shown_tool = shown_tool or ASYNC_TOOL_NAME
     return PendingAction(
-        state=c.state, tool_name=shown_tool, detail=shown_detail, options=options, kind=c.kind, sender=c.sender
+        state=c.state,
+        tool_name=shown_tool,
+        detail=shown_detail,
+        options=options,
+        kind=c.kind,
+        sender=c.sender,
+        resets_at=c.resets_at,
     )
 
 
@@ -207,8 +249,7 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) 
     so once one came the screen's trust is not believed; and an error stands with the Stop that came with it,
     not against a hook well after it. A dialog the rules know only as one (`DIALOG`: a tip, /config, "Resume
     this conversation?") is no tool call: the agent shows it while idle, hooks never report it, and only a
-    recent busy hook ends it. An `above_prompt` prompt coexists with active work, so a BUSY hook never
-    overrules it—only a non-BUSY hook since it appeared does."""
+    recent busy hook ends it."""
     if hook is None or hook.state in ATTENTION_STATES:
         return False
     state = screen.classification.state
@@ -283,6 +324,7 @@ def merge(
                 questions=hook.questions,
                 kind=kind,
                 sender=shown.classification.sender if shown else None,
+                resets_at=shown.classification.resets_at if shown else None,
             )
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 

@@ -19,3 +19,20 @@ export function innerWidth(el: Element) {
   if (Number.isFinite(width)) return style.boxSizing === 'border-box' ? width - edges : width
   return (el instanceof HTMLElement ? el.offsetWidth : 0) - edges
 }
+
+/** The width a box's contents would take on one line, unrounded, as if nothing cut them (an ellipsis,
+ *  `overflow: hidden`, a flex item squeezed): a hidden copy laid out at `max-content` beside it, so it inherits
+ *  the same font. A range over the text would do, but Chrome snaps its box out to whole pixels (60.98 px of text
+ *  reads 61), which calls a text that fits cut. 0 where nothing is laid out. */
+export function naturalWidth(el: HTMLElement) {
+  const parent = el.parentElement
+  if (!parent) return 0
+  const probe = el.cloneNode(true) as HTMLElement
+  probe.removeAttribute('id')
+  probe.setAttribute('aria-hidden', 'true')
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:max-content;min-width:0;max-width:none'
+  parent.appendChild(probe)
+  const width = layoutWidth(probe)
+  probe.remove()
+  return width
+}

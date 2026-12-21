@@ -13,20 +13,31 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from muxtower.agents.account_models import AccountBinding
 from muxtower.agents.home import AgentHome
+from muxtower.agents.processes import AgentProcesses
 from muxtower.hooks.events import apply_event
-from muxtower.hooks.file_events import FILE_HOOKS, read_events
+from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_events
 from muxtower.infra.bus import EventBus
+from muxtower.infra.pane_reads import process_snapshot
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
-from muxtower.sessions.merged import deeper
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
-from muxtower.sessions.ports import ClaudeProcessPort, PaneAgentLookup, SessionSource
+from muxtower.sessions.ports import (
+    ClaudeProcessPort,
+    GoalLookup,
+    PaneAgentLookup,
+    PaneThreads,
+    ScopedProcesses,
+    SessionRecord,
+    SessionSource,
+)
 from muxtower.sessions.reconcile import Reconciler
-from muxtower.sessions.service import SessionService, is_activity_hook
+from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_cwd import TranscriptCwds
+from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.transcript_questions import TranscriptQuestions
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.terminal.ports import PaneInfo
@@ -77,7 +88,9 @@ class Monitor(Reconciler):
         self.timings: deque[TickTiming] = deque(maxlen=TIMINGS_KEPT)  # the latest ticks, for `usage/`
         self._captured: dict[str, tuple[float, float]] = {}  # session id -> when last read (wall, monotonic)
         self._seen_servers: dict[str, str] = {}  # socket -> the tmux server seen alive there this run
-        self._not_ours: dict[tuple[str, str, int], tuple[float, bool]] = {}  # mxt- panes skipped: (when, leave_alone)
+        self._skipped: dict[tuple[str, str, int, str, str], float] = {}  # mxt- panes left alone: when
+        self._deferred = set()
+        self.input_lock = lambda _: threading.Lock()  # wired to the archive lock by the app
         self._protected: set[tuple[str, str, int]] = set()  # launched panes with `remain-on-exit failed` set
         self._loop: asyncio.AbstractEventLoop | None = None
         self._woken: asyncio.Event | None = None
@@ -140,6 +153,82 @@ class Monitor(Reconciler):
         wall, at = captured
         return pane.activity < int(wall) and now - at < REREAD_SECONDS
 
+    def _reader(
+        self, record: SessionRecord, pid: int
+    ) -> tuple[ClaudeProcessPort | None, ScopedProcesses | None, AgentHome | None, AccountBinding | None]:
+        """Use the same account and process plugin for capture and for a last check before input."""
+        processes = self.processes
+        scoped = processes.scoped.get(record.runtime) if isinstance(processes, AgentProcesses) else None
+        if scoped:
+            processes = scoped
+        account = record.account
+        home = None
+        if readers := self.service.account_readers:
+            if account is None and pid and record.source == SessionSource.ADOPTED:
+                if runtime := self.service.runtime_of(record):
+                    home, account = readers.adopted(runtime.config, pid)
+            if account is not None:
+                home = AgentHome(account.runtime, account.root)
+                processes = readers.processes(home)
+            elif home is not None:
+                processes = None
+        if scoped and (account is not None or home is not None or not scoped.matches_home(record.launch_home)):
+            processes = None
+        return processes, scoped, home, account
+
+    def _pane(self, record: SessionRecord) -> PaneInfo | None:
+        """Blocking. The session's own pane as tmux reports it now; None when it is gone or another one."""
+        pane = self.service.tmux.pane_info(record.pane)
+        if (
+            not pane
+            or pane.dead
+            or (record.server_id and record.server_id != pane.server_id)
+            or (record.source == SessionSource.LAUNCHED and pane.session_id != record.id)
+        ):
+            return None
+        return pane
+
+    def guarded(self, record: SessionRecord) -> bool:
+        """Blocking. Check the actual pane just before a screen-derived key, outside any cached observation."""
+        svc = self.service
+        kind = TRANSCRIPT_FORMATS.get(svc.transcript_key(record.runtime) or "")
+        if not kind or not kind.identify:
+            return False
+        live = svc.live_of(record.id)
+        if live.shared:
+            return True
+        pane = self._pane(record)
+        if pane is None:
+            return True
+        # An unreadable identity cannot retire a saved guard. Leave it pending for a valid sample.
+        if live.adopted_guard and (not pane.pid or not record.server_id):
+            return True
+        # A home no reader covers (adopted, unconfigured or relative) is never read: only a saved guard applies.
+        reader, _, _, _ = self._reader(record, pane.pid)
+        with process_snapshot():
+            side = bool(pane.pid and isinstance(reader, PaneThreads) and reader.open_threads(pane.pid)[1])
+        with live.writing:
+            if svc.live.get(record.id) is not live:
+                return True
+            if svc.observe_threads(record, live, pane, side):
+                svc.refresh(record, live, svc.effective(record).state)
+                self.sessions_changed()
+            return live.shared
+
+    def only_open(self, record: SessionRecord, thread: str) -> tuple[bool | None, int]:
+        """Blocking, outside the writer lock. `PaneThreads.only_root` for the pane's agent, read now through the
+        reader capture uses for its account (None when the pane is gone or another one), and the session's
+        conflict evidence revision taken just before the read."""
+        live = self.service.live_of(record.id)
+        pane = self._pane(record)
+        if pane is None or not pane.pid:
+            return None, live.evidence
+        reader, _, _, _ = self._reader(record, pane.pid)
+        if not isinstance(reader, PaneThreads):
+            return None, live.evidence
+        evidence = live.evidence
+        return reader.only_root(pane.pid, thread), evidence
+
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
         svc = self.service
@@ -149,7 +238,7 @@ class Monitor(Reconciler):
         now = time.monotonic()
         wall = time.time()
         for record in svc.repo.list():
-            if record.interrupted_at:
+            if record.interrupted_at or record.id in self._deferred:
                 continue
             pane = self._panes.get((record.pane.socket, record.pane.pane_id))
             runtime = svc.runtime_of(record)
@@ -159,29 +248,16 @@ class Monitor(Reconciler):
             text = svc.tmux.capture(record.pane)
             if text is None:
                 continue  # gone; the next reconcile drops it
-            self._captured[record.id] = (wall, now)
             live = svc.live_of(record.id)
-            first_sight = live.screen is None
-            before = svc.effective(record)
-
+            offset = live.event_offset
+            prior_hint = live.hook_transcript
+            events: list[FileEvent] = []
             if local:
-                live.event_offset, events = read_events(svc.hook_files / f"{record.id}.events", live.event_offset)
-                any_active = False
-                for event in events:
-                    if svc.helper_transcript(record, event.transcript_path):
-                        continue
-                    if event.transcript_path:
-                        live.hook_transcript = event.transcript_path
-                    live.hook = apply_event(live.hook, event)
-                    if is_activity_hook(event):
-                        any_active = True
-                if events and live.hook:
-                    svc.repo.save_hook_state(record.id, live.hook.dump())
-                    if any_active:
-                        svc.note_activity(record.id)
-                    if live.hook.state == AgentState.BUSY and record.interrupted_busy:
-                        record.interrupted_busy = False
-                        svc.repo.set_interrupted_busy(record.id, False)
+                metadata = (
+                    record.source == SessionSource.LAUNCHED and record.account is None and record.launch_home is None
+                )
+                offset, events = read_events(svc.hook_files / f"{record.id}.events", offset, metadata=metadata)
+                events = [e for e in events if not svc.helper_transcript(record, e.transcript_path)]
             classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
@@ -196,57 +272,176 @@ class Monitor(Reconciler):
                 and live.hook.state == AgentState.BUSY
                 and live.hook.at >= previous.since
             )
-            if first_sight and classification.rule is None and pane and pane.activity:
+            since = previous.since if same_state and previous is not None and not back_to_back else now
+            if previous is None and classification.rule is None and pane and pane.activity:
                 since = now - max(0.0, wall - pane.activity)
-            else:
-                since = previous.since if same_state and previous is not None and not back_to_back else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
                 ansi = svc.tmux.capture(record.pane, ansi=True, history=max(wanted))
+            pid = pane.pid if pane else 0
+            processes, scoped, home, account = self._reader(record, pid)
+            if account is not None and record.account is None:
+                record.account = account
+                svc.repo.upsert(record)
+                result.sessions_changed = True
+            lookup = processes if isinstance(processes, PaneAgentLookup) else None
+            key = svc.transcript_key(record.runtime)
+            kind = TRANSCRIPT_FORMATS.get(key or "")
+            mains: tuple[str, ...] = ()
+            side = False
+            with process_snapshot():
+                remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
+                named = processes.transcript(pid, text) if processes and pid else None
+                title = processes.name(pid, text) if processes and pid else None
+                origin = lookup.name_origin(pid, text) if lookup and pid and title else None
+                in_background = bool(lookup and pid and lookup.moved(pid, text))
+                if pid and kind and kind.identify and isinstance(processes, PaneThreads):
+                    mains, side = processes.open_threads(pid)
+                # Only for a conflict already shown, read strictly; its revisions first, so a change since voids it.
+                sample, main = ((live.revision, live.evidence), live.main_thread) if live.conflict else (None, None)
+                alone = bool(
+                    sample is not None and main and pid and isinstance(processes, PaneThreads)
+                    and processes.only_root(pid, main)
+                )  # fmt: skip
+                accept = scoped.accepts_hint(pid) if scoped and processes and prior_hint else False
+            # Commit the screen and file cursor together. A hook writer never stalls the loop,
+            # and a deferred pane is captured again even if its window has gone quiet.
+            if not live.writing.acquire(blocking=False):
+                self._captured.pop(record.id, None)
+                continue
+            try:
+                if live.attached_id and live.attached_id == record.agent_id:
+                    svc.discard_attachment(record, live)
+                    result.sessions_changed = True
+                if pane and (side or live.adopted_guard) and svc.observe_threads(record, live, pane, side):
+                    result.sessions_changed = True
+                if alone and live.conflict and ((live.revision, live.evidence), live.main_thread) == (sample, main):
+                    svc.resolve_conflict(record, live)  # the main alone open, read since the last change
+                    result.sessions_changed = True
+                before = svc.effective(record)
+                activity = 0.0
+                # An HTTP report can arrive between the file read and taking the writer lock.
+                newer_hint = live.hook_transcript != prior_hint
+                state_event = False
+                for event in events:
+                    if event.hook_event_name == TRANSCRIPT:
+                        if not newer_hint:
+                            live.hook_transcript = event.transcript_path
+                        continue  # Metadata alone must never replay an action or move a session.
+                    state_event = True
+                    if event.transcript_path:
+                        live.hook_transcript = event.transcript_path
+                    live.hook = apply_event(live.hook, event)
+                    if event.hook_event_name != "SessionStart" and event.written:
+                        activity = max(activity, event.written)
+                if state_event and live.hook:
+                    at = datetime.fromtimestamp(activity, UTC) if activity else None
+                    if at and at <= (record.activity_at or record.created_at):
+                        at = None
+                    svc.repo.save_hook_state(record.id, live.hook.dump(), at)
+                    if live.hook.state == AgentState.BUSY and record.interrupted_busy:
+                        svc.repo.set_interrupted_busy(record.id, False)
+                    if at and (live.updated_at is None or at > live.updated_at):
+                        live.advance(at)
+                        # A later tool event can move a busy session without changing its state.
+                        result.sessions_changed = True
+                live.event_offset = offset
+                self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
-            live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                if live.shared:
+                    classification = Classification(AgentState.UNKNOWN, None)
+                live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                background_tasks = runtime.background_tasks_of(text) if runtime and not live.shared else []
+                if background_tasks != live.background_tasks:
+                    live.background_tasks, result.sessions_changed = background_tasks, True
+
+                if classification.state == AgentState.NEEDS_ANSWER and (
+                    classification.above_prompt or not classification.detail or classification.menu is None
+                ):
+                    live.async_questions = self.async_questions.latest(live.transcript) if live.transcript else None
+                else:
+                    live.async_questions = None
+                    live.dismissed_async_question_id = None
+                entered = svc.refresh(record, live, before.state)
+                after = live.effective
+                # First capture, redraws and changes of evidence alone are not turn activity.
+                # A real screen transition can be the only signal for a pane without hooks.
+                if (
+                    previous is not None
+                    and previous.classification.state != classification.state
+                    and after is not None
+                    and after.state == classification.state
+                    and after.state != before.state
+                    and AgentState.UNKNOWN not in (before.state, after.state)
+                    and not state_event
+                ):
+                    at = datetime.fromtimestamp(wall, UTC)
+                    svc.repo.screen_activity(record.id, at)
+                    live.advance(at)
+            finally:
+                live.writing.release()
+            if after != before:
+                result.sessions_changed = True
+            if entered:
+                result.attention.append(record.id)
             if runtime is not None and self._suggest(record, live, runtime, classification, text, ansi):
                 result.sessions_changed = True
-            queue = runtime.queue_of(text) if runtime else Queue.NONE
+            queue = runtime.queue_of(text) if runtime and not live.shared else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
-            background_tasks = runtime.background_tasks_of(text) if runtime else []
-            if background_tasks != live.background_tasks:
-                live.background_tasks, result.sessions_changed = background_tasks, True
-            pid = pane.pid if pane else 0
-            processes = self.processes
-            account = record.account
-            home = None
-            if readers := svc.account_readers:
-                if account is None and runtime and pid and record.source == SessionSource.ADOPTED:
-                    home, account = readers.adopted(runtime.config, pid)
-                    if account is not None:
-                        record.account = account
-                        svc.repo.upsert(record)
-                        result.sessions_changed = True
-                if account is not None:
-                    home = AgentHome(account.runtime, account.root)
-                    processes = readers.processes(home)
-                elif home is not None:
-                    processes = None
-            lookup = processes if isinstance(processes, PaneAgentLookup) else None
-            remote_id = processes.remote_id(pid, text) if home is None and processes and pid else None
-            named = processes.transcript(pid, text) if processes and pid else None
-            hook_transcript = live.hook_transcript
+            hint = hook_transcript = live.hook_transcript
+            if scoped and hook_transcript and hook_transcript == prior_hint and not accept:
+                # Supersede an old hint without clearing a concurrent hook writer's new one.
+                if accept is False and live.writing.acquire(blocking=False):
+                    try:
+                        if live.hook_transcript == hook_transcript:
+                            live.hook_transcript = None
+                    finally:
+                        live.writing.release()
+                hook_transcript = None
+            if hook_transcript and kind and kind.public:
+                if account is not None or not kind.public(hook_transcript):
+                    hook_transcript = None  # its public file may still be on the way
             if home is not None:
                 if named and not home.contains(named):
                     named = None
                 if hook_transcript and (account is None or not home.contains(hook_transcript)):
                     hook_transcript = None
-            if svc.helper_transcript(record, hook_transcript):
-                live.hook_transcript = hook_transcript = None
+            if hook_transcript and live.main_thread and kind and kind.identify and record.launch_home:
+                if isinstance(processes, PaneThreads):
+                    main = processes.main_hint(record.launch_home, hook_transcript)
+                else:
+                    identity = kind.identify(record.launch_home, hook_transcript)
+                    main = identity[0] if identity and not identity[1] else None
+                if main != live.main_thread:
+                    hook_transcript = None
+            elif svc.helper_transcript(record, hook_transcript):
+                with live.writing:
+                    if live.hook_transcript == hook_transcript:
+                        live.hook_transcript = None
+                hook_transcript = None
+            if live.main_thread and hint != live.hook_transcript:
+                self._captured.pop(record.id, None)
+                continue
+            if live.main_thread:
+                # A verified root survives restart even when its hook path does not.
+                # An older standalone rollout can still be open after /new or resume.
+                if agent_id_of(named, key) != live.main_thread:
+                    named = next((path for path in mains if agent_id_of(path, key) == live.main_thread), None)
+                    title, origin, remote_id = None, None, None
+                if agent_id_of(hook_transcript, key) != live.main_thread:
+                    hook_transcript = None
             transcript = newest(hook_transcript, named)
+            goal, timer = runtime.footer_status(text) if runtime and not live.shared else (None, None)
+            if transcript and not live.conflict and isinstance(processes, GoalLookup):
+                goal = processes.goal_for(transcript) or goal
+            if (goal, timer) != (live.goal, live.timer):
+                live.goal, live.timer = goal, timer
+                result.sessions_changed = True
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
-            title = processes.name(pid, text) if processes and pid else None
-            origin = lookup.name_origin(pid, text) if lookup and pid and title else None
             if origin != live.title_origin:
                 live.title_origin = origin
                 result.sessions_changed = True
@@ -256,18 +451,13 @@ class Monitor(Reconciler):
                 svc.repo.upsert(record)
                 result.sessions_changed = True
             alt_screen, attached = bool(pane and pane.alternate), bool(pane and pane.attached)
-            in_background = bool(lookup and pid and lookup.moved(pid, text))
-            if transcript:
+            if live.main_thread:
+                svc.remember_agent(record, live.main_thread)
+            elif transcript in mains and (agent := agent_id_of(transcript, key)):
+                svc.remember_agent(record, agent)
+            elif transcript:
                 svc.know_agent(record, transcript)
-            base_cwd = live.hook_cwd or record.cwd
-            transcript_cwd = self.cwds.latest(transcript, base_cwd) if transcript else None
-            pane_cwd = pane.cwd if pane and pane.cwd else None
-            works_in = (
-                transcript_cwd
-                or (live.hook_cwd if live.hook_cwd and deeper(record.cwd, live.hook_cwd) else None)
-                or (pane_cwd if pane_cwd and deeper(record.cwd, pane_cwd) else None)
-            )
-            if works_in != live.works_in:
+            if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
                 svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])
@@ -280,34 +470,24 @@ class Monitor(Reconciler):
                 live.attached,
                 live.in_background,
             ):
+                prev_transcript = live.transcript
                 live.remote_id, live.transcript, live.title, live.alt_screen, live.attached, live.in_background = seen
                 result.sessions_changed = True
+                if (
+                    transcript
+                    and transcript != prev_transcript
+                    and classification.state == AgentState.NEEDS_ANSWER
+                    and (classification.above_prompt or not classification.detail or classification.menu is None)
+                ):
+                    batch = self.async_questions.latest(transcript)
+                    if batch != live.async_questions:
+                        live.async_questions = batch
+                        if live.writing.acquire(blocking=False):
+                            try:
+                                svc.refresh(record, live, live.effective.state if live.effective else before.state)
+                            finally:
+                                live.writing.release()
 
-            if classification.state == AgentState.NEEDS_ANSWER and (
-                classification.above_prompt or not classification.detail or classification.menu is None
-            ):
-                live.async_questions = self.async_questions.latest(live.transcript) if live.transcript else None
-            else:
-                live.async_questions = None
-                live.dismissed_async_question_id = None
-
-            entered = svc.refresh(record, live, before.state, initial=first_sight)
-            if (
-                first_sight
-                and live.hook is None
-                and record.last_active_at is None
-                and record.source == SessionSource.ADOPTED
-                and pane
-                and pane.activity
-            ):
-                # Without hooks or prior recorded activity (a newly adopted pane), the window's last output is
-                # the best guess at when it was last active.
-                svc.note_activity(record.id, datetime.fromtimestamp(pane.activity, UTC))
-            after = live.effective
-            if after != before:
-                result.sessions_changed = True
-            if entered:
-                result.attention.append(record.id)
         live_transcripts = {t for live in svc.live.values() if (t := live.transcript)}
         self.cwds.forget(live_transcripts)
         self.async_questions.forget(live_transcripts)
@@ -325,7 +505,11 @@ class Monitor(Reconciler):
     def _suggest(self, record: Any, live: Any, runtime: Any, c: Classification, text: str, ansi: str | None) -> bool:
         """The prompt its agent suggests, while it waits at its prompt: the input line's text, read in colour
         once per text (typed text is drawn plain). True when it changed."""
-        line = runtime.suggestion_line_of(text) if c.state in (AgentState.IDLE, AgentState.UNKNOWN) else None
+        line = (
+            runtime.suggestion_line_of(text)
+            if not live.shared and c.state in (AgentState.IDLE, AgentState.UNKNOWN)
+            else None
+        )
         if line is None:
             changed = live.suggestion is not None
             live.suggestion = live.suggestion_seen = None

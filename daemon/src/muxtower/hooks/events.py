@@ -6,6 +6,7 @@ and `apply_event` turns it into the session's hook state. Fields a harness does 
 
 import time
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -15,6 +16,12 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
 SESSION_HEADER = "X-Muxtower-Session"
+
+
+class HookResult(Enum):
+    GUARD_CHANGED = auto()
+    APPLIED = auto()
+    ATTENTION = auto()
 
 
 class HookEvent(BaseModel):
@@ -27,7 +34,6 @@ class HookEvent(BaseModel):
     message: str | None = None
     last_assistant_message: str | None = None
     transcript_path: str | None = None  # where the agent writes its transcript now (Claude Code)
-    cwd: str | None = None  # current working directory reported by hooks
     session_id: str | None = None  # the agent's own id of its conversation (Claude Code, Codex)
     source: str | None = None  # SessionStart: why it started ("startup", "resume", "clear", "compact")
 
@@ -47,21 +53,10 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     """Next hook state for a session after `event`; None means "no hook opinion" (session ended)."""
     now = time.monotonic()
     last_message = previous.last_message if previous else None
-    transcript_path = event.transcript_path or (previous.transcript_path if previous else None)
-    cwd = event.cwd or (previous.cwd if previous else None)
     name = event.hook_event_name
 
-    def state(
-        s: AgentState,
-        tool: str | None = None,
-        detail: str | None = None,
-        *,
-        background: bool = False,
-    ) -> HookState:
-        return HookState(
-            state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
-            transcript_path=transcript_path, cwd=cwd, background=background,
-        )  # fmt: skip
+    def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
+        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message)
 
     if name == "SessionEnd":
         return None
@@ -103,11 +98,5 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         return state(AgentState.ERROR, detail=event.message)
     if name in ("SessionStart", "Interrupt"):  # Interrupt: the owner stopped the turn (Codex)
         return state(AgentState.IDLE)
-    if name == "BackgroundWait":
-        return state(AgentState.BUSY, background=True)
-    if name == "SubagentActivity":
-        if previous is not None and previous.state == AgentState.IDLE:
-            return previous
-        return state(AgentState.BUSY, background=bool(previous and previous.background))
     # UserPromptSubmit, PreToolUse, PostToolUse(Failure), PermissionDenied: the agent is working.
     return state(AgentState.BUSY)

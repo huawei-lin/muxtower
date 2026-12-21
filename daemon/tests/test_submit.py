@@ -14,9 +14,14 @@ from tests import screens
 from tests.fakes import FakePane, FakeTmux
 from tests.test_nodes import nodes
 
+PNG = {
+    "media_type": "image/png",
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+}
 RULE = "─" * 60
 CJK = (
-    "请帮我检查一下这个项目里面的发送逻辑是否正确，尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
+    "请帮我检查一下这个项目里面的发送逻辑是否正确，"
+    "尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
 )
 ASCII = "Please check whether the upload handler retries a failed chunk, and add a test for the case where it gives up"
 
@@ -170,10 +175,11 @@ def test_nothing_is_typed_into_a_box_that_holds_text(
         "\x1b[39m❯\u00a0\x1b[38;5;2mgreen typed text\x1b[0m",
         "\x1b[39m❯\u00a0/rename \x1b[2m[name]\x1b[0m",
     )
+    sent = pane.sent.copy()
     for typed_line in typed_lines:
         pane.ansi = f"● Done.\n\n{RULE}\n{typed_line}\n{RULE}\n  ⏵⏵ bypass permissions on\n"
         res = client.post(f"/v1/sessions/{sid}/input", json={"text": CJK, "enter": True}, headers=auth)
-        assert res.status_code == 409, typed_line
+        assert res.status_code == 409 and pane.sent == sent, typed_line
 
 
 def test_codex_tells_its_placeholder_from_typed_text(app: FastAPI) -> None:
@@ -184,6 +190,11 @@ def test_codex_tells_its_placeholder_from_typed_text(app: FastAPI) -> None:
     assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[7mh\x1b[0mello there" + footer) == "hello there"
     assert codex.typed_text("\x1b[1m›\x1b[0m \x1b[38;2;200;200;200mhello there\x1b[0m" + footer) == "hello there"
     assert codex.typed_text("\x1b[1m›\x1b[0m hello there" + footer) == "hello there"
+    assert codex.typed_text("›\x1b[2mAsk anything\x1b[0m" + footer) == ""
+    assert codex.typed_text("› \x1b[38;5;7;7me\u0301\x1b[27;38;2;7;2;0;2mdit\x1b[0m" + footer) == ""
+    assert codex.typed_text("› \x1b[2mAsk\x1b[0m me" + footer) == "Ask me"
+    assert codex.typed_text("› \x1b[7mA\x1b[0;2m" + footer) == "A"
+    assert codex.typed_text("› \x1b[2mAsk\x1b[0m\n  draft" + footer) == "Ask\n  draft"
 
 
 def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
@@ -255,8 +266,7 @@ def test_pictures_ahead_of_the_words_count_as_the_same_message(
 ) -> None:
     monkeypatch.setattr("muxtower.terminal.service.PASTE_SECONDS", 0)
     sid, pane = launch(client, auth, tmux, tmp_path)
-    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-    send(client, auth, sid, ASCII, images=[{"media_type": "image/png", "data": png}])
+    send(client, auth, sid, ASCII, images=[PNG])
     pane.screen = box("[Image #3] " + ASCII[:50], ASCII[50:])
     after(app, clock, 1.6)
     assert pane.sent[-2:] == [("key", "Enter"), ("key", "Enter")]
@@ -338,4 +348,83 @@ def test_claudes_queued_hint_is_an_empty_box(app: FastAPI) -> None:
     claude = app.state.sessions.runtimes["claude-code"]
     hint = f"● Working.\n{RULE}\n\x1b[39m❯ Press up to edit queued messages\n{RULE}\n  esc to interrupt\n"
     assert claude.typed_text(hint) == ""
+    longer = hint.replace("queued messages", "queued messages later")
+    assert claude.typed_text(longer) == "Press up to edit queued messages later"
     assert claude.typed_text(hint.replace("Press up to edit queued messages", "fix the tests")) == "fix the tests"
+
+
+@pytest.fixture
+def no_paste_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("muxtower.terminal.service.PASTE_SECONDS", 0)
+
+
+@pytest.mark.usefixtures("no_paste_wait")
+@pytest.mark.parametrize("count", [1, 2])
+def test_codex_image_draft_retries_once(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, count: int
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path, "codex")
+    send(client, auth, sid, "请检查图表", images=[PNG] * count)
+    pane.screen = screens.CODEX_IMAGE_DRAFT
+    if count == 2:
+        pane.screen = pane.screen.replace("[Image #1]", "[Image #1] [Image #2]").replace("\n  labels on mobile", "")
+    original = pane.sent.copy()
+    assert original[-1] == ("key", "Enter")
+    blocked = client.post(f"/v1/sessions/{sid}/input", json={"text": "Next task", "enter": True}, headers=auth)
+    assert blocked.status_code == 409 and "already holds text" in blocked.json()["detail"]
+    after(app, clock, 2)
+    assert pane.sent == original
+    after(app, clock, 0.6)
+    assert pane.sent == [*original, ("key", "Enter")]
+    if count == 2:
+        pane.screen = "› [Image #1] [Image #2] 请检查图表\n\n›\n\n  ? for shortcuts"
+        after(app, clock, 3)
+        assert unsent(client, auth, sid) is None and pane.sent == [*original, ("key", "Enter")]
+        return
+    # Both Enters became newlines. The status now fits on one line.
+    pane.screen = pane.screen.replace("图表\n", "图表\n\n").replace("\n  labels on mobile", "")
+    assert app.state.terminal.box_taken(sid)
+    after(app, clock, 3)
+    said = unsent(client, auth, sid)
+    assert said is not None
+    after(app, clock, 3)
+    pane.screen = pane.screen.replace("图表", "标题")
+    assert client.post(f"/v1/sessions/{sid}/unsent/{said['id']}/send", headers=auth).status_code == 409
+    assert pane.sent == [*original, ("key", "Enter")]
+
+
+def test_codex_image_box_with_wrapped_footer_blocks_a_second_message(app: FastAPI) -> None:
+    codex = app.state.sessions.runtimes["codex"]
+    assert codex.typed_text(screens.CODEX_IMAGE_DRAFT) == "[Image #1] 请检查图表"
+    styled = screens.CODEX_IMAGE_DRAFT.replace("› [Image", "› \x1b[7m[\x1b[0;2mImage")
+    styled = styled.replace("图表\n", "图表\x1b[0m\n\n")
+    assert codex.typed_text(styled) == "[Image #1] 请检查图表"
+    assert codex.typed_in(f"› old message\n\n\n\n{RULE}\n  model\n  status\n  warning") is None
+    assert codex.typed_in("› old message\n\n  one\n  two\n  three\n  four\n  five") is None
+
+
+@pytest.mark.usefixtures("no_paste_wait")
+@pytest.mark.parametrize("case", ["changed", "extra", "missing", "dialog", "history", "hook", "image-only"])
+def test_codex_image_never_retries_without_matching_words_and_images(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, case: str
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path, "codex")
+    send(client, auth, sid, "" if case == "image-only" else "请检查图表", images=[PNG])
+    original = pane.sent.copy()
+    draft = screens.CODEX_IMAGE_DRAFT.replace("\n  labels on mobile", "")
+    pane.screen = {
+        "changed": draft.replace("图表", "标题"),
+        "extra": draft.replace("[Image #1]", "[Image #1] [Image #2]"),
+        "missing": draft.replace("[Image #1] ", ""),
+        "dialog": "› [Image #1] 请检查图表\n\n  › 1. Yes\n    2. No",
+        "history": "› [Image #1] 请检查图表\n\n›\n\n  ? for shortcuts",
+        "hook": draft,
+        "image-only": draft.replace(" 请检查图表", ""),
+    }[case]
+    if case == "hook":
+        app.state.terminal.submits.submitted(sid)
+    if case == "history":
+        assert not app.state.terminal.box_taken(sid)
+    after(app, clock, 3)
+    after(app, clock, 3)
+    assert pane.sent == original and unsent(client, auth, sid) is None

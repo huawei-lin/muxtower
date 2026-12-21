@@ -7,6 +7,9 @@ keeps the session. What starts
 one again is kept from its start: the options it was started with (never its first prompt, never a
 token) and the agent's own id for its conversation, resumed (`claude --resume <id>`, `codex resume <id>`)."""
 
+from muxtower.agents.agy_files import valid_id
+from muxtower.agents.agy_options import safe_options
+from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.models import Capabilities, Session, StateSource
@@ -19,6 +22,9 @@ from muxtower.terminal.ports import PaneInfo
 STOPPED = Capabilities(
     screen=False, conversation=False, keys=[], resize=False, terminate=True, rename=False, archive=True
 )
+
+
+RECOVERY_OPTIONS = {"agy": (safe_options, valid_id)}
 
 
 def _fork_flags(config: RuntimeConfig) -> tuple[set[str], set[str]]:
@@ -40,19 +46,17 @@ def _fork_flags(config: RuntimeConfig) -> tuple[set[str], set[str]]:
 
 def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     """The options among `args` (with the values they take), without a prompt or an earlier resume/fork."""
+    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
+        return policy[0](args, config.option_values)
     kept: list[str] = []
     takes_value = set(config.option_values)
     fork_value, fork_standalone = _fork_flags(config)
-    drop_with_value = (
-        set(config.resume) | fork_value | {p.split("=", 1)[0] for p in config.prompt_args if p != "--"}
-    )
+    drop_with_value = set(config.resume) | fork_value
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--":
-            break  # positional prompt follows `--`: never sent again
         if arg in drop_with_value or any(arg.startswith(f"{r}=") for r in drop_with_value if r.startswith("-")):
-            i += 1 if "=" in arg else 2  # an earlier resume/fork or initial prompt: never sent again
+            i += 1 if "=" in arg else 2  # an earlier resume/fork: resumed by its id now
             continue
         if arg in fork_standalone:
             i += 1  # standalone fork flag (--fork-session, --fork): never replayed on resume
@@ -70,9 +74,21 @@ def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     return kept
 
 
+def stored_options(args: list[str], config: RuntimeConfig, again: SessionRecord | None) -> list[str] | None:
+    """Show the mode actually launched after a recovery policy has removed unsafe options."""
+    if again and config.processes not in RECOVERY_OPTIONS:
+        return again.launch_args
+    return launch_options(args, config)
+
+
 def resume_args(record: SessionRecord, config: RuntimeConfig) -> list[str]:
     """The arguments it is started again with: its options, then its conversation resumed when known."""
     options = list(record.launch_args or [])
+    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
+        clean, valid = policy
+        if record.agent_id and not valid(record.agent_id):
+            raise Conflict("invalid conversation id")
+        options = clean(options, config.option_values, replay=True)
     return [*options, *config.resume, record.agent_id] if record.agent_id and config.resume else options
 
 
@@ -107,8 +123,7 @@ def interrupted_view(record: SessionRecord) -> Session:
         capabilities=STOPPED.model_copy(update={"conversation": record.agent_id is not None}), state=AgentState.UNKNOWN,
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,
         auto_approve=record.auto_approve, can_auto_approve=False, created_at=record.created_at,
-        updated_at=record.last_active_at or record.interrupted_at or record.created_at,
+        updated_at=record.activity_at or record.last_active_at or record.created_at,
         interrupted_at=record.interrupted_at,
-        fork_of=record.fork_of,
-        conversed_at=record.conversed_at,
+        fork_of=record.fork_of, conversed_at=record.conversed_at,
     )  # fmt: skip

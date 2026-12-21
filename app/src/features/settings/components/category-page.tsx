@@ -6,6 +6,7 @@ import { land } from '@/components/ui/landing'
 import { Loading } from '@/components/ui/skeleton'
 import type { PageGroup } from '../model/page-model'
 import { useSettingsPage } from '../model/use-settings-page'
+import { PairingHost, type OpenPairing } from '../panels/daemons-here'
 import { GroupView } from './group-view'
 import { MachinePicker, useHasChoice, type Picked } from './machine-picker'
 import { RestartBanner } from './restart-banner'
@@ -35,7 +36,13 @@ function useLanding(target: string | undefined, ready: boolean, done: () => void
  * than the first): the machine the per-machine rows are of, picked atop each such group; `focus`: a row or a
  * group a search landed on, scrolled to and ringed.
  */
-export function CategoryPage({ category: id, focus, on, hub: hubId }: { category: string; focus?: string; on?: string; hub?: string }) {
+type CategoryProps = { category: string; focus?: string; on?: string; hub?: string }
+
+export function CategoryPage(props: CategoryProps) {
+  return <PairingHost key={props.category}>{(onPair) => <CategoryContents {...props} onPair={onPair} />}</PairingHost>
+}
+
+function CategoryContents({ category: id, focus, on, hub: hubId, onPair }: CategoryProps & { onPair: OpenPairing }) {
   const { hubs, hub, unknown, listed, nodeListed, loaded, change, changeError, categories } = useSettingsPage(hubId, on)
   const navigate = useNavigate()
   const choice = useHasChoice(hubs)
@@ -76,7 +83,7 @@ export function CategoryPage({ category: id, focus, on, hub: hubId }: { category
           group={g}
           category={category.id}
           change={change}
-          panelProps={{ hubs, hub, settings: listed.data, on }}
+          panelProps={{ hubs, hub, settings: listed.data, on, onPair }}
           hubParam={hubId}
           picker={perMachine(g) || (on && nodeListed?.error) ? picker : undefined}
           landing={focus}

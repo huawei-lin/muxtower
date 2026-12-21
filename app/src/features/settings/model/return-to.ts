@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { daemonKey } from '@/lib/query'
 
 /** Where Settings' close (✕, Escape) goes: the place the app was on when Settings was entered from outside it
- *  (a session with its view, the list, the Inbox…), as its href; null where Settings was opened directly
+ *  (a session with its view, the list, Todo…), as its href; null where Settings was opened directly
  *  (the session list then). Kept for this page's life only. */
 export const useSettingsReturn = create<{ href: string | null }>(() => ({ href: null }))
 

@@ -53,7 +53,8 @@ def test_an_agent_on_a_device_token() -> None:
 
 def test_the_owners_own_words_are_no_teammates() -> None:
     assert prompt("Review the branch").team is None
-    assert prompt("[muxtower task from the owner's Inbox] Plan the launch").team is None  # the owner's own item
+    assert prompt("[muxtower task from the owner's Inbox] Plan the launch").team is None  # saved before the rename
+    assert prompt("[muxtower task from the owner's Todo] Plan the launch").team is None
     assert prompt("see [muxtower task from x · y] above").team is None
     assert prompt("see [muxtower event #3 · 2026-12-11 09:30 UTC] above").team is None
     assert prompt("[trigger Not A Name] x").team is None
@@ -74,6 +75,8 @@ def test_an_event_is_muxtowers() -> None:
     assert team is not None
     assert (team.kind, team.name, team.via, team.session_id) == (TeamSenderKind.EVENT, "muxtower", "message", None)
     assert text[team.body_at :].startswith('session_id="s1"')
+    legacy = prompt("[muxtower task from muxtower (Inbox reminder)] Review these").team
+    assert legacy is not None and legacy.kind == TeamSenderKind.EVENT
     caught_up = prompt("[muxtower events] 3 earlier: list_events(after=4) up to #7").team
     assert caught_up is not None and caught_up.kind == TeamSenderKind.EVENT
 

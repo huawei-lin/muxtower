@@ -20,48 +20,6 @@ from muxtower.terminal.ports import PaneRef
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
 
-CODEX_EMPTY_IDLE = "› \n\n  gpt-5.5 default · ~/projects/web\n"
-ANTIGRAVITY_QUESTION = "\n".join(
-    [
-        "Question",
-        "──────────────────────────────────────",
-        "",
-        "Question 1/1: Pick an option",
-        "> 1. Option A",
-        "  2. Option B",
-        "",
-        "  ↑/↓ Navigate · enter Submit · esc Skip",
-        "esc to cancel",
-    ]
-)
-ANTIGRAVITY_IDLE = "\n".join(
-    [
-        "──────────────────────────────────────",
-        "> ",
-        "──────────────────────────────────────",
-        "  ? for shortcuts",
-    ]
-)
-ANTIGRAVITY_BUSY = "\n".join(
-    [
-        "⡿  Generating...",
-        "──────────────────────────────────────",
-        "> ",
-        "──────────────────────────────────────",
-        "esc to cancel",
-    ]
-)
-ANTIGRAVITY_MODEL_MENU = "\n".join(
-    [
-        "Select model",
-        "──────────────────────────────────────",
-        "> 1. Gemini 4 Neon",
-        "  2. Gemini 3 Pro",
-        "",
-        "  ↑/↓ Navigate · enter Select · esc Cancel",
-    ]
-)
-
 
 def _dismiss_on_escape(tmux: FakeTmux, pane: FakePane, after_screen: str) -> None:
     """Wrap `tmux.send_key` so pressing Escape closes the question dialog and shows `after_screen`."""
@@ -99,8 +57,12 @@ def test_rule_config_dismiss_on_input_validation() -> None:
         "test",
     )
     assert "q" in rt.deliver_after
+    assert rt.holds_input("q")
     classified = rt.classify("Question")
     assert classified.dismiss_on_input and classified.deliver_after
+
+
+CODEX_EMPTY_IDLE = "› \n\n  gpt-5.5 default · ~/projects/web\n"
 
 
 @pytest.mark.parametrize(
@@ -113,8 +75,6 @@ def test_rule_config_dismiss_on_input_validation() -> None:
             screens.IDLE,
         ),
         ("codex", screens.CODEX_QUESTION, CODEX_EMPTY_IDLE),
-        ("agy", ANTIGRAVITY_QUESTION, ANTIGRAVITY_IDLE),
-        ("agy", ANTIGRAVITY_QUESTION, ANTIGRAVITY_BUSY),
     ],
 )
 def test_sending_text_during_question_dismisses_and_delivers(
@@ -132,7 +92,7 @@ def test_sending_text_during_question_dismisses_and_delivers(
     app.state.monitor.tick()
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
 
-    # Simulate a hook that also reported a question (must be cleared once Escape closes the dialog).
+    # Simulate a hook that also reported AskUserQuestion (must be cleared once Escape closes the dialog).
     live = app.state.sessions.live_of(sid)
     live.hook = HookState(
         state=AgentState.NEEDS_ANSWER,
@@ -155,6 +115,7 @@ def test_wrapped_question_with_hook_questions_dismisses_on_input(
 ) -> None:
     _fast_dismiss(app)
     pane = tmux.add_pane("default", "work", "claude")
+    # Narrow terminal where generic dialog-footer matches instead of question, while hook reported questions.
     pane.screen = "────────────────────\nWhich database?\n❯ 1. SQLite\n  2. Postgres\nEsc to cancel\n"
     app.state.monitor.tick()
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
@@ -179,7 +140,6 @@ def test_wrapped_question_with_hook_questions_dismisses_on_input(
     [
         ("claude", screens.QUESTION, screens.IDLE),
         ("codex", screens.CODEX_QUESTION, CODEX_EMPTY_IDLE),
-        ("agy", ANTIGRAVITY_QUESTION, ANTIGRAVITY_IDLE),
     ],
 )
 def test_slow_question_dismiss_falls_back_to_auto_held_delivery(
@@ -197,6 +157,8 @@ def test_slow_question_dismiss_falls_back_to_auto_held_delivery(
     app.state.monitor.tick()
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
 
+    # Screen does not close before the quick wait expires: Escape was sent, text is NOT typed into menu,
+    # and the message is held for automatic delivery as soon as the dialog closes.
     res = client.post(f"/v1/sessions/{sid}/input", json={"text": "Use DuckDB", "enter": True}, headers=auth)
     assert res.status_code == 202, res.text
     assert pane.sent == [("key", "Escape")]
@@ -209,19 +171,12 @@ def test_slow_question_dismiss_falls_back_to_auto_held_delivery(
     assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"] == []
 
 
-@pytest.mark.parametrize(
-    ("command", "dialog_screen"),
-    [
-        ("claude", screens.PERMISSION),
-        ("claude", screens.LOGIN_SELECT),
-        ("agy", ANTIGRAVITY_MODEL_MENU),
-    ],
-)
+@pytest.mark.parametrize("dialog_screen", [screens.PERMISSION, screens.LOGIN_SELECT])
 def test_non_question_dialogs_are_not_dismissed_on_input(
-    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, command: str, dialog_screen: str
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, dialog_screen: str
 ) -> None:
     _fast_dismiss(app)
-    pane = tmux.add_pane("default", "work", command)
+    pane = tmux.add_pane("default", "work", "claude")
     pane.screen = dialog_screen
     app.state.monitor.tick()
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]

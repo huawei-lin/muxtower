@@ -71,9 +71,11 @@ export const ink = {
   brand: text({ mono: true, weight: 'semibold' }),
 } as const
 
+// Older hubs and legacy downloads rely on a light ground. New colour artwork supplies its own contrast.
+export const vendorLogo = ({ legacy }: { legacy: boolean }) => cn('object-contain', legacy && 'bg-logo')
+
 /** Boxes. */
 export const look = {
-  vendorLogo: 'object-contain',
   /** Set off from the page, quietly: a card inside a card, a placeholder, a tab strip's ground. */
   panel: surface.muted,
   /** A panel on its way (an outgoing picture or attachment waiting to enter the conversation). */
@@ -182,7 +184,7 @@ export const treeLink = ({ selected = false }: { selected?: boolean }) =>
 /** A message in the conversation: one the owner sent, one on its way, one that did not go in. */
 export const bubble = ({ state, focused = false }: { state: 'prompt' | 'pending' | 'undelivered'; focused?: boolean }) =>
   cn(
-    'rounded-lg px-3 py-2 whitespace-pre-wrap',
+    'max-w-full rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere',
     found(focused),
     state === 'undelivered'
       ? cn(box({ outline: 'default', dashed: true }), text({ tone: 'muted' }))

@@ -12,7 +12,7 @@ import { withKeys } from '@/lib/shortcuts'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useInboxDirectory } from '../-inbox-directory'
 
-/** `item`: an item to bring into view (a tapped Inbox notification). */
+/** `item`: an item to bring into view (a tapped Todo notification). */
 export const Route = createFileRoute('/_sessions/inbox')({
   validateSearch: (s: Record<string, unknown>): { item?: number } => {
     const item = Number(s.item)
@@ -35,7 +35,7 @@ function PhoneAdd() {
   return (
     <div className="px-3 pb-1">
       <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <Plus /> Add to Inbox
+        <Plus /> Add to Todo
       </Button>
     </div>
   )
@@ -43,7 +43,7 @@ function PhoneAdd() {
 
 function AddButton() {
   const setOpen = useQuickAdd((s) => s.setOpen)
-  const label = withKeys('Add to Inbox', 'quickAdd')
+  const label = withKeys('Add to Todo', 'quickAdd')
   return (
     <Button variant="ghost" size="icon-sm" aria-label={label} title={label} onClick={() => setOpen(true)}>
       <Plus />
@@ -51,18 +51,18 @@ function AddButton() {
   )
 }
 
-/** The Inbox: the owner's ideas and to-dos across projects. Beside the session list where a session would
+/** Todo: the owner's tasks across projects. Beside the session list where a session would
  *  open (from `md`); on a phone a sheet over the list. */
 function InboxPage() {
   const phone = !useMediaQuery(SPLIT_QUERY) // where nothing opens beside the list
   const navigate = useNavigate()
   const directory = useInboxDirectory()
   const { item } = Route.useSearch()
-  const subtitle = 'Across projects'
+  const subtitle = 'Tasks across projects'
   if (phone)
     return (
       <Dialog open onOpenChange={(o) => o || void navigate({ to: '/' })}>
-        <DialogContent title="Inbox" description={subtitle} fill>
+        <DialogContent title="Todo" description={subtitle} fill>
           <PhoneAdd />
           <CliConfirmations className="mx-4 mb-3" />
           <InboxView directory={directory} focus={item} />
@@ -70,8 +70,8 @@ function InboxPage() {
       </Dialog>
     )
   return (
-    <Pane className="flex-1" aria-label="Inbox" data-component="inbox">
-      <PaneHeader title={<h1>Inbox</h1>} subtitle={subtitle} actions={<AddButton />} />
+    <Pane className="flex-1" aria-label="Todo" data-component="inbox">
+      <PaneHeader title={<h1>Todo</h1>} subtitle={subtitle} actions={<AddButton />} />
       <PaneBody>
         <div className="mx-auto w-full max-w-3xl">
           <CliConfirmations className="mx-4 mt-3" />

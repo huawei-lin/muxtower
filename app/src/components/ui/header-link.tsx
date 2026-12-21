@@ -9,7 +9,7 @@ import { navActive } from './nav'
  *  a corner mark centred on the glyph's top-right corner sits at the same place on every one (`CornerMark`). */
 const HEADER_GLYPH = { sm: '[&_svg]:size-4', md: '[&_svg]:size-5' } as const satisfies Record<ControlSize, string>
 
-/** An icon button in a pane's header: the one shape every header icon control has (the panel-left, Inbox,
+/** An icon button in a pane's header: the one shape every header icon control has (the panel-left, Todo,
  *  Daemons, List options, New session), so a row of them is one size, one glyph size and one gap apart (the
  *  row's). `size`: the control size, from `useControlSize` (`md`, 40 px, where the main pointer is a finger).
  *  A count or a dot on the glyph's corner (`CornerMark`). `link`: drawn as a link instead (the router's

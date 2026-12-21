@@ -1,6 +1,6 @@
-import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { matches } from './shortcuts'
-import { create } from 'zustand'
+import { create, createStore } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from './use-media-query'
 import { mergeWithDefaults } from './persist-merge'
@@ -23,98 +23,29 @@ export const LAYOUT_LABEL: Record<Layout, string> = {
   session: 'Session only',
 }
 
-export const SIDEBAR_WIDTH_MIN = 180
+// The narrowest existing docked widths keep room for the sidebar controls and marked role rows.
+export const SIDEBAR_WIDTH_MIN = 224
 export const SIDEBAR_WIDTH_MAX = 420
-export const LIST_WIDTH_MIN = 240
+export const LIST_WIDTH_MIN = 320
 export const LIST_WIDTH_MAX = 560
-export const SIDE_CHAT_WIDTH_MIN = 240
-export const SIDE_CHAT_WIDTH_MAX = 720
-export const MAIN_MIN_WIDTH = 320
+export const MAIN_MIN_WIDTH = 400
+export const SIDEBAR_RESERVE = LIST_WIDTH_MIN + MAIN_MIN_WIDTH
 
-/** Pane widths below which the session list header folds secondary controls into its menu so nothing
- *  overflows and the title keeps room. Kept below the responsive defaults that show links directly
- *  (320 px on tablets, 360 px on phones, 384 px at `xl`). */
-const FOLD_LINKS_WIDTH = { threePanes: 344, twoPanes: 312, phone: 284, drawer: 252 } as const
-const FOLD_LAYOUT_WIDTH = { threePanes: 284, twoPanes: 258 } as const
+// Transient, shared with terminal fitting. Only the final width is persisted.
+export const paneDrag = createStore((): boolean => false)
 
-export interface ListHeaderCompact {
-  /** Move Inbox and Daemons links from the list header into the list menu. */
-  foldLinks: boolean
-  /** Move the layout switch from the list header into the list menu. */
-  foldLayout: boolean
-}
-
-const UNCOMPACT: ListHeaderCompact = { foldLinks: false, foldLayout: false }
-
-/** Which header controls should fold into the list menu at a given list pane width. */
-export function listHeaderCompact(
-  width: number | null,
-  panes: Pick<Panes, 'sidebarDocked' | 'dock' | 'split' | 'sidebarAlone'>,
-): ListHeaderCompact {
-  if (panes.sidebarDocked || width === null || width <= 0) return UNCOMPACT
-  if (!panes.sidebarAlone) {
-    return { foldLinks: width < (panes.split ? FOLD_LINKS_WIDTH.drawer : FOLD_LINKS_WIDTH.phone), foldLayout: false }
-  }
-  if (!panes.split) return { foldLinks: width < FOLD_LINKS_WIDTH.phone, foldLayout: false }
-  const mode = panes.dock ? 'threePanes' : 'twoPanes'
-  return { foldLinks: width < FOLD_LINKS_WIDTH[mode], foldLayout: width < FOLD_LAYOUT_WIDTH[mode] }
-}
-
-/** Tracks the session list pane's width via `ResizeObserver` and only re-renders when a folding threshold
- *  is crossed, so live dragging stays cheap. */
-export function useListHeaderCompact(
-  ref: RefObject<HTMLElement | null>,
-  panes: Pick<Panes, 'sidebarDocked' | 'dock' | 'split' | 'sidebarAlone'>,
-): ListHeaderCompact {
-  const { sidebarDocked, dock, split, sidebarAlone } = panes
-  const active = !sidebarDocked
-  const [compact, setCompact] = useState<ListHeaderCompact>(UNCOMPACT)
-  useEffect(() => {
-    if (!active) return
-    const el = ref.current
-    if (!el) return
-    const update = () => {
-      const width = Math.round(el.getBoundingClientRect().width)
-      const next = listHeaderCompact(width > 0 ? width : null, { sidebarDocked, dock, split, sidebarAlone })
-      setCompact((prev) => (prev.foldLinks === next.foldLinks && prev.foldLayout === next.foldLayout ? prev : next))
-    }
-    update()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref, active, sidebarDocked, dock, split, sidebarAlone])
-  return active ? compact : UNCOMPACT
-}
 /** Clamps a pane width to `[min, max]`, rounded to whole CSS pixels. */
 export function clampPaneWidth(width: number, min: number, max: number): number {
   const ceiling = Math.max(min, max)
   return Math.round(Math.min(ceiling, Math.max(min, width)))
 }
 
-/** CSS width for the docked navigation sidebar when customised; caps at 35vw so a narrower window keeps room. */
-export const sidebarWidthCss = (width: number) =>
-  `clamp(${SIDEBAR_WIDTH_MIN}px, ${width}px, max(${SIDEBAR_WIDTH_MIN}px, min(${SIDEBAR_WIDTH_MAX}px, 35vw)))`
+/** CSS also limits a saved width when its container shrinks, without losing the preference. */
+export const paneStyle = (width: number | null, reserve: number) => ({
+  width: width ?? undefined,
+  maxWidth: `calc(100% - ${reserve}px)`,
+})
 
-/** CSS width for the navigation sidebar drawer when customised; caps at 88vw on phones and tablets. */
-export const sidebarDrawerWidthCss = (width: number) =>
-  `clamp(${SIDEBAR_WIDTH_MIN}px, ${width}px, max(${SIDEBAR_WIDTH_MIN}px, min(${SIDEBAR_WIDTH_MAX}px, 88vw)))`
-
-/** CSS width for the docked session list when customised; always leaves MAIN_MIN_WIDTH for the pane beside it. */
-export const listWidthCss = (width: number) =>
-  `clamp(${LIST_WIDTH_MIN}px, ${width}px, max(${LIST_WIDTH_MIN}px, min(${LIST_WIDTH_MAX}px, calc(100% - ${MAIN_MIN_WIDTH}px))))`
-
-/** CSS width for the session list drawer on phones when customised; caps at 92vw. */
-export const listDrawerWidthCss = (width: number) =>
-  `clamp(${LIST_WIDTH_MIN}px, ${width}px, max(${LIST_WIDTH_MIN}px, min(${LIST_WIDTH_MAX}px, 92vw)))`
-
-/** CSS width for the docked side chat panel when customised; always leaves MAIN_MIN_WIDTH for the session pane. */
-export const sideChatWidthCss = (width: number) =>
-  `clamp(${SIDE_CHAT_WIDTH_MIN}px, ${width}px, max(${SIDE_CHAT_WIDTH_MIN}px, min(${SIDE_CHAT_WIDTH_MAX}px, calc(100% - ${MAIN_MIN_WIDTH}px))))`
-
-/** CSS width for the overlay side chat panel when customised; caps at 96vw on phones and tablets. */
-export const sideChatOverlayWidthCss = (width: number) =>
-  `clamp(${SIDE_CHAT_WIDTH_MIN}px, ${width}px, max(${SIDE_CHAT_WIDTH_MIN}px, min(${SIDE_CHAT_WIDTH_MAX}px, 96vw)))`
 interface LayoutPrefs {
   layout: Layout
   /** Where Alt+F goes back to from `session`: the layout before it. */
@@ -123,14 +54,11 @@ interface LayoutPrefs {
   sidebarWidth: number | null
   /** Docked session list width in px, or `null` for the responsive default. */
   listWidth: number | null
-  /** Side chat panel width in px, or `null` for the responsive default. */
-  sideChatWidth: number | null
   setLayout: (layout: Layout) => void
   /** Alt+F: the session only, or back to the layout before it. */
   toggleSessionOnly: () => void
   setSidebarWidth: (width: number | null) => void
   setListWidth: (width: number | null) => void
-  setSideChatWidth: (width: number | null) => void
 }
 
 const isLayout = (v: unknown): v is Layout => typeof v === 'string' && (LAYOUTS as readonly string[]).includes(v)
@@ -154,17 +82,13 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
       previous: 'full',
       sidebarWidth: null,
       listWidth: null,
-      sideChatWidth: null,
       setLayout: (layout) => set((s) => (s.layout === layout ? s : layout === 'session' ? { layout, previous: s.layout } : { layout })),
       toggleSessionOnly: () =>
         set((s) =>
           s.layout === 'session' ? { layout: s.previous === 'session' ? 'full' : s.previous } : { layout: 'session', previous: s.layout },
         ),
-      setSidebarWidth: (width) =>
-        set({ sidebarWidth: width === null ? null : clampPaneWidth(width, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) }),
-      setListWidth: (width) => set({ listWidth: width === null ? null : clampPaneWidth(width, LIST_WIDTH_MIN, LIST_WIDTH_MAX) }),
-      setSideChatWidth: (width) =>
-        set({ sideChatWidth: width === null ? null : clampPaneWidth(width, SIDE_CHAT_WIDTH_MIN, SIDE_CHAT_WIDTH_MAX) }),
+      setSidebarWidth: (width) => set({ sidebarWidth: validPaneWidth(width, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) }),
+      setListWidth: (width) => set({ listWidth: validPaneWidth(width, LIST_WIDTH_MIN, LIST_WIDTH_MAX) }),
     }),
     {
       name: 'muxtower.layout',
@@ -179,7 +103,6 @@ export const useLayoutPrefs = create<LayoutPrefs>()(
           previous: isLayout(out.previous) ? out.previous : 'full',
           sidebarWidth: validPaneWidth(raw.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX),
           listWidth: validPaneWidth(raw.listWidth, LIST_WIDTH_MIN, LIST_WIDTH_MAX),
-          sideChatWidth: validPaneWidth(raw.sideChatWidth, SIDE_CHAT_WIDTH_MIN, SIDE_CHAT_WIDTH_MAX),
         }
       },
     },

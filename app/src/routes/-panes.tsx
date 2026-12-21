@@ -1,12 +1,10 @@
-import { Link, useNavigate } from '@tanstack/react-router'
-import { Inbox, Settings } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ListChecks, Settings } from 'lucide-react'
 import { useEffect, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
-import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu'
 import { HeaderLink } from '@/components/ui/header-link'
-import { LayoutGlyph, LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
+import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
-import type { ListMenuMark } from '@/features/sessions/components/list-controls'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
@@ -99,64 +97,8 @@ export function PanesSwitch() {
   )
 }
 
-/** The layout switch as radio items inside the list menu when the session list pane is dragged ultra-narrow. */
-export function PanesSwitchMenuItems() {
-  const { dock, split, shown } = usePanes(false)
-  const setLayout = useLayoutPrefs((s) => s.setLayout)
-  const close = useLayoutDrawer((s) => s.setOpen)
-  if (!shown) return null
-  return (
-    <>
-      <DropdownMenuLabel>Layout</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={shown}
-        onValueChange={(value) => {
-          setLayout(value as Layout)
-          close(false)
-        }}
-      >
-        {layoutsFor({ dock, split }).map((l) => (
-          <DropdownMenuRadioItem key={l} value={l}>
-            <LayoutGlyph panes={PANES[l]} />
-            {LAYOUT_LABEL[l]}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-    </>
-  )
-}
-
-/** Aggregated corner mark for the list menu when `HeaderLinks` are folded into it: an attention dot for a
- *  daemon wanting a look so alerts are never masked. */
-export function useHeaderLinksMark(active: boolean): ListMenuMark | null {
-  const look = useDaemonsNeedALook()
-  if (!active || !look) return null
-  return { alert: true, label: look }
-}
-
-/** Inbox and Settings as menu items inside the list menu when the list header is too narrow for 4 trailing icons. */
-export function HeaderLinkMenuItems() {
-  const navigate = useNavigate()
-  const close = useLayoutDrawer((s) => s.setOpen)
-  const look = useDaemonsNeedALook()
-  const go = (to: '/inbox' | '/settings') => {
-    close(false)
-    void navigate({ to })
-  }
-  return (
-    <>
-      <DropdownMenuItem icon={Inbox} onSelect={() => go('/inbox')}>
-        Inbox
-      </DropdownMenuItem>
-      <DropdownMenuItem icon={Settings} detail={look ?? undefined} tone={look ? 'danger' : undefined} onSelect={() => go('/settings')}>
-        Settings
-      </DropdownMenuItem>
-    </>
-  )
-}
-
-/** In the list's header while the sidebar is not docked (a phone, a tablet): the Inbox (no count: it is the
- *  owner's notes, not a queue) and Settings, with a dot when a daemon wants a look (as the sidebar's
+/** In the list's header while the sidebar is not docked (a phone, a tablet): Todo (no count: it is the
+ *  owner's task list) and Settings, with a dot when a daemon wants a look (as the sidebar's
  *  Settings entry), one tap away instead of two. Docked, the sidebar has both. Touch-sized where the main
  *  pointer is a finger. */
 export function HeaderLinks() {
@@ -164,7 +106,7 @@ export function HeaderLinks() {
   const size = useControlSize()
   return (
     <>
-      <HeaderLink link={<Link to="/inbox" />} icon={<Inbox />} label="Inbox" size={size} />
+      <HeaderLink link={<Link to="/inbox" />} icon={<ListChecks />} label="Todo" size={size} />
       <HeaderLink
         link={<Link to="/settings" />}
         icon={<Settings />}

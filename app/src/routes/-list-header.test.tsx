@@ -10,7 +10,7 @@ import { DAEMON_URL, server } from '@/test/server'
 import { Route } from './_sessions'
 
 // The list's header, its first row: where the sidebar is not docked, the panel-left, the title and its count,
-// then the Inbox and Settings, List options and New session, every icon control one `HeaderButton` of the
+// then Todo and Settings, List options and New session, every icon control one `HeaderButton` of the
 // pointer's size; docked, the sidebar has the links and the header does not. (How the row fits at 360 px, the
 // gaps and the corner dot's place are a browser's to measure.)
 
@@ -81,17 +81,17 @@ const sizes = () =>
       .join(' '),
   )
 
-it('on a phone: the panel-left, the title, then Inbox, Settings, List options and New session, all 40 px; no layout switch', async () => {
+it('on a phone: the panel-left, the title, then Todo, Settings, List options and New session, all 40 px; no layout switch', async () => {
   screenIs(...PHONE)
   openList()
   const title = await screen.findByRole('heading', { level: 1, name: 'All sessions' }, { timeout: 10_000 })
-  expect(controls()).toEqual(['Show the sidebar', 'Inbox', 'Settings', 'List options', 'New session'])
+  expect(controls()).toEqual(['Show the sidebar', 'Todo', 'Settings', 'List options', 'New session'])
   expect(sizes()).toEqual(Array(5).fill('[&_svg]:size-5 size-10'))
   expect(within(header()).queryByRole('radiogroup', { name: 'Layout' })).toBeNull() // the switch is the sidebar's
   // The title, then the count of what is listed.
   expect(await within(header()).findByText('2 sessions')).toBeInTheDocument()
   expect(title.className).toContain('truncate') // a long title is cut, never wrapped
-  expect(within(header()).getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/inbox') // no count on it
+  expect(within(header()).getByRole('link', { name: 'Todo' })).toHaveAttribute('href', '/inbox') // no count on it
   expect(within(header()).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
 })
 
@@ -99,15 +99,15 @@ it('with a mouse on a narrow screen: the same row at 32 px, a 16 px glyph', asyn
   screenIs(PHONE_QUERY)
   openList()
   await screen.findByRole('heading', { level: 1, name: 'All sessions' }, { timeout: 10_000 })
-  expect(controls()).toEqual(['Show the sidebar', 'Inbox', 'Settings', 'List options', 'New session'])
+  expect(controls()).toEqual(['Show the sidebar', 'Todo', 'Settings', 'List options', 'New session'])
   expect(sizes()).toEqual(Array(5).fill('[&_svg]:size-4 size-8'))
 })
 
-it('with the sidebar docked: no Inbox or Settings link and no panel-left in the header, New session still there', async () => {
+it('with the sidebar docked: no Todo or Settings link and no panel-left in the header, New session still there', async () => {
   screenIs(...DESKTOP)
   openList()
   await screen.findByRole('heading', { level: 1, name: 'All sessions' }, { timeout: 10_000 })
   expect(controls()).toEqual(['List options', 'New session'])
-  expect(within(header()).queryByRole('link', { name: /^Inbox/ })).toBeNull()
+  expect(within(header()).queryByRole('link', { name: /^Todo/ })).toBeNull()
   expect(within(header()).queryByRole('link', { name: /^Settings/ })).toBeNull()
 })

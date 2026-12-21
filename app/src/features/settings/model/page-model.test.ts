@@ -55,3 +55,7 @@ it("the demo's hub has a group for each of its rows", () => {
   const groups = new Set(data.layout!.groups.map((g) => g.id))
   expect(data.settings.filter((s) => !groups.has(s.group)).map((s) => s.key)).toEqual([])
 })
+
+it('names the existing teams.inbox settings group Todo in the demo and fallback layout', () => {
+  expect(APP_LAYOUT.groups.find((group) => group.id === 'teams.inbox')?.title).toBe('Todo')
+})

@@ -46,10 +46,12 @@ class FakeShared:
         self.calls.append((method, params))
         if method == "thread/loaded/list":
             return {"data": [*self.loaded, FRESH], "nextCursor": None}
-        if method == "thread/resume":
+        if method in ("thread/read", "thread/resume"):
             found = self.loaded.get(params["threadId"])
             if found is None:
                 raise Conflict("no rollout found for thread id")
+            if method == "thread/read":
+                return {"thread": dict(found)}
             turn = {"id": "t0", "status": "completed", "items": [
                 {"type": "userMessage", "id": "u0", "content": [{"type": "text", "text": "earlier"}]},
                 {"type": "agentMessage", "id": "a0", "text": "earlier reply"},
@@ -325,3 +327,33 @@ def test_a_connection_that_never_said_hello_is_not_gone_on_with(tmp_path: Path, 
     monkeypatch.setattr(server, "request", refused)
     assert not server.ensure()
     assert server._ws is None and opened.closed  # the next ensure() connects and greets again
+
+
+def test_goal_is_restored_updated_and_cleared_independently_of_busy(tmp_path: Path) -> None:
+    class Goals(FakeShared):
+        def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            if method == "thread/goal/get":
+                if params["threadId"] != TUI:
+                    raise Conflict("unsupported")
+                return {"goal": {"threadId": TUI, "objective": "Fix build", "status": "active"}}
+            return super().request(method, params)
+
+    _, source, _ = _client(tmp_path, Goals())
+    assert source._connect() and source.refresh()
+    assert source.get(TUI).goal == "Fix build"
+    assert source.get(DESKTOP).goal is None
+    before = source.get(TUI).updated_at
+    for status, objective, expected in [
+        ("paused", "Fix build", "Paused · Fix build"),
+        ("blocked", "A\x1b[200~B\x1b[201~\rC", "Blocked · A B C"),
+        ("complete", "Fix build", None),
+        ("active", "  ", None),
+        ("active", "New", "New"),
+    ]:
+        goal = {"threadId": TUI, "objective": objective, "status": status}
+        source.apply(Message("thread/goal/updated", {"threadId": TUI, "goal": goal}))
+        session = source.get(TUI)
+        assert session.goal == expected
+        assert session.state == "idle" and session.updated_at == before
+    source.apply(Message("thread/goal/cleared", {"threadId": TUI}))
+    assert source.get(TUI).goal is None

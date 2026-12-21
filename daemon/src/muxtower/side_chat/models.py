@@ -24,6 +24,7 @@ class SideChatMessage(BaseModel):
 class AskSideChat(BaseModel):
     """One question sent to a session's side chat, optionally anchored to selected text."""
 
+    excerpt: bool = False
     question: str = Field(min_length=1, max_length=8000)
     quote: str | None = Field(default=None, max_length=4000)
 

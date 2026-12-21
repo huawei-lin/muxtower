@@ -1,14 +1,14 @@
 import type { ShownOutgoing } from '@/lib/outbox'
 import type { Row } from './rows'
-import { teamKey } from './team'
+import { teamKey, type TeamGroup } from './team'
 import type { Mark } from './times'
 
 /** One drawn row of the conversation's list, in order: the note that an earlier part is shown, its rows
  *  (each with the day or pause mark above it; an open team group's rows each a row of their own, `group`
- *  its key, so a long one is drawn only where seen and a search lands on its row), then what was sent and
+ *  their shared group, so a long one is drawn only where seen and a search lands on its row), then what was sent and
  *  is not in it yet. */
 export type Entry =
-  { kind: 'earlier' } | { kind: 'row'; row: Row; mark: Mark | null; group?: string } | { kind: 'outgoing'; message: ShownOutgoing }
+  { kind: 'earlier' } | { kind: 'row'; row: Row; mark: Mark | null; group?: TeamGroup } | { kind: 'outgoing'; message: ShownOutgoing }
 
 /** The list's entries. The next step the agent offers is left out while a message is on its way. `open`:
  *  whether a team group (by `teamKey`) shows its rows. */
@@ -25,7 +25,7 @@ export function conversationEntries(
     out.push({ kind: 'row', row, mark: marks[i] ?? null })
     if (row.kind !== 'team') return
     const group = teamKey(row.group)
-    if (open(group)) for (const inner of row.group.rows) out.push({ kind: 'row', row: inner, mark: null, group })
+    if (open(group)) for (const inner of row.group.rows) out.push({ kind: 'row', row: inner, mark: null, group: row.group })
   })
   for (const message of pending) out.push({ kind: 'outgoing', message })
   return out

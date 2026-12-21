@@ -42,7 +42,7 @@ export const WHOLE_UNDER = 40
 export interface VirtualRowsHandle {
   /** Brings a row into view: once it and the rows it lands among are drawn and measured (off screen, at
    *  first), written once at their real sizes. `offset` adds a signed pixel shift when `align === 'start'`. */
-  scrollToIndex: (index: number, align?: 'start' | 'center' | 'end', offset?: number, onLanded?: () => void) => void
+  scrollToIndex: (index: number, align?: Align, offset?: number, onLanded?: () => void) => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
 }
@@ -154,6 +154,9 @@ export function VirtualRows({
   // What the virtualiser's writes add since it was last told the position (see `useScrollFollow`).
   const extra = useRef(0)
   const virtualizer = useVirtualizer({
+    // Folding measures rows during the layout effect. React already commits those updates
+    // before paint, so the virtualizer must not nest a flushSync inside this commit.
+    useFlushSync: !jump || jump.landed || typeof jump.align === 'string',
     count,
     getScrollElement: () => scroller.current,
     estimateSize: estimate,
@@ -293,7 +296,12 @@ export function VirtualRows({
         }
       }
       clearPinnedAnchor()
-      virtualizer.scrollToIndex(index, { align })
+      if (typeof align === 'string') return virtualizer.scrollToIndex(index, { align })
+      const row = virtualizer.getVirtualItems().find((item) => item.index === index)
+      if (!row) return
+      stopFollowing()
+      virtualizer.scrollToOffset(row.end - align.bottom)
+      align.onLand?.()
     },
     [virtualizer, scroller, acknowledge, stopFollowing, clearPinnedAnchor, keyOf],
   )
@@ -308,9 +316,23 @@ export function VirtualRows({
       jump.onLanded?.()
       return setJump(null)
     }
+    // During scrolling the observer normally measures newly mounted rows later.
+    // A fold removes the viewport itself: measure the landing before the first paint.
+    if (typeof jump.align !== 'string') {
+      for (const row of virtualizer.getVirtualItems()) {
+        const element = virtualizer.elementsCache.get(row.key)
+        if (element && (row.index === index || !measuredKeys.current.has(keyOf(row.index)))) {
+          // The header keeps its key but changes height. The default measurement can return its cached open size.
+          const height = row.index === index ? (element as HTMLElement).offsetHeight : 0
+          virtualizer.resizeItem(row.index, height || virtualizer.options.measureElement(element, undefined, virtualizer))
+          measuredKeys.current.add(keyOf(row.index))
+        }
+      }
+    }
     const rows = count < WHOLE_UNDER ? ([0, count - 1] as [number, number]) : jumpRows(index, jump.offset !== undefined)
     // Its row moved: the rows around it now.
-    const wider: [number, number] = index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.max(rows[1], jump.rows[1])] : rows
+    const wider: [number, number] =
+      index === jump.at ? [Math.min(rows[0], jump.rows[0]), Math.min(count - 1, Math.max(rows[1], jump.rows[1]))] : rows
     const total = Math.round(virtualizer.getTotalSize())
     const drawnHeight = listBox.current ? Math.round(listBox.current.offsetHeight) : total
     const heightReady = drawnHeight === 0 || Math.abs(drawnHeight - total) <= 2
@@ -377,7 +399,7 @@ export function VirtualRows({
         const total = Math.round(virtualizer.getTotalSize())
         const drawnHeight = listBox.current ? Math.round(listBox.current.offsetHeight) : total
         const heightReady = drawnHeight === 0 || Math.abs(drawnHeight - total) <= 2
-        if (offset === undefined && ((count < WHOLE_UNDER && settled) || (measured(rows) && heightReady))) {
+        if (typeof align === 'string' && offset === undefined && ((count < WHOLE_UNDER && settled) || (measured(rows) && heightReady))) {
           land(index, align, offset)
           onLanded?.()
         } else {
@@ -407,17 +429,13 @@ export function VirtualRows({
 
   return (
     // `--row-gap`: the space between its rows, for a row drawn across it (a team group's card, `groupCard`).
-    <div
-      ref={listBox}
-      className="relative w-full shrink-0"
-      style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}
-    >
+    <div ref={listBox} className={LIST} style={{ height: virtualizer.getTotalSize(), '--row-gap': `${GAP}px` } as CSSProperties}>
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}
           data-index={row.index}
           ref={virtualizer.measureElement}
-          className="absolute top-0 left-0 w-full"
+          className={ROW}
           style={{ transform: `translateY(${row.start}px)` }}
         >
           {render(row.index)}
@@ -427,7 +445,14 @@ export function VirtualRows({
   )
 }
 
-type Align = 'start' | 'center' | 'end'
+// The list's own box is unselectable and its rows are selectable: a pointer over a gap between rows (all of
+// them positioned) is then over no text the browser could put a selection's end in, so a drag across the gaps
+// keeps to the rows instead of jumping to the list's end and back.
+const LIST = 'relative w-full shrink-0 select-none'
+const ROW = 'absolute top-0 left-0 w-full select-text'
+
+// A fold targets the bottom of the replacement row at the old bottom's viewport position.
+type Align = 'start' | 'center' | 'end' | { bottom: number; onLand?: () => void }
 interface Jump {
   /** Which jump (a new one restarts the wait). */
   id: number

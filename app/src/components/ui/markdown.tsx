@@ -2,17 +2,16 @@ import 'katex/dist/katex.min.css'
 import type { ComponentProps, ReactElement } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
-import rehypeKatex from 'rehype-katex'
+import { MathFormula } from './math-formula'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
+import { remarkFormulas } from './markdown-math'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
 import { remarkCjkAutolink } from './markdown-autolink'
 import { hasHtmlTag, remarkSafeHtml } from './markdown-html'
 import { MarkdownImg } from './markdown-image'
 import { isLocalLinkHref, MarkdownLink, slugifyHeading } from './markdown-link'
-import { hasCodeFence, hasMathSyntax, normalizeMath } from './markdown-math'
 
 export { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from './markdown-link'
 
@@ -79,6 +78,13 @@ const components: Components = {
   details: styled('details', 'rounded-md border border-border bg-surface-muted px-2.5 py-1.5 [&>:not(summary)]:mt-2'),
   summary: styled('summary', 'font-medium text-fg select-none'),
   a: MarkdownLink,
+  span: ({ node, ...props }) => {
+    const source = node?.properties.dataFormula
+    if (typeof source !== 'string') return <span {...props} />
+    const display = source.startsWith('$$') || source.startsWith('\\[')
+    const width = source.startsWith('$') && !display ? 1 : 2
+    return <MathFormula source={source} tex={source.slice(width, -width)} display={display} />
+  },
   img: MarkdownImg,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
@@ -120,29 +126,10 @@ export function Markdown({ children, className }: { children: string; className?
 
 const BASE_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly]
 const HTML_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly, remarkSafeHtml]
-const MATH_REMARK: NonNullable<Options['remarkPlugins']> = [
-  remarkGfm,
-  remarkCjkAutolink,
-  remarkCjkFriendly,
-  [remarkMath, { singleDollarTextMath: false }],
-]
-const MATH_HTML_REMARK: NonNullable<Options['remarkPlugins']> = [
-  remarkGfm,
-  remarkCjkAutolink,
-  remarkCjkFriendly,
-  [remarkMath, { singleDollarTextMath: false }],
-  remarkSafeHtml,
-]
-const KATEX_PLUGIN: NonNullable<Options['rehypePlugins']>[number] = [rehypeKatex, { throwOnError: false, strict: false, trust: false }]
 const HIGHLIGHT_PLUGIN: NonNullable<Options['rehypePlugins']>[number] = [
   rehypeHighlight,
   { detect: false, ignoreMissing: true, plainText: ['mermaid'] },
 ]
-const REHYPE_NONE: NonNullable<Options['rehypePlugins']> = []
-const REHYPE_MATH: NonNullable<Options['rehypePlugins']> = [KATEX_PLUGIN]
-const REHYPE_CODE: NonNullable<Options['rehypePlugins']> = [HIGHLIGHT_PLUGIN]
-const REHYPE_BOTH: NonNullable<Options['rehypePlugins']> = [KATEX_PLUGIN, HIGHLIGHT_PLUGIN]
-
 /** How many texts keep what they were parsed into: a long conversation's replies (400 items at most),
  *  with room for a few others. */
 const KEEP = 600
@@ -156,16 +143,12 @@ function parsed(text: string): ReactElement {
   let elements = kept.get(text)
   if (elements) kept.delete(text)
   else {
-    const math = hasMathSyntax(text)
-    const html = hasHtmlTag(text)
-    const code = hasCodeFence(text)
-    const source = math ? normalizeMath(text) : text
-    const remarkPlugins = math && html ? MATH_HTML_REMARK : math ? MATH_REMARK : html ? HTML_REMARK : BASE_REMARK
-    const rehypePlugins = math && code ? REHYPE_BOTH : math ? REHYPE_MATH : code ? REHYPE_CODE : REHYPE_NONE
+    const math = text.includes('$') || text.includes('\\(') || text.includes('\\[')
+    const plugins = hasHtmlTag(text) ? HTML_REMARK : BASE_REMARK
     elements = ReactMarkdown({
-      children: source,
-      remarkPlugins,
-      rehypePlugins,
+      children: text,
+      remarkPlugins: math ? [...plugins, [remarkFormulas, text]] : plugins,
+      rehypePlugins: text.includes('```') || text.includes('~~~') ? [HIGHLIGHT_PLUGIN] : [],
       urlTransform,
       components,
     })

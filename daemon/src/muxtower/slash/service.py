@@ -1,5 +1,5 @@
-"""What is kept of a message the owner sends: only a slash command (`/` and one word, as the app's
-`isSlashCommand` and `claude_conversation.SLASH`), its word and an argument of at most `MAX_ARGUMENT` characters
+"""What is kept of a message the owner sends: only a slash command (`slash/syntax.py`, the one rule; the
+app's `isSlashCommand` says the same), its word and an argument of at most `MAX_ARGUMENT` characters
 on one line; a longer argument is not kept, the command alone is. An argument is the owner's own words (a path, a
 note, once even a secret), so it is offered only once the same full text was sent twice: until then only its
 digest is kept (HMAC-SHA256 under the hub's own key, `key.py`, so a copy of the database cannot be tried against a
@@ -8,23 +8,20 @@ commands; what is suggested is learned from use alone."""
 
 import hashlib
 import hmac
-import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 from muxtower.slash.models import MAX_ARGUMENT, MAX_COMMAND, MIN_USES, SlashCommands
 from muxtower.slash.store import SlashCommandStore
-
-# `/word`, then nothing or whitespace and the rest: linear on any text.
-COMMAND = re.compile(r"/([^\s/]+)(?:\s+(.*))?", re.DOTALL)
+from muxtower.slash.syntax import command_word, lead_off
 
 
 def parse(text: str) -> tuple[str, str] | None:
     """(command word, the text to keep) of a message that is a slash command; None for any other message."""
-    found = COMMAND.fullmatch(text.strip())
-    if found is None or len(found[1]) > MAX_COMMAND:
+    command = command_word(text, compat=False)  # as typed: the word is the text's own
+    if command is None or len(command) > MAX_COMMAND:
         return None
-    command, argument = found[1], (found[2] or "").strip()
+    argument = lead_off(text)[len(command) + 1 :].strip()
     if not argument or len(argument) > MAX_ARGUMENT or "\n" in argument or "\r" in argument:
         return command, f"/{command}"
     return command, f"/{command} {argument}"

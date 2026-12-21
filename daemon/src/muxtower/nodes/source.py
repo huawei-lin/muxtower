@@ -124,8 +124,13 @@ class NodeSource(PaneInputSource):
             # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
             update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False, "fork": False})
         view = session.model_copy(update=update)
+        cap_updates: dict[str, object] = {}
+        if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
+            cap_updates["side_chat"] = None
         if view.capabilities.fork and (node.link is None or not supports(node.link.protocol_version, "fork")):
-            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update={"fork": False})})
+            cap_updates["fork"] = False
+        if cap_updates:
+            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=cap_updates)})
         return view
 
     def listed_as(self, name: str, session: Session) -> str | None:
@@ -321,6 +326,9 @@ class NodeSource(PaneInputSource):
         params = {"session_id": session.id, "input_id": input_id, "type_now": type_now}
         self._call_link(link, "resolve_held_input", params, CALL_SECONDS)
 
+    def side_chat(self, session_id: str, params: dict[str, Any]) -> Any:
+        return self._call(session_id, "side_chat", params, timeout=135.0)
+
     def upload_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """One step of a file's upload to its node (`attachments.py`)."""
         return self._call(session_id, "attachment", params)
@@ -439,55 +447,41 @@ class NodeSource(PaneInputSource):
         continuation_source: str | None = None,
         remember_prefs: bool = False,
     ) -> Session:
+        link = self.nodes.link_of(name)
+        supports_launch_prefs = link.launch_prefs
         excluded = {field for field in ("account_id", "resume", "model", "effort") if getattr(request, field) is None}
+        if not supports_launch_prefs:
+            excluded.update({"model", "effort"})
         if not request.create_cwd:
             excluded.add("create_cwd")
-        plain = (
-            continuation_source is None
-            and request.account_id is None
-            and request.resume is None
-            and request.model is None
-            and request.effort is None
-            and not remember_prefs
-        )
-        if plain:
-            body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
-            raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)
+        body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
+        params: dict[str, Any] = {"request": body}
+        if remember_prefs and supports_launch_prefs:
+            params["remember_prefs"] = True
+        if continuation_source:
+            if link.accounts is not None:
+                params["continuation_source"] = continuation_source
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
+        elif request.account_id is None and request.resume is None:
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
         else:
-            link = self.nodes.link_of(name)
-            supports_launch_prefs = link.launch_prefs
-            if not supports_launch_prefs:
-                excluded.update({"model", "effort"})
-            body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
-            params: dict[str, Any] = {"request": body}
-            if remember_prefs and supports_launch_prefs:
-                params["remember_prefs"] = True
-            if continuation_source:
-                if link.accounts is not None:
-                    params["continuation_source"] = continuation_source
-                raw = self._call_link(link, "create", params, CREATE_SECONDS)
-            elif request.account_id is None and request.resume is None:
-                raw = self._call_link(link, "create", params, CREATE_SECONDS)
-            else:
-                if request.account_id is None and request.resume is not None and link.accounts is None:
-                    flags = self.resume_flags(request.runtime)
-                    if not flags:
-                        raise Invalid(f"{request.runtime} sessions cannot be resumed from here")
-                    body.pop("resume")
-                    body["args"] = [*request.args, *flags, request.resume]
-                elif link.accounts is None or (
-                    request.account_id is not None
-                    and not any(
-                        item.id == request.account_id and item.runtime == request.runtime for item in link.accounts
-                    )
-                ):
-                    choices = ", ".join(item.id for item in link.accounts or [] if item.runtime == request.runtime)
-                    raise Conflict(
-                        f"{name} did not advertise account {request.account_id} for {request.runtime}. "
-                        f"Available IDs: {choices or 'none'}.",
-                        code=ConflictCode.ACCOUNT_UNAVAILABLE,
-                    )
-                raw = self._call_link(link, "create", params, CREATE_SECONDS)
+            if request.account_id is None and request.resume is not None and link.accounts is None:
+                flags = self.resume_flags(request.runtime)
+                if not flags:
+                    raise Invalid(f"{request.runtime} sessions cannot be resumed from here")
+                body.pop("resume")
+                body["args"] = [*request.args, *flags, request.resume]
+            elif link.accounts is None or (
+                request.account_id is not None
+                and not any(item.id == request.account_id and item.runtime == request.runtime for item in link.accounts)
+            ):
+                choices = ", ".join(item.id for item in link.accounts or [] if item.runtime == request.runtime)
+                raise Conflict(
+                    f"{name} did not advertise account {request.account_id} for {request.runtime}. "
+                    f"Available IDs: {choices or 'none'}.",
+                    code=ConflictCode.ACCOUNT_UNAVAILABLE,
+                )
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
         result = Session.model_validate(raw)
         node = self.nodes.node(name)
         self.nodes.remember(node, result)
@@ -508,17 +502,3 @@ class NodeSource(PaneInputSource):
             method = "watch_screen" if watching else "unwatch_screen"
             params = {"session_id": session.id, "history": history}
             asyncio.run_coroutine_threadsafe(link.notify(method, params), loop)
-
-    def side_chat_ask(
-        self,
-        session_id: str,
-        runtime: str,
-        instructions: str,
-        payload: str,
-        fork_payload: str | None = None,
-    ) -> str:
-        params: dict[str, Any] = {"runtime": runtime, "instructions": instructions, "payload": payload}
-        if fork_payload is not None:
-            params["fork_payload"] = fork_payload
-        raw = self._call(session_id, "side_chat_ask", params, timeout=150.0)
-        return str(raw.get("reply", "")) if isinstance(raw, dict) else ""

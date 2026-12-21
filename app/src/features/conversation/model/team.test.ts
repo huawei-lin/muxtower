@@ -115,17 +115,17 @@ describe('team traffic', () => {
     expect(teamTitle(group(rows))).toBe('4 messages · muxtower, shop-api, nightly-deploy +1')
   })
 
-  it("leaves the owner's prompts and their Inbox's hand-off unfolded", () => {
+  it.each(['Todo', 'Inbox'])("leaves the owner's prompts and %s hand-offs unfolded", (source) => {
     const items = [
       owner('Plan the launch'), tool(), reply('Planned.'),
-      owner("[muxtower task from the owner's Inbox] Call the venue"), reply('Called.'),
+      owner(`[muxtower task from the owner's ${source}] Call the venue`), reply('Called.'),
       event('session_id="s1" ended', 1), reply('Noted.'),
     ] // prettier-ignore
     expect(shape(conversationRows(items)).slice(0, 5)).toEqual([
       'prompt:Plan the launch',
       'tools',
       'reply:Planned.',
-      "prompt:[muxtower task from the owner's Inbox] Call the venue",
+      `prompt:[muxtower task from the owner's ${source}] Call the venue`,
       'reply:Called.',
     ])
   })

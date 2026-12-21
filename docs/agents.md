@@ -62,7 +62,7 @@ How each field merges:
 | atomic | text, numbers, switches; a list whose order is meaning (an argv: `prompt_args`, `resume`, `name_args`; key steps: `interrupt`, `[deny] send`; patterns tried in order: `[context] detail`, `[menu] other_cursors`, a rule's `detail`; each state's list in `[approve.prefer]`) | yours wins whole |
 | table | `[menu]`, `[context]`, `[approve]` (and `[approve.prefer]` per state), `[submit]`, `[stop]`, `[server]`, `[trust]`, `[usage]`, `[concierge]`, `mcp_env`, … | key by key, each by its kind |
 | keyed list | `[[rules]]` by `name`, `[[permission_modes]]` by `id`, `[[usage.models]]` by `match` | an entry with a shipped key merges into it, a new one is added, `disabled = true` drops a shipped one |
-| set | `auto_approve_states`, `auth_overrides`, `inherited_provider_env`, `cleared_sources`, `[menu] not_choices`, `[submit] hook_events`, the `[trust]` lists | the shipped entries, then yours; removing one takes `replace` |
+| set | `auto_approve_states`, `auth_overrides`, `inherited_provider_env`, `cleared_sources`, `[menu] not_choices`, `[menu] checkboxes`, `[submit] hook_events`, the `[trust]` lists | the shipped entries, then yours; removing one takes `replace` |
 
 **Where a new rule goes.** Rules are tried in order, the first match wins. A new rule goes right after the last *guard rule*: a shipped dialog whose answer must never be a usual approval (a trust dialog, or one with its own `deny`, `hold_input` or `team_trust`: Claude Code's `mcp-server-trust`, `bypass-mode-confirm`, `workspace-trust`; Codex's `hooks-review`, `workspace-trust`). So it still comes before the catch-alls (`dialog-menu`, `working`), but never takes a trust dialog. In a file that also names shipped rules, a run of new rules sits next to the shipped rule that follows it in the file (else the one before it), never above a guard rule unless the file names that guard rule too. `before = "<rule>"` or `after = "<rule>"` puts a rule exactly there. A rule placed above a guard rule (a new one, or a shipped one the file moves above a guard it sat below), and a guard rule changed or disabled, is warned about in the log at each start, naming both rules.
 
@@ -94,9 +94,13 @@ No file is ever rewritten by muxtower.
 
 **First prompt.** A runtime file says how its CLI takes a first prompt with `prompt_args`, `{prompt}` in one of them (`["--prompt={prompt}"]`, `["-p", "{prompt}"]`; the shipped Claude Code and Codex files: `["--", "{prompt}"]`). A file that says none still gets the prompt, as its last argument after `--`, but its CLI may not read it: the daemon logs a warning when it loads such a file, and `start_session` with a prompt says so in its answer.
 
-**Marks.** Each agent is shown with a small mark in the session list, the filters and New session. The shipped runtimes use generic shapes (`asterisk.svg`, `hexagon.svg`, `braces.svg`, from [Lucide](https://lucide.dev), ISC), not any vendor's logo: muxtower ships no vendor's mark. To download logos, turn on **Settings → Sessions → Session list → Use vendor logos** (off by default), or run `muxtower marks fetch` on the hub. Downloaded from [Lobe Icons](https://github.com/lobehub/lobe-icons) (`cdn.jsdelivr.net`), not part of muxtower. Logos belong to their owners. Follow their brand guidelines. Only these actions contact the site. The app displays the hub’s local copies (colour logos in colour, `currentColor` logos in the theme's text colour). The switch takes effect immediately. After using the command, reload the app. No daemon restart is needed.
+**Marks.** muxtower ships generic shapes from [Lucide](https://lucide.dev) (ISC). Vendor logos are optional and belong to their owners. Follow their brand guidelines.
 
-The hub downloads available SVGs into `~/.config/muxtower/marks/` and records the switch and SHA-256 hashes in `.vendor-marks.json` there. Existing marks are left alone. Switching off removes only unchanged downloads. A failed download leaves the shape in place and names the affected agent. Switch off and on to retry, or run the command again. Agents without a download keep their shape. For nodes, the app substitutes the hub’s logo only when the runtime name and shipped shape match. Nodes do not need to download anything. A different mark supplied by a node wins.
+**Settings → Sessions → Session list → Use vendor logos** is on until you turn it off, but the hub downloads nothing by itself: until you select **Download missing logos** (or turn the switch off and on), agents keep their shapes. While none is downloaded, the app asks once atop the session list, for the first hub that has no logos, with **Download** (the same download) and **Dismiss**. Dismiss, or a download that brings a logo, is kept in that browser, so it does not ask there again; a failed download is not, and the prompt stays to try again. You can also run `muxtower marks fetch` on the hub and reload the app. No restart is needed. Existing logos and custom marks stay in place.
+
+Only those actions contact jsDelivr. The hub checks each SVG against the SHA-256 digest pinned for its runtime from [Lobe Icons](https://github.com/lobehub/lobe-icons) ([static SVG package 1.107.0](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0), MIT). The app reads the hub’s local copies. For a node, the logo appears only when the runtime and shipped shape match. A custom node mark wins.
+
+Files live in `~/.config/muxtower/marks/` with the switch and ownership hashes in `.vendor-marks.json`. Without that file (you never chose) the switch is on; a file that cannot be read counts as off. Switching off removes only unchanged downloads. If a download fails, the agent keeps its shape. Use **Download missing logos** to retry.
 
 To use another one, for example an agent's own logo you may use, put it in `~/.config/muxtower/marks/`, named for the runtime (`<name>.svg`, the `name` of its runtime file: `claude-code`, `codex`, `opencode`). No runtime file is needed, and the runtime keeps everything else, its screen rules included:
 
@@ -114,7 +118,7 @@ A runtime file can name its mark too, with `icon = "<file>.svg"`, an SVG file in
 - have no DOCTYPE;
 - have nothing active: no `<script>` or `<foreignObject>`, no `on…` attribute, no link (`href`) but to a part of itself (`#…`).
 
-For a single-colour mark you supply (using `currentColor`, no explicit fill, or one black/white/grey tone), only its shape counts: the app draws it as a mask in the text colour so it follows the light and dark themes. A mark with its own brand colour, gradient, or multiple tones is drawn in its own colours as an inert image (`<img>`, never inline markup). A file that cannot be used is named in the log and gives no mark: one in the marks folder leaves the runtime the mark it had otherwise, one a runtime file names leaves a shipped runtime its shipped mark, and means none (a generic robot) for a new runtime or a `replace = true` file; the runtime itself still loads. Restart the daemon after changing a mark or runtime file by hand. A node's marks, its own marks folder's included, reach its hub when it connects, so its sessions show the node's marks.
+For a mark you supply, only its shape counts. The app draws it as a mask in the text colour, so it follows the light and dark themes, and its own colours are ignored. A file that cannot be used is named in the log and gives no mark: one in the marks folder leaves the runtime the mark it had otherwise, one a runtime file names leaves a shipped runtime its shipped mark, and means none (a generic robot) for a new runtime or a `replace = true` file; the runtime itself still loads. Restart the daemon after changing a mark or runtime file by hand. A node's marks, its own marks folder's included, reach its hub when it connects, so its sessions show the node's marks.
 
 Sessions that muxtower did not start (found in your own tmux) can be watched, answered and approved, but never killed.
 
@@ -145,20 +149,56 @@ In an asking mode, team members stop at every permission prompt and tasks sent t
 
 ## Antigravity CLI
 
-Run `muxtower run antigravity` after completing onboarding in `agy`. Handle approvals
-in the terminal. With the optional hook, the conversation view reads prompts, replies,
-tool summaries and errors from the matching conversation's `transcript.jsonl` under
-`~/.gemini/antigravity-cli/brain/`. It skips model thinking and raw tool output.
-Archived conversations remain readable while agy keeps their logs.
+Complete onboarding in `agy`, then run `muxtower run antigravity`. The CLI decides
+permissions unless you select a mode. New session offers Plan first, Accept edits
+and Auto. [Auto requires sandbox and account support](https://antigravity.google/docs/cli/reference/).
+Recovery keeps Plan first and drops initial prompts and more permissive mode flags.
 
-For hook-driven state, run `muxtower local-hook agy-events install` on the machine
-where you run agy, then start a new session. This opt-in exception adds a tagged
-entry in `~/.gemini/config/hooks.json`. Events are unauthenticated. Screen dialogs
-stay authoritative. The command runs a private script copy in muxtower's state
-directory. Run install again to refresh it or repair an older entry. Remove the
-entry with `muxtower local-hook agy-events remove`.
-Without hooks, muxtower recognizes the terminal prompt and cancellation hint.
-The CLI has no permission event. Check permission requests in the terminal.
+Use the app to pick an option on a complete numbered command, file edit, tool
+or single-choice question. Check the terminal for sign-in, trust, plan review,
+network access, wrapped or multi-select questions and ambiguous screens such
+as a queued prompt still visible above a new menu. No option is auto-selected.
+
+**Conversation and search.** For the default home, a unique open presence lock
+or a validated hook can identify the conversation. muxtower reads the public
+`transcript.jsonl` under `~/.gemini/antigravity-cli/brain/`. It skips thinking
+and raw tool output. An ambiguous lock or a missing public log can leave only
+Screen available. Archived conversations depend on the CLI keeping those logs.
+
+**Optional integrations.** Run these on the agent machine as the daemon user,
+with the same state directory. Install only the features you want.
+
+| Command | What it adds |
+| --- | --- |
+| `muxtower local-hook agy-http install` | Authenticated lifecycle events and a conversation hint through a tagged entry in `~/.gemini/config/hooks.json` |
+| `muxtower local-hook agy-mcp install` | Session tools through a local stdio bridge in `~/.gemini/config/mcp_config.json` |
+| `muxtower local-hook agy-events install` | The original unauthenticated local file events, as an alternative to HTTP |
+
+Replace `install` with `remove` to undo an installation. To switch from file
+events to HTTP, remove `agy-events` first. Ordinary launches never edit these
+files. The entries are global, but an unmanaged CLI gets no session tools.
+After changes, start a new session. Rerun install to refresh a helper after
+an upgrade. A changed entry or a different installation can prevent the
+bridge from activating. Check the entry before trying again.
+
+**Optional plan usage.** With a signed-in default profile and a CLI supporting
+[`agy usage --json`](https://antigravity.google/docs/cli/reference/), add this
+to the machine's `~/.config/muxtower/config.toml`, substituting the trusted
+absolute path to its registered binary. Restart that daemon.
+
+```toml
+[plan_usage.cli]
+antigravity = "/opt/example/bin/agy"
+```
+
+The path can only be set locally. While the hub enables plan usage, the daemon
+runs the command at most every five minutes. The CLI may contact its service and
+refresh its own credentials. muxtower never reads those credentials. A failed
+command clears the reading. Each machine has one default profile slot, even
+after switching logins in the same home. Alternate accounts are unsupported.
+Remove the entry and restart to opt out.
+
+### Headless setup
 
 On headless Linux without a secrets service, agy may need SSH_CONNECTION to
 find its file-stored login. Save this executable as `~/.local/bin/agy-headless`.
@@ -175,3 +215,15 @@ With that directory on the daemon's PATH, use this overlay in
 name = "antigravity"
 binary = "agy-headless"
 ```
+
+## Side chat
+
+In a supported session, open **Side chat** in the header or select text and choose **Side chat**. By default, each question starts a temporary fork of the latest main thread on its own machine, using that session’s CLI login. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question.
+
+Requires a running Codex CLI 0.177.3 terminal launched by muxtower, a known thread and login folder, and an updated hub and node. The version is checked on demand. Environment-only credentials are unsupported. Side chat requests a read-only sandbox and disables shell, hooks, plugins, apps and web search. A fork can inherit subagent capabilities and incur additional model charges.
+
+A failed fork is never retried automatically. **Retry** repeats the failed request. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither path reads the terminal screen or types into it.
+
+Native Codex `/btw` shares the pane. Before sending, check in **Terminal** that the main composer has focus. Hooks and thread IDs can’t predict where input will go. Focus can change before delivery. Main chat messages, team messages, queued input and keys sent through the pane follow focus. Thread-addressed app-server RPCs bypass focus.
+
+Once muxtower detects native `/btw`, answer prompts in **Terminal**. The app’s Approve and Deny actions, automatic approval and Enter retries (including **Send** on an earlier unsent message) stay disabled even after you close `/btw` or restart the daemon. This lasts until muxtower relaunches the CLI or, for an adopted terminal, until the pane process ends.

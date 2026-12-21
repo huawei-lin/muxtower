@@ -1,8 +1,31 @@
 import { ImageOff } from 'lucide-react'
 import { createContext, useContext, useState, type ComponentProps, type ReactElement } from 'react'
 import { ImageViewer } from './image-viewer'
-import { localImagePath } from './markdown-math'
 import { focusRing } from './styles'
+
+/** Normalizes a Markdown image `src` to a local path when it is a local path or `file:///` URI; null for web/data URLs. */
+export function localImagePath(src: string): string | null {
+  const trimmed = src.trim()
+  if (!trimmed) return null
+  if (trimmed.slice(0, 8).toLowerCase() === 'file:///') {
+    const path = trimmed.slice(7)
+    return path.includes(':') ? null : path
+  }
+  return trimmed.includes(':') ? null : trimmed
+}
+
+const MARKDOWN_IMAGE = /!\[[^[\]\n]*\]\(\s*<?([^()\s<>]+)>?(?:\s+"[^"]*")?\s*\)/g
+
+/** Local image/video paths embedded via Markdown `![alt](path)` in `text` (used to avoid duplicating them under a reply). */
+export function inlineMarkdownImagePaths(text: string | null | undefined): Set<string> {
+  const paths = new Set<string>()
+  if (!text || !text.includes('![')) return paths
+  for (const match of text.matchAll(MARKDOWN_IMAGE)) {
+    const path = localImagePath(match[1] ?? '')
+    if (path) paths.add(path)
+  }
+  return paths
+}
 
 /** Resolves a Markdown image (`![alt](src)`) inside a conversation (e.g., an authenticated daemon media file).
  *  Returning `null` falls through to the default external/fallback renderer. */

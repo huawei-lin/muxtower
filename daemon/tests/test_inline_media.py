@@ -26,7 +26,7 @@ def test_an_item_lists_its_media_as_references_never_bytes() -> None:
     inline = MediaRef(source=MediaSource.INLINE, kind=MediaKind.IMAGE, index=0, media_type="image/png")
     sent = ConversationItem(seq=2, kind=ConversationItemKind.TOOL, tool_name="Read", media=[inline])
     assert sent.model_dump(mode="json")["media"] == [
-        {"source": "inline", "kind": "image", "path": None, "index": 0, "media_type": "image/png"}
+        {"source": "inline", "kind": "image", "path": None, "inline_id": None, "index": 0, "media_type": "image/png"}
     ]
 
 
@@ -55,8 +55,9 @@ def test_the_media_routes_serve_only_what_the_conversation_shows(tmp_path: Path)
     (listed,) = client.get("/v1/sessions").json()
     sid = listed["id"]
     items = client.get(f"/v1/sessions/{sid}/conversation").json()["items"]
-    assert items[-1]["media"] == [{"source": "file", "kind": "image", "path": str(shot), "index": None,
-                                   "media_type": None}]  # fmt: skip
+    assert items[-1]["media"] == [
+        {"source": "file", "kind": "image", "path": str(shot), "inline_id": None, "index": None, "media_type": None}
+    ]
 
     got = client.get(f"/v1/sessions/{sid}/media", params={"path": str(shot)})
     assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
@@ -228,15 +229,21 @@ def test_user_sent_images_show_on_prompts_across_claude_and_codex() -> None:
     assert u.media == [MediaRef(source=MediaSource.FILE, kind=MediaKind.IMAGE, path="/srv/c.png")]
 
 
-def test_duplicate_relative_and_absolute_paths_and_read_tool_inline_are_deduplicated() -> None:
+def test_distinct_path_spellings_are_preserved_and_exact_repeats_are_deduplicated() -> None:
     import json
 
-    from muxtower.agents.antigravity import AntigravityTranscript
+    from muxtower.agents.agy import AgyTranscript
     from muxtower.sessions.images import shown_media
     from muxtower.sessions.inline import with_inline
 
     reply = "Updated docs/slides/slide_01.png -> /home/dev/proj/docs/slides/slide_01.png and ./out/a.png vs out/a.png"
-    assert shown_media("reply", None, reply) == ["/home/dev/proj/docs/slides/slide_01.png", "./out/a.png"]
+    # Access is granted per written path. A suffix match cannot establish that two files are identical.
+    assert shown_media("reply", None, reply + " ./out/a.png") == [
+        "docs/slides/slide_01.png",
+        "/home/dev/proj/docs/slides/slide_01.png",
+        "./out/a.png",
+        "out/a.png",
+    ]
 
     tool = ConversationItem(seq=5, kind=ConversationItemKind.TOOL, tool_name="Read", text="/srv/shot.png")
     assert [m.source for m in tool.media] == [MediaSource.FILE]
@@ -244,7 +251,7 @@ def test_duplicate_relative_and_absolute_paths_and_read_tool_inline_are_deduplic
     assert [(m.source, m.index) for m in updated.media] == [(MediaSource.INLINE, 0)]
 
     # Antigravity USER_INPUT with file:/// media URI matching the path in text does not duplicate.
-    ag = AntigravityTranscript()
+    ag = AgyTranscript()
     ag.feed_lines(
         [
             json.dumps(

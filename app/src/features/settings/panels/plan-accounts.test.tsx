@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { wrapper } from '@/test/render'
 import { usePlanUsagePrefs } from '@/features/plan-usage/store'
-import { claude, codex, fakeHub, minutes } from '@/features/plan-usage/test/hub'
+import { claude, codex, fakeHub, minutes, win } from '@/features/plan-usage/test/hub'
 import { PlanAccounts } from './plan-accounts'
 
 beforeEach(() => usePlanUsagePrefs.setState({ threshold: 80, seen: [] }))
@@ -27,36 +27,36 @@ it('says plan usage is off, and lists nothing, while it is', async () => {
   expect(screen.queryByRole('region', { name: 'Claude' })).toBeNull()
 })
 
-it('lists Antigravity accounts alongside Claude and Codex', async () => {
+it('says so when no machine has reported an account', async () => {
+  fakeHub({ enabled: true, accounts: [] })
+  section()
+  expect(await screen.findByText('No machine has reported plan usage yet.')).toBeInTheDocument()
+})
+
+it('shows native plan windows and groups the second five-hour limit by model', async () => {
   fakeHub({
     enabled: true,
     accounts: [
       {
         provider: 'antigravity',
-        provider_label: 'Antigravity',
-        account: 'abcd1234',
-        default: true,
+        provider_label: '',
+        account: 'd751abd78a53',
         plan: null,
-        observed_at: minutes(-1),
-        limited_until: null,
-        machines: [{ machine: 'build-box', reported_at: minutes(-1) }],
+        default: true,
+        machines: [{ machine: 'laptop', reported_at: minutes(-1) }],
         windows: [
-          { id: 'gemini-5h', kind: 'session', label: '5-hour, Gemini', percent: 5.3, resets_at: minutes(270) },
-          { id: 'gemini-weekly', kind: 'weekly', label: 'Week, Gemini', percent: 13.8, resets_at: minutes(9000) },
-          { id: '3p-weekly', kind: 'weekly_scoped', label: 'Week, Claude & GPT', model: 'Claude & GPT', percent: 0 },
+          win('session', 42, 180, { id: 'gemini-5h', label: '5-hour, Gemini' }),
+          win('session', 61, 180, { id: '3p-5h', model: 'Claude & GPT', label: '5-hour, Claude & GPT' }),
         ],
+        limited_until: null,
+        observed_at: minutes(-1),
       },
     ],
   })
   section()
-  const agy = await screen.findByRole('region', { name: 'Antigravity' })
-  expect(within(agy).getByText('build-box')).toBeInTheDocument()
-  expect(within(agy).getByRole('meter', { name: '5-hour, Gemini' })).toHaveAttribute('aria-valuenow', '5')
-  expect(within(agy).getByRole('meter', { name: 'Week, Claude & GPT' })).toHaveAttribute('aria-valuenow', '0')
-})
-
-it('says so when no machine has reported an account', async () => {
-  fakeHub({ enabled: true, accounts: [] })
-  section()
-  expect(await screen.findByText('No machine has reported a signed-in Claude, Codex, or Antigravity yet.')).toBeInTheDocument()
+  const plan = within(await screen.findByRole('region', { name: 'Antigravity' }))
+  expect(screen.getByText(/set its CLI path in config.toml/)).toBeInTheDocument()
+  expect(plan.getByRole('meter', { name: '5-hour, Gemini' })).toHaveAttribute('aria-valuenow', '42')
+  expect(plan.getByText('Per model')).toBeInTheDocument()
+  expect(plan.getByRole('meter', { name: '5-hour, Claude & GPT' })).toHaveAttribute('aria-valuenow', '61')
 })

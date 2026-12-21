@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockedBeforeTrying, isPrivate, whyUnreachable, withScheme } from './reach'
+import { pairAddress, blockedBeforeTrying, isPrivate, whyUnreachable, withScheme } from './reach'
 
 const hosted = { protocol: 'https:', hostname: 'app.muxtower.dev' }
 const own = { protocol: 'http:', hostname: '192.168.1.20' }
@@ -30,5 +30,35 @@ describe('why a daemon could not be reached', () => {
     const said = whyUnreachable('https://daemon.example', failed, hosted)
     expect(said).toContain('No answer from https://daemon.example')
     expect(said).toContain('`host`')
+  })
+})
+
+describe('pairing destinations', () => {
+  it('resolves a bare host once, without changing an explicit protocol or port', () => {
+    expect(pairAddress('box.example:80/', hosted)).toEqual({ url: 'https://box.example:80', problem: null })
+    expect(pairAddress('box.example:8741', own).url).toBe('http://box.example:8741')
+    expect(pairAddress('https://box.example/path/', own).url).toBe('https://box.example/path')
+    expect(pairAddress('http://box.example', hosted)).toMatchObject({
+      url: 'http://box.example',
+      problem: expect.stringContaining('uses HTTP.'),
+    })
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+      expect(pairAddress(host + ':8741', hosted)).toEqual({ url: 'http://' + host + ':8741', problem: null })
+    }
+  })
+  it.each([
+    '',
+    'http://',
+    'https:/box',
+    'https//box',
+    '//box',
+    'bad host',
+    'ftp://box',
+    'box:99999',
+    'https://a:b@box',
+    'box?token=x',
+    'box#c=x',
+  ])('rejects malformed or sensitive input %s', (address) => {
+    expect(pairAddress(address, hosted)).toMatchObject({ url: '', problem: expect.any(String) })
   })
 })

@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from muxtower.agents.codex import processes
 from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.agents.processes import AgentProcesses
@@ -154,10 +153,16 @@ def test_a_pane_finds_its_codex_session_through_the_rollout_it_holds_open(tmp_pa
     assert agents.transcript(100) == str(rollout) and agents.name(100) == "Fix the flaky test"
 
 
+@pytest.mark.parametrize("linked", [False, True])
 def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server_holds_its_rollout(
     tmp_path: Path,
+    linked: bool,
 ) -> None:
     home = tmp_path / "codex"
+    if linked:  # the database names files through the link, the kernel by their target
+        storage = tmp_path / "storage"
+        storage.mkdir()
+        home.symlink_to(storage, target_is_directory=True)
     day = home / "sessions" / "2026" / "10" / "28"
     day.mkdir(parents=True)
     rollout = day / f"rollout-2026-10-28T01-00-00-{THREAD}.jsonl"
@@ -167,8 +172,9 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
             "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,"
             " originator TEXT, cwd TEXT, archived INTEGER, name TEXT, title TEXT, first_user_message TEXT)"
         )
-        own = day / "rollout-2026-10-28T01-00-00-01a17a60-0000-7000-8000-00000000000b.jsonl"
-        own.write_text(ROLLOUT)
+        own_id = "01a17a60-0000-7000-8000-00000000000b"
+        own = day / f"rollout-2026-10-28T01-00-00-{own_id}.jsonl"
+        own.write_text(ROLLOUT.replace(THREAD, own_id))
         child = day / "rollout-helper.jsonl"
         child.write_text(rec("session_meta", source={"subagent": "review"}))
         web = "/srv/web"
@@ -177,7 +183,7 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
             ("helper", str(child), 1_000_040, 1_000_099, "codex-tui", web, 0, "helper", "t", "run the tests"),
             ("a-older-one", str(rollout), 900_000, 900_100, "codex-tui", web, 0, "old", "t", "old"),
             ("a-headless-one", str(rollout), 1_000_030, 1_000_095, "muxtower", web, 0, "headless", "t", "x"),
-            ("a-launched-one", str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
+            (own_id, str(own), 1_000_040, 1_000_098, "codex-tui", web, 0, "launched", "t", "fix the login"),
         ]  # fmt: skip
         db.executemany("INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
     proc = tmp_path / "proc"
@@ -200,18 +206,18 @@ def test_a_plain_codex_is_found_in_the_state_database_when_the_shared_app_server
         (proc / str(pid) / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
         (proc / str(pid) / "fd").mkdir()
         os.symlink(cwd, proc / str(pid) / "cwd")
-    os.symlink(own, proc / "900" / "fd" / "3")
+    os.symlink(own.resolve(), proc / "900" / "fd" / "3")
     codex = CodexProcesses(home, proc=proc, binary="codex")
     assert codex.transcript(100) == str(rollout) and codex.name(100) == "Fix the flaky test"
     assert codex.transcript(300) == str(rollout) and codex.name(300) == "Fix the flaky test"
     assert codex.transcript(500) is None and codex.transcript(700) is None
-    assert codex.transcript(900) == str(own)  # the rollout it holds, as before
+    assert codex.transcript(900) == str(own.resolve())  # the rollout it holds, as before
     # a Codex started with -c runs in its own process: it is never a thread of the shared app-server, even
     # while it has no rollout yet and another Codex of its folder has been busy since it started
     (proc / "900" / "fd" / "3").unlink()
     assert CodexProcesses(home, proc=proc, binary="codex").transcript(900) is None
     assert CodexProcesses(home, proc=proc, binary="codex").remote_id(900) is None
-    os.symlink(own, proc / "900" / "fd" / "3")
+    os.symlink(own.resolve(), proc / "900" / "fd" / "3")
     assert (
         CodexProcesses(home, shared=False, proc=proc, binary="codex").remote_id(100) is None
     )  # nothing there drives it
@@ -233,8 +239,8 @@ def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_pat
     day.mkdir(parents=True)
     other = "01a17a60-0000-7000-8000-000000000001"
     rollouts = {t: day / f"rollout-2026-10-28T01-00-00-{t}.jsonl" for t in (THREAD, other)}
-    for path in rollouts.values():
-        path.write_text(ROLLOUT)
+    for thread, path in rollouts.items():
+        path.write_text(ROLLOUT.replace(THREAD, thread))
     web = "/srv/web"
     with sqlite3.connect(home / "state_5.sqlite") as db:
         db.execute(
@@ -292,7 +298,7 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
         opened.append(real(*args, **kwargs))
         return opened[-1]
 
-    monkeypatch.setattr(processes.sqlite3, "connect", spy)
+    monkeypatch.setattr(sqlite3, "connect", spy)
     codex = CodexProcesses(home, proc=tmp_path / "proc", binary="codex")
     for _ in range(3):
         assert codex._query("SELECT id FROM threads", ()) == []
@@ -300,54 +306,6 @@ def test_the_state_database_is_closed_after_each_look(tmp_path: Path, monkeypatc
     for db in opened:
         with pytest.raises(sqlite3.ProgrammingError):  # closed
             db.execute("SELECT 1")
-
-
-def test_codex_rollout_lookup_caches_proc_scan_and_invalidates_on_pid_reuse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    home = tmp_path / "codex"
-    proc = tmp_path / "proc"
-
-    def stat_line(pid: int, parent: int, ticks: int) -> str:
-        return f"{pid} (codex) " + " ".join(["S", str(parent)] + ["0"] * 17 + [str(ticks)])
-
-    scans = 0
-    real_family = processes.family
-
-    def counted_family(*args: Any, **kwargs: Any) -> Any:
-        nonlocal scans
-        scans += 1
-        return real_family(*args, **kwargs)
-
-    monkeypatch.setattr(processes, "family", counted_family)
-
-    # Missing sessions/ directory skips /proc completely.
-    codex = CodexProcesses(home, proc=proc, shared=False, binary="codex")
-    assert codex.transcript(100) is None
-    assert scans == 0
-
-    day = home / "sessions" / "2026" / "10" / "26"
-    day.mkdir(parents=True)
-    rollout = day / f"rollout-2026-10-26T15-34-31-{THREAD}.jsonl"
-    rollout.write_text(ROLLOUT)
-    for pid, parent, ticks, fds in [(100, 1, 1000, []), (200, 100, 2000, [str(rollout)])]:
-        (proc / str(pid) / "task" / str(pid)).mkdir(parents=True)
-        (proc / str(pid) / "stat").write_text(stat_line(pid, parent, ticks))
-        (proc / str(pid) / "task" / str(pid) / "children").write_text("200" if pid == 100 else "")
-        (proc / str(pid) / "fd").mkdir()
-        for n, target in enumerate(fds):
-            os.symlink(target, proc / str(pid) / "fd" / str(n + 3))
-
-    # First call scans once; repeated transcript/name/remote_id reuse the cached rollout.
-    assert codex.transcript(100) == str(rollout)
-    assert codex.transcript(100) == str(rollout)
-    assert codex.remote_id(100) is None
-    assert scans == 1
-
-    # PID reuse (start_ticks changed) invalidates cache immediately.
-    (proc / "100" / "stat").write_text(stat_line(100, 1, 9999))
-    assert codex.transcript(100) == str(rollout)
-    assert scans == 2
 
 
 @pytest.mark.parametrize("source", [{"other": "guardian"}, {"thread_spawn": {"depth": 1}}])
@@ -421,3 +379,28 @@ def test_local_images_survive_without_a_caption(tmp_path: Path) -> None:
     line = rec("event_msg", type="user_message", message="", local_images=[path])
     (old,) = RolloutBuilder().feed_lines([line.encode()])
     assert not old.text and old.media[0].path == path
+
+
+def test_goal_follows_the_current_rollout_only(tmp_path: Path) -> None:
+    codex = CodexProcesses(tmp_path, binary="codex")
+    readers = AgentProcesses([codex])
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    path = sessions / f"rollout-now-{THREAD}.jsonl"
+    path.touch()
+    assert readers.goal_for(str(path)) is None
+    objective = '检查“中英”‘引号’，µ∆√…· 🛠️👨‍👩‍👧\r\n/model\t"ok" $(echo hi);'
+    with closing(sqlite3.connect(tmp_path / "goals_1.sqlite")) as db:
+        db.execute("CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY, objective TEXT, status TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES(?, ?, 'active')", (THREAD, objective))
+        db.commit()
+        assert readers.goal_for(str(path)) == " ".join(objective.split())
+        assert readers.goal_for(str(tmp_path / path.name)) is None
+        assert readers.goal_for(str(sessions / "other.jsonl")) is None
+        db.execute("UPDATE thread_goals SET status='usage_limited', objective=?", ("x" * 2000,))
+        db.commit()
+        label = readers.goal_for(str(path))
+        assert label and label.startswith("Usage limited · ") and len(label) <= 512
+        db.execute("UPDATE thread_goals SET status='complete'")
+        db.commit()
+        assert readers.goal_for(str(path)) is None

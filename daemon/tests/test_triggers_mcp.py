@@ -32,8 +32,8 @@ class Team:
     def __init__(self, app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
         self.app, self.client = app, TestClient(app)
         self.asked: list[tuple[str, str, str, str | None]] = []
-        app.state.push.notify_trigger_approval = lambda name, title, body, session_id=None: (
-            self.asked.append((name, title, body, session_id)) or 1
+        app.state.push.notify_trigger_approval = (
+            lambda name, title, body, session_id=None: self.asked.append((name, title, body, session_id)) or 1
         )
         self.watcher = self.session(tmux, tmp_path, "release-watch", "release", "acme/web")
         self.planner = self.session(tmux, tmp_path, "planner", "planner", "acme/web")

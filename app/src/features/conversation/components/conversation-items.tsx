@@ -5,13 +5,13 @@ import { Brain, CircleX, RotateCw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
-import { MarkdownImageContext, type MarkdownImageRenderer } from '@/components/ui/markdown-image'
-import { inlineMarkdownImagePaths, localImagePath } from '@/components/ui/markdown-math'
+import { MarkdownImageContext, inlineMarkdownImagePaths, localImagePath, type MarkdownImageRenderer } from '@/components/ui/markdown-image'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { useObjectUrl } from '@/lib/use-object-url'
-import { dedupeMedia, itemMedia, mediaPathMatches, sameMediaPath, toolInlineDuplicates, type GalleryMedia } from '../model/gallery'
+
+import { rowMedia, itemMedia, mediaPathMatches, sameMediaPath, type GalleryMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
@@ -33,15 +33,13 @@ const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean; hideThinking?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && a.hideThinking === b.hideThinking && sameSource(a.source, b.source)
-const sameSkip = (a?: ReadonlySet<string>, b?: ReadonlySet<string>) =>
-  a === b || (!!a && !!b && a.size === b.size && [...a].every((p) => b.has(p)))
 const sameRun = (
   a: {
     tools: ConversationItem[]
     trailingThinking?: string
     source?: ConversationSource
     active?: boolean
-    skipPaths?: ReadonlySet<string>
+    followingReply?: ConversationItem
   },
   b: typeof a,
 ) =>
@@ -50,7 +48,7 @@ const sameRun = (
   a.trailingThinking === b.trailingThinking &&
   a.tools.every((t, i) => t === b.tools[i]) &&
   sameSource(a.source, b.source) &&
-  sameSkip(a.skipPaths, b.skipPaths)
+  a.followingReply === b.followingReply
 
 /** Whether the reader opened a row (a tool run, a long prompt's Show more), kept by the view: a row drawn
  *  again after it was scrolled far away opens as it was left. */
@@ -65,28 +63,21 @@ function Images({
   source,
   items,
   skip,
+  followingReply,
   compact = false,
   align = 'start',
 }: {
   source?: ConversationSource
   items: ConversationItem[]
   skip?: ReadonlySet<string>
+  followingReply?: ConversationItem
   compact?: boolean
   align?: 'start' | 'end'
 }) {
   const media = useMemo(() => {
-    const list = items.flatMap((item) => {
-      const refs = itemMedia(item)
-      if (!skip?.size) return refs
-      const dupInline = toolInlineDuplicates(item, skip)
-      return refs.filter((m) => {
-        if (m.from === 'file' || m.from === 'path') return !mediaPathMatches(m.path, skip)
-        if (m.from === 'inline' && dupInline) return false
-        return true
-      })
-    })
-    return dedupeMedia(list)
-  }, [items, skip])
+    const list = rowMedia(items, followingReply)
+    return skip?.size ? list.filter((m) => (m.from !== 'file' && m.from !== 'path') || !mediaPathMatches(m.path, skip)) : list
+  }, [items, followingReply, skip])
   return source ? (
     <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} compact={compact} align={align} />
   ) : null
@@ -104,10 +95,7 @@ function ReplyView({
   const text = item.text ?? ''
   const inlinePaths = useMemo(() => inlineMarkdownImagePaths(text), [text])
   const fileMedia = useMemo(
-    () =>
-      dedupeMedia(itemMedia(item)).filter(
-        (m): m is Extract<GalleryMedia, { from: 'file' | 'path' }> => m.from === 'file' || m.from === 'path',
-      ),
+    () => rowMedia([item]).filter((m): m is Extract<GalleryMedia, { from: 'file' | 'path' }> => m.from === 'file' || m.from === 'path'),
     [item],
   )
   const renderImage = useMemo<MarkdownImageRenderer | null>(() => {
@@ -136,7 +124,7 @@ export const ToolRun = memo(function ToolRun({
   trailingThinking,
   source,
   active = false,
-  skipPaths,
+  followingReply,
   opened = false,
   onToggle,
 }: {
@@ -144,7 +132,7 @@ export const ToolRun = memo(function ToolRun({
   trailingThinking?: string
   source?: ConversationSource
   active?: boolean
-  skipPaths?: ReadonlySet<string>
+  followingReply?: ConversationItem
 } & Opened) {
   const [open, setOpen] = useState(opened)
   const summary = toolRunSummary(tools)
@@ -197,7 +185,7 @@ export const ToolRun = memo(function ToolRun({
         </ul>
       ) : null}
       <div className="mt-2 empty:hidden">
-        <Images source={source} items={tools} skip={skipPaths} />
+        <Images source={source} items={tools} followingReply={followingReply} />
       </div>
     </div>
   )
@@ -286,7 +274,7 @@ export const ItemView = memo(function ItemView({
  *  8 px apart: the line's small buttons (Send now, Resend) reach 8 px past their edges there (`SMALL_HIT`), and
  *  must not reach the bubble (its Show more). */
 function SentColumn(props: ComponentProps<'div'>) {
-  return <div className="flex flex-col items-end gap-1 pointer-coarse:gap-2" {...props} />
+  return <div className="flex flex-col items-end gap-1 wrap-anywhere pointer-coarse:gap-2" {...props} />
 }
 
 /** A message the conversation has that the agent has not taken in yet (a `pending` prompt): faded, with

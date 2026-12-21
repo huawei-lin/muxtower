@@ -35,14 +35,20 @@ def _fire_start(rig: Rig, tmp_path: Path, runtime: str = "claude-code") -> dict[
 def test_the_default_per_runtime(make_app: Callable[..., FastAPI], tmux: FakeTmux) -> None:
     rig = Rig(make_app(launch={"claude_code_mode": "auto", "codex_mode": "on-request"}), tmux)
     setting = _setting(rig.client, rig.auth)
-    assert setting["default"] == {"claude-code": "auto", "codex": "on-request", "antigravity": "auto"}
+    assert setting["default"] == {"claude-code": "auto", "codex": "on-request"}
     assert (setting["kind"], setting["section"], setting["source"]) == ("per_runtime", "Triggers", "default")
-    assert setting["runtime_choices"]["codex"] == ["untrusted", "on-request", "full-auto", "full-access"]
+    assert setting["runtime_choices"]["codex"] == [
+        "untrusted",
+        "on-request",
+        "approve-for-me",
+        "full-auto",
+        "full-access",
+    ]
     modes = _modes(rig)
     assert (modes["claude-code"]["mode"], modes["claude-code"]["label"], modes["claude-code"]["held"]) == (
         "auto", "Auto", None
     )  # fmt: skip
-    assert (modes["codex"]["mode"], modes["codex"]["label"]) == ("on-request", "Ask when it wants to")
+    assert (modes["codex"]["mode"], modes["codex"]["label"]) == ("on-request", "Ask for approval")
 
 
 def test_a_started_session_runs_in_the_configured_mode(
@@ -117,5 +123,5 @@ def test_an_unknown_mode_or_runtime_is_refused_when_saved(make_app: Callable[...
     assert rig.app.state.settings.triggers.start_mode == {"codex": "full-auto"}  # applies at once
     reset = rig.client.patch("/v1/settings", headers=rig.auth, json={"values": {KEY: None}})
     assert next(s for s in reset.json()["settings"] if s["key"] == KEY)["value"] == {
-        "claude-code": "auto", "codex": "on-request", "antigravity": "auto"
+        "claude-code": "auto", "codex": "on-request"
     }  # fmt: skip

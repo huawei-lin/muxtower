@@ -130,6 +130,26 @@ CODEX_WORKING = """\
 › Ask Codex to do anything
 """
 
+# A draft quoting numbered choices. The cursor is part of the text being edited.
+CODEX_QUOTED_CHOICES = """\
+  Would you like to run the following command?
+  › 1. Yes, proceed
+    2. No
+
+  default
+"""
+
+CODEX_IMAGE_DRAFT = """\
+────────────────────────────────────────────────────────────
+› [Image #1] 请检查图表
+
+────────────────────────────────────────────────────────────
+  gpt-5.5 default · ~/projects/web
+  Reviewing the dashboard layout and checking the chart
+  labels on mobile
+  ⚠ Low usage remaining
+"""
+
 CODEX_IDLE = """\
 › Ask Codex to do anything
 
@@ -494,6 +514,8 @@ SUGGESTION_ANSI = (
     f"\x1b[38;5;244m{RULE}\n"
     "\x1b[39m  \x1b[38;5;211m⏵⏵ bypass permissions on\x1b[38;5;246m (shift+tab to cycle)\x1b[39m\n"
 )
+# An inverse cursor covers just the first grapheme of a faint suggestion.
+INVERSE_SUGGESTION_ANSI = SUGGESTION_ANSI.replace("\x1b[2myes, open it", "\x1b[7my\x1b[0;2mes, open it")
 TYPED_ANSI = SUGGESTION_ANSI.replace("\x1b[2myes, open it\x1b[0m", "yes, open it")  # typed by someone: plain
 
 # Claude Code dialogs no rule knows by name: each one's chrome (top rule, title, option markers, footer) as
@@ -897,68 +919,6 @@ LOGIN_ESCAPED = f"""\
   ⏵⏵ auto mode on (shift+tab to cycle)
 """
 
-# Antigravity file edit confirmation dialog (numbered choices, diff hint + esc to cancel footer).
-ANTIGRAVITY_FILE_EDIT = """\
-    46 -       tmp = path.with_suffix(".json.tmp")
-    45 +       _write_json_atomic(path, updated)
-    46     except OSError as exc:
-    47       logger.warning("cannot write %s: %s", path, exc)
-    48       return None
-
-  shift+tab to auto-approve file edits
-  Accept this file edit?
-> 1. Yes, accept this change
-  2. No, reject this change
-
-  ↑/↓ Navigate · f full diff
-  esc to cancel
-"""
-
-# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog),
-# greedily wrapped to a 118-column TUI width as terminals render long messages.
-WATCH_EVENT_WRAPPED = textwrap.fill(
-    '[muxtower event #24 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
-    'needs the owner · state=needs_permission · asks (data from the session): "Allow calling this tool?" · '
-    'options: 1="Yes, allow tool call", 2="Yes, and always allow tool \'muxtower/send_task\' in this conversation", '
-    '3="Yes, and always allow tool \'muxtower/send_task\' (Persist to settings.json)", 4="No, deny tool call", '
-    "5=\"No, and always deny tool 'muxtower/send_task' in this conversation\", "
-    "6=\"No, and always deny tool 'muxtower/send_task' (Persist to settings.json)\" · new items 10-20 · "
-    'read_session(session_id="build-box~0123456789ab", after=9) | '
-    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
-    'needs the owner · state=needs_permission · asks: "Would you like to run the following command?" · '
-    'also "Do you want to proceed?" and "How would you like to proceed?" · read_session(session_id="a")',
-    width=118,
-    initial_indent="> ",
-    subsequent_indent="  ",
-    break_long_words=False,
-    break_on_hyphens=False,
-)[2:]
-
-# Antigravity actively working with a queued follow-up message: the "esc to cancel" footer is
-# replaced by "Press up to edit queued messages", while the Braille spinner remains above the box.
-ANTIGRAVITY_QUEUED_BUSY = f"""\
-{RULE}
-> Plan the launch checklist
-⣯  Generating...
-▸ Also include rollback steps (alt+m to send immediately)
-{RULE}
->
-{RULE}
-  Press up to edit queued messages
-"""
-
-# Antigravity input box while a background command or daemon runs: "? for shortcuts" shows in the
-# footer with no Braille spinner (hooks' `fullyIdle` distinguishes background work from a daemon).
-ANTIGRAVITY_BACKGROUND_WAIT = f"""\
-  Started the test suite in the background; waiting for it to finish.
-
-{RULE}
->
-{RULE}
-  ● [12:00:00] pytest -q running
-{RULE}
-? for shortcuts                                             Gemini · low · 1 task(s) · /tasks
-"""
 
 # Claude Code's own tabbed panels (2.1.346, 120x40, captured with `tmux capture-pane -p`, then scrubbed): /config,
 # /status, /usage. The owner opened them; the agent asks nothing. Each has its own footer (/usage scrolls and shows
@@ -1228,6 +1188,12 @@ OPENCODE_PERMISSION = """\
 
 AGY_READY = ">\n─────────────────────────────\n? for shortcuts"
 AGY_BUSY = "⣷  Generating...\n>\n─────────────────────────────\nesc to cancel"
+AGY_QUEUED = f"""⣯  Generating...
+▸ Review the notes (alt+m to send immediately)
+{RULE}
+>
+{RULE}
+  Press up to edit queued messages"""
 AGY_TRUST = """Do you trust the contents of this project?
 
 > Yes, I trust this folder
@@ -1235,15 +1201,169 @@ AGY_TRUST = """Do you trust the contents of this project?
 
   ↑/↓ Navigate · enter Confirm"""
 
-# Antigravity input box while a subagent is generating in the background: "? for shortcuts" shows in
-# the footer and the subagent tray line shows its role, model, live status, and elapsed duration.
-ANTIGRAVITY_SUBAGENT_WAIT = f"""\
-  Waiting for the backend conflict resolver subagent to finish.
+AGY_EDIT = """\
+  shift+tab to auto-approve file edits
+  Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
 
+  ↑/↓ Navigate · f full diff
+  esc to cancel"""
+
+AGY_TOOL = """\
+example/inspect
+
+Allow calling this tool?
+> 1. Yes, allow tool call
+  2. Yes, and always allow tool 'example/inspect' in this conversation
+  3. No, deny tool call
+
+  ↑/↓ Navigate · tab Amend
+esc to cancel"""
+
+AGY_COMMAND = f"""\
+Command
+{RULE}
+
+Requesting permission for:
+   pytest -q
+
+Run this command?
+  1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'pytest'
+  3. Yes, and always allow for commands that start with 'pytest' (Persist to settings.json)
+> 4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                              Gemini · high"""
+
+AGY_QUESTION = f"""\
+Question
+{RULE}
+
+Question 1/1: Pick a build
+> 1. Debug
+  2. Release
+
+  ↑/↓ Navigate · enter Submit · esc Skip
+esc to cancel"""
+
+AGY_SIGN_IN = """\
+Welcome to the Antigravity CLI. You are currently not signed in.
+
+Select login method:
+> 1. Google OAuth
+  2. Use a Google Cloud project
+
+  ↑/↓ Navigate · enter Select"""
+
+AGY_COMPLETIONS = f"""\
+{RULE}
+> /br
+{RULE}
+> /browser   Invoke a browser agent for web tasks.
+
+  ↑/↓ Navigate · enter Select · tab Complete
+  esc to cancel                 auto · Gemini · high"""
+
+AGY_TASK = f"""\
 {RULE}
 >
 {RULE}
-  ● Agent(self: Daemon Conflict Resolver) · Gemini 4 Neon  Generating · 20m42s
+  ● [12:00:00] pytest -q running
 {RULE}
-? for shortcuts                                    auto · Gemini 4 Neon · high · 1 subagent(s)
+? for shortcuts                                             Gemini · low · 1 task(s) · /tasks"""
+
+# A multi-select of project MCP servers (layout as Claude Code draws it, names made up): its submit row sits under
+# the choices, indented two deeper than their checkboxes, with no checkbox of its own. A row of its own, not a wrapped
+# label.
+MULTISELECT_SUBMIT = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5 new MCP servers found in this project
+  Select any you wish to enable.
+
+  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP
+  documentation.
+
+  ❯ [✔] acme-metrics
+    [✔] build-box
+    [✔] ci-runner
+    [✔] notes
+    [✔] acme-metrics-admin
+      Enable selected
+
+  space to select · esc to reject all
 """
+
+# The same list with the cursor moved onto its submit row: the cursor stands in the checkboxes' column.
+MULTISELECT_SUBMIT_FOCUSED = MULTISELECT_SUBMIT.replace("❯ [✔] acme-metrics\n", "  [✔] acme-metrics\n").replace(
+    "      Enable selected", "    ❯ Enable selected"
+)
+
+# A list to tick whose labels are longer than the screen: each wraps onto lines lined up with its label, after the
+# checkbox, and stays one choice; the submit row under them is still a row of its own.
+MULTISELECT_WRAPPED = """\
+────────────────────────────────────────────────────────────
+  Pick the folders to index
+
+  ❯ [ ] src/services/billing/invoices/generated/templates and
+        the fixtures they read
+    [x] docs
+    [ ] scripts/release/notes/drafts/unreleased/changelog and
+        its backups
+      Index selected
+"""
+
+# Antigravity's quota limit: the banner the turn ended on, and the dialog it draws under the input box (each
+# choice's description on the next line, same column). Made-up plan, link and error id.
+AGY_QUOTA_BANNER = """\
+> please send it
+
+▲ You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM.
+Upgrade your plan: https://example.com/upgrade?utm_campaign=cli_limit
+Error ID: 00000000-0000-4000-8000-000000000000
+"""
+AGY_QUOTA_DIALOG = f"""\
+{AGY_QUOTA_BANNER}
+{RULE}
+>
+{RULE}
+Antigravity CLI  quota limit reached
+Quota limit reached  (Example Starter Quota)
+
+> Upgrade your plan
+  Higher rate limits and faster quota refreshes
+  Switch model
+  Continue with another available model (/model)
+  Not now
+  Wait until quota resets Dec 21 at 10:11 PM
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Close
+                                         auto · Example Model · high"""
+AGY_QUOTA_CLOSED = f"""\
+{AGY_QUOTA_BANNER}
+{RULE}
+>
+{RULE}
+? for shortcuts"""
+
+
+# A wrapped multi-line watch event quoting another session's permission prompt (no real dialog),
+# greedily wrapped to a 118-column TUI width as terminals render long messages.
+WATCH_EVENT_WRAPPED = textwrap.fill(
+    '[muxtower event #24 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks (data from the session): "Allow calling this tool?" · '
+    'options: 1="Yes, allow tool call", 2="Yes, and always allow tool \'muxtower/send_task\' in this conversation", '
+    '3="Yes, and always allow tool \'muxtower/send_task\' (Persist to settings.json)", 4="No, deny tool call", '
+    "5=\"No, and always deny tool 'muxtower/send_task' in this conversation\", "
+    "6=\"No, and always deny tool 'muxtower/send_task' (Persist to settings.json)\" · new items 10-20 · "
+    'read_session(session_id="build-box~0123456789ab", after=9) | '
+    '[muxtower event #25 · 2026-12-09 17:36 UTC] session_id="build-box~0123456789ab" name="worker-1" '
+    'needs the owner · state=needs_permission · asks: "Would you like to run the following command?" · '
+    'also "Do you want to proceed?" and "How would you like to proceed?" · read_session(session_id="a")',
+    width=118,
+    initial_indent="> ",
+    subsequent_indent="  ",
+    break_long_words=False,
+    break_on_hyphens=False,
+)[2:]

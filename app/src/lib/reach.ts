@@ -60,3 +60,24 @@ export function whyUnreachable(url: string, error: unknown, page: Page): string 
     'and listens beyond its own machine (`muxtower expose lan` adds a LAN address alongside `host`).'
   )
 }
+
+/** The exact address to show before pairing and use for the claim. Never try a second origin. */
+export function pairAddress(input: string, page: Page) {
+  const invalid = { url: '', problem: 'Enter the daemon URL without sign-in details, ? or #.' }
+  const raw = input.trim()
+  if (!raw || /[\s\\@?#]/.test(raw) || raw.startsWith('/') || /^https?\//i.test(raw) || /^https?:(?!\/\/[^/])/i.test(raw)) return invalid
+  try {
+    const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
+    const parsed = new URL(explicit ? raw : 'http://' + raw)
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname) return invalid
+    const secure = page.protocol === 'https:' && !LOCAL.has(parsed.hostname)
+    const url = (explicit ? raw : (secure ? 'https://' : 'http://') + raw).replace(/\/+$/, '')
+    const problem =
+      explicit && secure && parsed.protocol === 'http:'
+        ? 'This page uses HTTPS. The daemon address uses HTTP. Enter its HTTPS address.'
+        : null
+    return { url, problem }
+  } catch {
+    return invalid
+  }
+}

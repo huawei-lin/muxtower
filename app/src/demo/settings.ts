@@ -36,7 +36,7 @@ const ROWS: Row[] = [
   row('sessions.steer', 'Messages', 'Steer while working', 'bool', 'now', false, {
     help:
       "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, " +
-      'Antigravity: alt+m, Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)',
+      'Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)',
   }),
   row('recovery.mode', 'After a restart', 'Interrupted sessions', 'choice', 'now', 'ask', {
     choices: ['ask', 'auto', 'off'],
@@ -45,7 +45,7 @@ const ROWS: Row[] = [
   row('concierge.enabled', 'Concierge', 'Concierge', 'bool', 'now', false, {
     help:
       'One assistant you talk to instead of each session. It uses your plan only when it works: when you talk to it, ' +
-      'watch a session, take a task, or check your Inbox weekly.',
+      'watch a session, take a task, or review tasks in Todo weekly.',
   }),
   row('concierge.runtime', 'Concierge', 'Runs on', 'choice', 'now', '', {
     choices: ['', 'claude-code'],
@@ -80,8 +80,8 @@ const ROWS: Row[] = [
   row('asr.language', 'Voice input', 'Language', 'text', 'restart', '', { help: 'E.g. zh; empty: detected per recording', more: true }),
   row('usage.cpu_percent', 'Usage alerts', 'CPU above (% of one core, 1 min)', 'number', 'now', 20),
   row('usage.rss_mb', 'Usage alerts', 'Memory above (MB)', 'number', 'now', 500),
-  row('plan_usage.enabled', 'Plan usage', 'Read Claude, Codex, and Antigravity plan usage', 'bool', 'now', true, {
-    help: 'Every machine reads the plans its own CLIs are signed into, every 5 minutes; off: no machine reads them',
+  row('plan_usage.enabled', 'Plan usage', 'Read plan usage', 'bool', 'now', true, {
+    help: 'Every 5 minutes on each machine. Turning this off stops all plan checks.',
   }),
   row(
     'triggers.start_mode',

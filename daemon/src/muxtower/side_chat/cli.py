@@ -1,106 +1,100 @@
-"""Data-driven side chat runner driven by each runtime's `[side_chat]` TOML configuration.
-
-Runs the session's own agent CLI out-of-band (never touching tmux, the live conversation, or modifying
-project files), preferring an ephemeral fork of the live session when `fork_args` and `agent_id` are
-available, with TMUX/MUXTOWER environment variables stripped and the session's account binding applied
-when present."""
+"""A fresh ephemeral fork per question. Only the final answer leaves this process boundary."""
 
 import os
+import selectors
+import shutil
+import signal
 import subprocess
 import tempfile
+import time
+from contextlib import suppress
 from pathlib import Path
+from typing import BinaryIO
 
-from muxtower.agents.account_launch import AccountLaunch
-from muxtower.agents.account_models import AccountBinding
-from muxtower.errors import Conflict, Unavailable
+from muxtower.agents.home import shipped_spec
+from muxtower.errors import Unavailable
 from muxtower.runtimes.spec import RuntimeConfig
+from muxtower.side_chat.adapters import ADAPTERS
 
-MAX_OUTPUT = 24_000
-
-
-class SideChatCommandFailed(Unavailable):
-    """The CLI ran but exited non-zero or returned no text (safe to fall back from fork mode)."""
+TIMEOUT = 120
+MAX_OUTPUT = 2 * 1024 * 1024
 
 
-def _substitute(args: list[str], values: dict[str, str]) -> list[str]:
-    out = []
-    for item in args:
-        replaced = item
-        for key, value in values.items():
-            replaced = replaced.replace(f"{{{key}}}", value)
-        out.append(replaced)
-    return out
+def _run(argv: list[str], env: dict[str, str], cwd: Path, stdin: BinaryIO, timeout: int) -> bytes:
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(  # noqa: S603 - registered binary, fixed switches, question only on stdin
+        argv,
+        cwd=cwd,
+        env=env,
+        stdin=stdin,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as child:
+        assert child.stdout
+        try:
+            data = bytearray()
+            with selectors.DefaultSelector() as pipes:
+                pipes.register(child.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not pipes.select(remaining):
+                        raise TimeoutError
+                    chunk = os.read(child.stdout.fileno(), 8192)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > MAX_OUTPUT:
+                        raise ValueError
+            if child.wait(timeout=max(0, deadline - time.monotonic())):
+                raise ValueError
+            return bytes(data)
+        finally:
+            if child.returncode is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGKILL)
 
 
 class CliSideChatRunner:
-    """Runs a runtime's configured `[side_chat]` CLI command in the session's folder or a temp directory."""
-
-    def __init__(self, base_dir: Path | None = None) -> None:
-        self.base_dir = base_dir
-
-    def ask(
-        self,
-        runtime: RuntimeConfig,
-        instructions: str,
-        payload: str,
-        *,
-        account: AccountBinding | None = None,
-        cwd: Path | None = None,
-        agent_id: str | None = None,
-    ) -> str:
-        spec = runtime.side_chat
-        if spec is None:
-            raise Conflict(f"side chat is not configured for {runtime.name}")
-        if self.base_dir is not None:
-            self.base_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.base_dir) as tmp:
-            tmpdir = Path(tmp)
-            output_file = tmpdir / "reply.txt"
-            workdir = cwd if cwd is not None and cwd.is_dir() else tmpdir
-            use_fork = bool(agent_id and spec.fork_args)
-            template = spec.fork_args if use_fork and spec.fork_args is not None else spec.args
-            input_mode = (spec.fork_input or spec.input) if use_fork else spec.input
-            combined = f"{instructions}\n\n{payload}"
-            values = {
-                "instructions": instructions,
-                "prompt": combined,
-                "output_file": str(output_file),
-                "agent_id": agent_id or "",
-            }
-            argv = [runtime.binary, *_substitute(template, values)]
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("TMUX", "MUXTOWER_"))}
-            if account is not None and runtime.account_home_env and runtime.login_check:
-                argv = AccountLaunch.apply(runtime, account, env, argv)
-            if input_mode == "stdin":
-                stdin_text: str | None = payload
-            elif input_mode == "stdin_combined":
-                stdin_text = combined
-            else:
-                stdin_text = None
-            try:
-                done = subprocess.run(  # noqa: S603 - argv from registered runtime TOML, no shell
-                    argv,
-                    input=stdin_text,
-                    capture_output=True,
-                    text=True,
-                    cwd=workdir,
-                    env=env,
-                    timeout=spec.timeout_seconds,
-                    check=False,
-                )
-            except FileNotFoundError as exc:
-                raise Unavailable(f"{runtime.binary} is not installed on this machine") from exc
-            except subprocess.TimeoutExpired as exc:
-                raise Unavailable("side chat timed out waiting for the agent") from exc
-            if done.returncode != 0:
-                detail = (done.stderr or done.stdout).strip().splitlines()
-                reason = detail[-1][:200] if detail else f"exit {done.returncode}"
-                raise SideChatCommandFailed(f"side chat failed: {reason}")
-            text = ""
-            if spec.output == "file" and output_file.exists():
-                text = output_file.read_text(encoding="utf-8", errors="replace").strip()
-            if not text:
-                text = done.stdout.strip()
-            if not text:
-                raise SideChatCommandFailed("side chat returned an empty reply")
-            return text[:MAX_OUTPUT]
+    def ask(self, runtime: RuntimeConfig, home: Path, parent: str | None, payload: str) -> str:
+        spec = shipped_spec(runtime.name)
+        if (
+            not spec
+            or runtime.side_fork != spec.side_fork
+            or spec.side_fork not in ADAPTERS
+            or runtime.account_home_env != spec.account_home_env
+            or runtime.login_check != spec.login_check
+            or runtime.auth_overrides != spec.auth_overrides
+            or runtime.binary != spec.binary
+            or not spec.account_home_env
+            or not home.is_absolute()
+        ):
+            raise Unavailable("Side chat is not supported by this runtime.")
+        adapter = ADAPTERS[spec.side_fork]
+        binary = shutil.which(spec.binary, path=os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p)))
+        if not binary:
+            raise Unavailable("Side chat CLI is unavailable.")
+        try:
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as stdin:
+                cwd = Path(tmp)
+                env = {
+                    "HOME": tmp,
+                    spec.account_home_env: str(home),
+                    "PATH": "/usr/bin:/bin",
+                    "LANG": "C.UTF-8",
+                    "CI": "1",
+                }
+                version = _run([binary, *adapter.version_args], env, cwd, stdin, 5)
+                if version.strip() != adapter.verified.encode():
+                    raise Unavailable(f"Side chat requires {adapter.verified}.")
+                args = [binary, *adapter.arguments(parent, "reply.txt")]
+                stdin.write(payload.encode())
+                stdin.seek(0)
+                _run(args, env, cwd, stdin, TIMEOUT)
+                with (cwd / "reply.txt").open("rb") as output:
+                    answer = output.read(96001).decode().strip()
+                if not answer or len(answer) > 24000:
+                    raise ValueError
+                return answer
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise Unavailable("The side question did not finish. Nothing was retried.") from None

@@ -99,7 +99,7 @@ def _sub(old: str, new: str) -> Callable[[str], str]:
 
 
 STALE = {
-    "D1": _sub("prompt_last_lines = 25\n", ""),
+    "D1": _sub("prompt_last_lines = 4\n", ""),
     "D2": _drop_rule("question"),
     "D3": _sub('auto_approve_states = ["needs_permission"]', "auto_approve_states = []"),
     "D4": _sub('name = "rate-limit-model"', 'name = "rate-limit-old"'),
@@ -224,8 +224,7 @@ def test_a_new_runtime_still_says_its_own_concierge(tmp_path: Path) -> None:
 
 
 def test_a_rule_key_a_copy_lacks_is_told_as_d1_with_the_rule(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    working_pat = "pattern = '(?m)^[ \\t]*[•◦⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \\t]+[^\\n]*\\([^)\\n]*esc\\s+to\\s+interrupt\\)'\n"
-    text = _sub(f"{working_pat}last_lines = 40\n", working_pat)(text_of("codex"))
+    text = _sub("last_lines = 40\n", "")(text_of("codex"))
     runtime = load(with_marks(tmp_path), "codex", text, caplog)
     assert next(r for r in runtime.config.rules if r.name == "working").last_lines == 40  # the shipped value
     assert "D1 rules.working.last_lines" in caplog.text

@@ -3,10 +3,9 @@ import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { issuedCode } from '@/lib/api/pair-code'
 import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { PairTarget } from '../pair-link'
-import { blockedBeforeTrying, whyUnreachable, withScheme } from '@/lib/reach'
+import { pairAddress } from '@/lib/reach'
 
 export interface ClaimOutcome {
-  target: PairTarget
   ok: boolean
   message: string
 }
@@ -17,17 +16,26 @@ export function useClaim() {
     mutationFn: async ({ targets, deviceName }: { targets: PairTarget[]; deviceName: string }) =>
       Promise.all(
         targets.map(async (target): Promise<ClaimOutcome> => {
-          const url = withScheme(target.url)
-          const blocked = blockedBeforeTrying(url, location)
-          if (blocked) return { target, ok: false, message: blocked }
+          const { url, problem } = pairAddress(target.url, location)
+          if (problem || !target.code.trim()) return { ok: false, message: problem ?? 'Enter a pairing code.' }
           try {
             const client = createDaemonClient({ url, token: null })
-            const result = unwrap(await client.POST('/v1/pair/claim', { body: { code: target.code, device_name: deviceName } }))
-            useDaemonsStore.getState().add({ name: target.name || result.daemon_name, url, token: result.token })
-            return { target, ok: true, message: `paired as ${result.device_name}` }
+            const result = unwrap(
+              await client.POST('/v1/pair/claim', { redirect: 'error', body: { code: target.code, device_name: deviceName } }),
+            )
+            if (typeof result?.token !== 'string' || !result.token || typeof result.daemon_name !== 'string')
+              return { ok: false, message: 'Unexpected response. Check the daemon address.' }
+            useDaemonsStore.getState().add({ name: target.name || result.daemon_name, followName: !target.name, url, token: result.token })
+            return { ok: true, message: 'Paired' }
           } catch (error) {
-            if (error instanceof ApiError) return { target, ok: false, message: error.message }
-            return { target, ok: false, message: whyUnreachable(url, error, location) } // no answer at all
+            // The response or a proxy error may echo the request, including the code.
+            if (error instanceof ApiError) {
+              if (error.blockedByGate) return { ok: false, message: 'Check access to the daemon, then retry.' }
+              if (error.status === 401) return { ok: false, message: 'Code incorrect, used or expired. Enter a new code.' }
+              if (error.status === 429) return { ok: false, message: 'Too many attempts. Wait a minute before retrying.' }
+              return { ok: false, message: `Pairing failed (HTTP ${error.status}). Check the address and code.` }
+            }
+            return { ok: false, message: 'Cannot reach the daemon. Check its address, port and network access.' }
           }
         }),
       ),

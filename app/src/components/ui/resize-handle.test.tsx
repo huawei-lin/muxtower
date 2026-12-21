@@ -5,20 +5,18 @@ import { ResizeHandle } from './resize-handle'
 
 function Harness({
   initialWidth = 240,
-  edge,
   value = null,
   min = 180,
   max = 420,
-  maxWidth,
+  reserve,
   onCommit = vi.fn(),
   onReset = vi.fn(),
 }: {
   initialWidth?: number
-  edge?: 'right' | 'left'
   value?: number | null
   min?: number
   max?: number
-  maxWidth?: () => number
+  reserve?: number
   onCommit?: (w: number) => void
   onReset?: () => void
 }) {
@@ -28,6 +26,7 @@ function Harness({
       ref={(node) => {
         paneRef.current = node
         if (node) {
+          if (node.parentElement) node.parentElement.getBoundingClientRect = () => ({ width: 420 }) as DOMRect
           node.getBoundingClientRect = () =>
             ({
               x: 0,
@@ -48,11 +47,10 @@ function Harness({
       <ResizeHandle
         target={paneRef}
         label="Resize sidebar"
-        edge={edge}
         value={value}
         min={min}
         max={max}
-        maxWidth={maxWidth}
+        reserve={reserve}
         onCommit={onCommit}
         onReset={onReset}
       />
@@ -63,13 +61,14 @@ function Harness({
 describe('ResizeHandle', () => {
   it('drags smoothly, clamps to min and dynamic max, and commits on release', () => {
     const onCommit = vi.fn()
-    render(<Harness initialWidth={240} maxWidth={() => 360} onCommit={onCommit} />)
+    render(<Harness initialWidth={240} reserve={60} onCommit={onCommit} />)
     const pane = screen.getByTestId('pane')
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
 
+    expect(handle).toHaveAttribute('aria-valuenow', '240')
     expect(handle).toHaveAttribute('aria-orientation', 'vertical')
     expect(handle).toHaveAttribute('aria-valuemin', '180')
-    expect(handle).toHaveAttribute('aria-valuemax', '420')
+    expect(handle).toHaveAttribute('aria-valuemax', '360')
 
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 240 })
     expect(handle).toHaveAttribute('data-dragging', 'true')
@@ -112,9 +111,23 @@ describe('ResizeHandle', () => {
     expect(onCommit).not.toHaveBeenCalled()
   })
 
-  it('cancels an active drag on Escape and restores the previous inline width', () => {
+  it('captures Escape before the focused composer and restores the previous width', () => {
     const onCommit = vi.fn()
-    render(<Harness initialWidth={260} value={260} onCommit={onCommit} />)
+    const sendKey = vi.fn()
+    render(
+      <>
+        <Harness initialWidth={260} value={260} onCommit={onCommit} />
+        <textarea
+          aria-label="Composer"
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            sendKey(e.key)
+          }}
+        />
+      </>,
+    )
+    const box = screen.getByRole('textbox')
+    box.focus()
     const pane = screen.getByTestId('pane')
     const before = pane.style.width
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
@@ -123,7 +136,12 @@ describe('ResizeHandle', () => {
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 340 })
     expect(pane.style.width).toBe('340px')
 
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(box).toHaveFocus()
+    expect(fireEvent.keyDown(box, { key: 'Escape' })).toBe(false)
+    expect(sendKey).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(sendKey).toHaveBeenCalledExactlyOnceWith('Escape')
+    expect(handle).toHaveAttribute('aria-valuenow', '260')
     expect(pane.style.width).toBe(before)
     expect(handle).not.toHaveAttribute('data-dragging')
     expect(document.body.style.cursor).toBe('')
@@ -178,26 +196,6 @@ describe('ResizeHandle', () => {
     unmount()
     expect(document.body.style.cursor).toBe('')
     expect(document.body.style.userSelect).toBe('')
-  })
-
-  it('supports dragging and arrow keys on a trailing panel left edge', () => {
-    const onCommit = vi.fn()
-    render(<Harness initialWidth={380} edge="left" value={380} min={280} max={720} onCommit={onCommit} />)
-    const pane = screen.getByTestId('pane')
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
-
-    // Dragging the left edge leftward (smaller clientX) widens a right-side panel.
-    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 600 })
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 520 })
-    expect(pane.style.width).toBe('460px')
-    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 520 })
-    expect(onCommit).toHaveBeenLastCalledWith(460)
-
-    // ArrowLeft widens (moves left edge leftward), ArrowRight narrows (moves left edge rightward).
-    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
-    expect(onCommit).toHaveBeenLastCalledWith(396)
-    fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true })
-    expect(onCommit).toHaveBeenLastCalledWith(332)
   })
 
   it('tracks touch drags via window events and marks data-own-swipe so parent swipes ignore it', () => {

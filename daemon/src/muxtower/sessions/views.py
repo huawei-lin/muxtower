@@ -8,8 +8,11 @@ from muxtower.sessions.launch import mode_of
 from muxtower.sessions.merged import deeper
 from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
+from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.side_chat.adapters import ADAPTERS
+from muxtower.side_chat.identity import side_key
 
 if TYPE_CHECKING:
     from muxtower.runtimes.spec import Runtime
@@ -29,8 +32,11 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
     pending = eff.pending
-    if pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
+    if pending is not None and live.shared:
+        pending = pending.model_copy(update={"note": note_of(live)})
+    elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
         pending = pending.model_copy(update={"note": live.trust_note})
+    activity = record.activity_at or record.last_active_at or record.created_at
     return Session(
         id=record.id,
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
@@ -51,11 +57,13 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         in_background=live.in_background,
         suggestion=live.suggestion,
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
-        background_tasks=list(live.background_tasks),
+        goal=live.goal,
+        background_tasks=[*live.background_tasks, live.timer] if live.timer else list(live.background_tasks),
         capabilities=Capabilities(
             screen=True,
             # its transcript, or its server's (offered from its launch on: empty until its first message)
-            conversation=live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime),
+            conversation=not live.conflict
+            and (live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime)),
             keys=[],
             resize=True,
             rename=True,
@@ -65,14 +73,15 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             holds_dialog_input=bool(runtime and runtime.has_dialogs and runtime.holds_input(eff.matched_rule)),
             bang_commands=bool(runtime and runtime.config.bang_commands),
             shell_prefixes=list(runtime.config.shell_prefixes) if runtime else [],
+            submit_checked=bool(runtime and runtime.config.submit is not None),
             left_backgrounds=bool(runtime and runtime.config.left_backgrounds),
             linked_thread=bool(runtime and runtime.config.linked_thread),
             # bound to Remote Control (the monitor's id); a linked server's session is not
             remote_control=live.remote_id is not None and not (runtime and runtime.config.linked_thread),
             # its TOML steps, or a linked server's own abort while its link is up
             interrupt=bool(runtime and (runtime.config.interrupt or (live.linked and runtime.config.server))),
+            side_chat=side_key(record) if runtime and runtime.config.side_fork in ADAPTERS else None,
             fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
-            side_chat=bool(runtime and runtime.config.side_chat is not None),
             fork=_can_fork(svc, record, runtime, live),
         ),  # fmt: skip
         fork_of=record.fork_of,
@@ -82,11 +91,11 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         matched_rule=eff.matched_rule,
         needs_attention=eff.state in ATTENTION_STATES,
         pending=pending,
-        last_message=live.last_message,
+        last_message=None if live.conflict else live.last_message,
         auto_approve=record.auto_approve,
-        can_auto_approve=bool(runtime and runtime.config.auto_approve_states),
+        can_auto_approve=not live.shared and bool(runtime and runtime.config.auto_approve_states),
         created_at=record.created_at,
-        updated_at=live.updated_at,
+        updated_at=max(activity, live.updated_at or activity),
         conversed_at=record.conversed_at,
     )
 

@@ -181,7 +181,7 @@ it("a trigger's push replaces its own last one, apart from other triggers and fr
   expect(alertsAgain('trigger')).toBe(true)
 })
 
-it("an Inbox push is one notification per item, replaced by the item's next, and a tap opens the Inbox on it", () => {
+it("a Todo push is one notification per item, replaced by the item's next, and a tap opens Todo on it", () => {
   const due = pushTag('d1', { kind: 'inbox', inbox_item: 12 })
   expect(due).toBe('d1:inbox:12')
   expect(pushTag('d1', { kind: 'inbox', inbox_item: 12 })).toBe(due) // "Handed: …" later replaces "Due: …"
@@ -272,6 +272,6 @@ it("an agent's trigger waiting for approval: one notification per trigger, apart
   expect(asks).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'build-box~5a6b' })) // its prompt's stays apart
   expect(isSessionTag(asks)).toBe(false)
   expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
-  expect(pushUrl('/app/', 'd1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })).toBe('/app/') // nowhere in the Inbox
+  expect(pushUrl('/app/', 'd1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })).toBe('/app/') // nowhere in Todo
   expect(alertsAgain('trigger_approval')).toBe(true)
 })

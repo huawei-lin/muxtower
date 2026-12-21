@@ -89,9 +89,6 @@ class CodexHooks:
             args += ["-c", f"{server}.bearer_token_env_var={json.dumps(MCP_TOKEN_ENV)}"]
         return args
 
-    def launch_env(self, launch: HookLaunch) -> dict[str, str]:
-        return {}
-
     def event(self, body: bytes) -> HookEvent:
         try:
             return HookEvent.model_validate_json(body)

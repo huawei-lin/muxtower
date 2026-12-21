@@ -1,17 +1,19 @@
-"""Hub-local opt-in. The app substitutes a logo only for the corresponding shipped shape."""
+"""Hub-local switch, on until the owner turns it off. The app substitutes a logo only for the corresponding
+shipped shape, and only once the owner's own action (the switch, Download missing logos, `muxtower marks fetch`)
+has downloaded it: the default fetches nothing."""
 
 import fcntl
 import hashlib
 import os
 import tempfile
-import tomllib
 from collections.abc import Callable
 from functools import cached_property
-from importlib import resources
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from muxtower.runtimes import vendor_sources
 from muxtower.runtimes.icons import Icon, RuntimeIcons, _read_plain
 from muxtower.runtimes.marks_client import static_icon
 from muxtower.runtimes.spec import Runtime, load_runtimes
@@ -24,6 +26,7 @@ class Choice(BaseModel):
 class Logo(BaseModel):
     shape: str
     icon: str
+    presentation: Literal["legacy", "color", "mask"] = "legacy"
 
 
 class VendorMarks(Choice):
@@ -59,7 +62,7 @@ class Marks:
         self.directory = directory
         self.record = directory / ".vendor-marks.json"
         self.fetch = fetch
-        self.urls: dict[str, str] = tomllib.loads((resources.files("muxtower.runtimes") / "vendors.toml").read_text())
+        self.urls = {name: source.url for name, source in vendor_sources.SOURCES.items()}
 
     @cached_property
     def builtins(self) -> dict[str, Runtime]:
@@ -68,6 +71,11 @@ class Marks:
     def read(self) -> Record:
         try:
             return Record.model_validate_json(_read_plain(self.record) or b"")
+        except FileNotFoundError:
+            # Never chosen: on by default, owning no file. Only a saved choice can turn it off.
+            # Keep this before the clause below: a record that exists but cannot be read (empty, corrupt,
+            # a link) stays off on purpose, as it may hide an explicit off.
+            return Record(enabled=True)
         except (OSError, ValueError):
             # Without a trustworthy record, every existing mark belongs to the owner.
             return Record(enabled=False)
@@ -86,18 +94,29 @@ class Marks:
 
     def status(self, icons: RuntimeIcons) -> VendorMarks:
         unavailable = [rt.config.label or name for name, rt in self.builtins.items() if name not in self.urls]
-        result = VendorMarks(enabled=False, logos={}, unavailable=unavailable, error=None)
-        try:
-            record = self.read()
-            result.enabled = record.enabled
-            result.error = record.error
-            for name, rt in self.builtins.items():
-                if record.enabled and rt.icon and (data := self._owned(name, record)):
+        record = self.read()
+        result = VendorMarks(enabled=record.enabled, logos={}, unavailable=unavailable, error=record.error)
+        for name, rt in self.builtins.items():
+            try:
+                if not record.enabled or not rt.icon or not (data := self._owned(name, record)):
+                    continue
+                digest = record.hashes[name]
+                source = vendor_sources.SOURCES.get(name)
+                if source and digest == source.sha256:
+                    icon = source.display(data)
+                    logo = Logo(shape=rt.icon.id, icon=icon.id, presentation=source.presentation)
+                else:
+                    # A record proves ownership only. Never lend another runtime its pin.
+                    if any(item.sha256 == digest for item in vendor_sources.SOURCES.values()):
+                        raise ValueError("mismatched vendor mark")
                     icon = static_icon(data)
-                    icons.add(icon)
-                    result.logos[name] = Logo(shape=rt.icon.id, icon=icon.id)
-        except (OSError, ValueError):
-            result.error = "Could not read vendor logos."
+                    logo = Logo(shape=rt.icon.id, icon=icon.id)
+                    if source and digest == source.legacy_color_sha256:
+                        logo.presentation = "color"
+                icons.add(icon)
+                result.logos[name] = logo
+            except (OSError, ValueError):
+                result.error = result.error or "Could not read vendor logos."
         return result
 
     def change(self, enabled: bool, icons: RuntimeIcons) -> VendorMarks:
@@ -128,7 +147,8 @@ class Marks:
                     else:
                         path.unlink()
                 elif enabled and name in self.urls and not os.path.lexists(path):
-                    icon = self.fetch(self.urls[name])
+                    source = vendor_sources.SOURCES[name]
+                    icon = source.verified(self.fetch(source.url).svg)
                     # Record ownership before publishing the file. Keep the hashes of
                     # earlier installs even if the process stops partway through the loop.
                     pending = Record(enabled=True, hashes=old.hashes | new.hashes | {name: _hash(icon.svg)})

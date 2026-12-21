@@ -1,5 +1,5 @@
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -77,17 +77,31 @@ function DaemonHere({ daemon, onPair }: { daemon: Daemon; onPair: () => void }) 
   )
 }
 
-/** Settings › This device › Daemons on this device: each daemon this device is paired with, and adding one. */
-export function DaemonsHere() {
-  const daemons = useOwnDaemons()
+export type OpenPairing = (url?: string) => void
+
+/** The first successful claim reloads the settings panel. Keep the dialog and any failed
+ *  targets above that loading boundary until the user closes it. */
+export function PairingHost({ children }: { children: (open: OpenPairing) => ReactNode }) {
   const [adding, setAdding] = useState<{ url?: string } | null>(null)
+  return (
+    <>
+      {children((url) => setAdding({ url }))}
+      {adding && <AddDaemonDialog open onOpenChange={(open) => !open && setAdding(null)} initialUrl={adding.url} />}
+    </>
+  )
+}
+
+/** Settings › This device › Daemons on this device: each daemon this device is paired with, and adding one. */
+export function DaemonsHere({ onPair }: { onPair?: OpenPairing }) {
+  const daemons = useOwnDaemons()
+  if (!onPair) return null
   return (
     <div className="flex flex-col gap-2">
       <PresetWarning />
       {daemons.length ? (
         <ul className={`${look.list} flex flex-col`}>
           {daemons.map((d) => (
-            <DaemonHere key={d.id} daemon={d} onPair={() => setAdding({ url: d.url })} />
+            <DaemonHere key={d.id} daemon={d} onPair={() => onPair(d.url)} />
           ))}
         </ul>
       ) : (
@@ -95,15 +109,9 @@ export function DaemonsHere() {
           Run <code className={ink.code}>muxtower pair</code> where your agents run, then tap Add.
         </EmptyState>
       )}
-      <Button size="sm" variant="secondary" className="self-start" onClick={() => setAdding({})}>
+      <Button size="sm" variant="secondary" className="self-start" onClick={() => onPair()}>
         <Plus /> Add a daemon
       </Button>
-      <AddDaemonDialog
-        key={adding?.url ?? 'new'}
-        open={adding !== null}
-        onOpenChange={(open) => !open && setAdding(null)}
-        initialUrl={adding?.url}
-      />
     </div>
   )
 }

@@ -17,6 +17,7 @@ from muxtower.hooks import relay
 from muxtower.hooks.codex import EVENTS, SESSION_FLAGS, CodexHooks, handler, trusted_hash
 from muxtower.hooks.ports import HookLaunch
 from tests.fakes import FakeTmux
+from tests.test_codex import THREAD, rec
 
 # What Codex 0.164 itself reported (app-server `hooks/list`, `currentHash`) for these two hooks.
 CODEX_HASHES = {
@@ -77,6 +78,16 @@ def test_the_relay_posts_the_event_and_never_fails(tmp_path: Path, monkeypatch: 
     relay.main(["relay.py", str(tmp_path / "missing.json")])  # nothing to post to: still exits quietly
 
 
+def bound_rollout(app: FastAPI, session_id: str, tmp_path: Path) -> Path:
+    record = app.state.sessions.record(session_id)
+    record.launch_home = str(tmp_path)
+    app.state.sessions.repo.upsert(record)
+    path = tmp_path / "sessions" / f"rollout-example-{THREAD}.jsonl"
+    path.parent.mkdir()
+    path.write_text(rec("session_meta", id=THREAD))
+    return path
+
+
 def test_a_launched_codex_reports_through_its_hooks(app: FastAPI, client: TestClient, auth: dict[str, str],
                                                     tmux: FakeTmux, tmp_path: Path) -> None:  # fmt: skip
     res = client.post("/v1/sessions", json={"runtime": "codex", "cwd": str(tmp_path)}, headers=auth)
@@ -87,21 +98,30 @@ def test_a_launched_codex_reports_through_its_hooks(app: FastAPI, client: TestCl
     target = json.loads((app.state.sessions.hook_files / f"{session_id}.codex.json").read_text())
     headers = {"Authorization": f"Bearer {target['token']}", "X-Muxtower-Session": session_id}
 
-    body = {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "touch x"},
-            "session_id": "thread-1", "turn_id": "t1", "cwd": str(tmp_path), "model": "m"}  # fmt: skip
+    path = bound_rollout(app, session_id, tmp_path)
+    body = {
+        "transcript_path": str(path),
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "tool_input": {"command": "touch x"},
+        "session_id": THREAD,
+        "turn_id": "t1",
+        "cwd": str(tmp_path),
+        "model": "m",
+    }
     assert client.post("/v1/hooks/codex", json=body, headers=headers).status_code == 200
     session = client.get(f"/v1/sessions/{session_id}", headers=auth).json()
     assert session["state"] == "needs_permission" and session["state_source"] == "hook"
     assert session["pending"]["tool_name"] == "Bash" and session["pending"]["detail"] == "touch x"
 
-    ask = {"hook_event_name": "PreToolUse", "tool_name": "request_user_input", "session_id": "thread-1",
+    ask = {"hook_event_name": "PreToolUse", "tool_name": "request_user_input", "session_id": THREAD,
            "tool_input": {"questions": [{"id": "focus", "question": "What should the README focus on?",
                                          "options": [{"label": "Overview"}, {"label": "Guide"}]}]}}  # fmt: skip
     assert client.post("/v1/hooks/codex", json=ask, headers=headers).status_code == 200
     session = client.get(f"/v1/sessions/{session_id}", headers=auth).json()
     assert session["state"] == "needs_answer"  # Plan mode's question, with its text (not only the dialog's options)
     assert session["pending"]["detail"] == "What should the README focus on?"
-    answered = {"hook_event_name": "PostToolUse", "tool_name": "request_user_input", "session_id": "thread-1"}
+    answered = {"hook_event_name": "PostToolUse", "tool_name": "request_user_input", "session_id": THREAD}
     client.post("/v1/hooks/codex", json=answered, headers=headers)
     assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
 
@@ -110,7 +130,7 @@ def test_a_launched_codex_reports_through_its_hooks(app: FastAPI, client: TestCl
     stop = {"hook_event_name": "Stop", "transcript_path": str(child), "last_assistant_message": "internal"}
     assert client.post("/v1/hooks/codex", json=stop, headers=headers).status_code == 200
     live = app.state.sessions.live_of(session_id)
-    assert live.hook_transcript is None and live.last_message != "internal"
+    assert live.hook_transcript == str(path) and live.last_message != "internal"
     assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["state"] == "busy"
 
     assert client.post("/v1/hooks/nope", json=body, headers=headers).status_code == 404

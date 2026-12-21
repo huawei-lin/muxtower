@@ -42,6 +42,8 @@ def _team_tool(tools: McpTools, node: str, params: dict[str, Any]) -> str:
     except ValidationError as exc:
         raise Invalid(f"bad arguments: {exc.errors()[0]['msg']}") from exc
     session = params.get("session_id")
+    if tool.sessions_only and (not isinstance(session, str) or not session or params.get("owner")):
+        raise Invalid("only a session can call this tool")
     # The owner only when the node says its caller was a device there; a node from before `owner` never is.
     owner = not session and params.get("owner") is True
     CALLER.set(Caller(f"node {node}", f"{node}{SEPARATOR}{session}" if session else None, device=owner))

@@ -65,6 +65,7 @@ from muxtower.inbox.models import NewInboxItem
 from muxtower.inbox.schedule import InboxSchedule
 from muxtower.inbox.service import InboxService
 from muxtower.inbox.store import InboxStore
+from muxtower.inbox.todo import todo_tool
 from muxtower.inbox.tools import InboxTools
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
@@ -136,7 +137,6 @@ from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
 from muxtower.shared.store import SharedStore
 from muxtower.side_chat.cli import CliSideChatRunner
-from muxtower.side_chat.ports import SideChatRunner
 from muxtower.side_chat.repository import SqliteSideChatStore
 from muxtower.side_chat.service import SideChatService
 from muxtower.slash.key import SlashKey
@@ -195,7 +195,6 @@ def create_app(
     remote_control: RemoteControlSource | None = None,
     sources: list[LoopedSource] | None = None,
     login_terminal: LoginTerminal | None = None,
-    side_chat_runner: SideChatRunner | None = None,
 ) -> FastAPI:
     vendor_marks = Marks(settings.config_dir / "marks", download)
     runtimes = load_runtimes(
@@ -265,7 +264,8 @@ def create_app(
     account_readers = AccountReaders(sessions.accounts, specs)
     sessions.account_readers = account_readers
     monitor = Monitor(sessions, processes)
-    approvals = ApprovalService(sessions)
+    sessions.only_open = monitor.only_open
+    approvals = ApprovalService(sessions, monitor.guarded)
     attachments = AttachmentStore(settings.state_dir / "attachments", lambda: settings.attachments.max_mb * 1024 * 1024)
     terminal = TerminalService(sessions, monitor, ImageDrop(settings.state_dir / "images"), attachments)
     summaries = build_summaries(settings, db, runtimes)
@@ -309,17 +309,9 @@ def create_app(
         sessions, terminal, approvals, every_source, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
-    directory.steer_default = lambda: settings.sessions.steer
-    side_chat = SideChatService(
-        directory,
-        SqliteSideChatStore(db),
-        side_chat_runner or CliSideChatRunner(settings.state_dir / "side-chat"),
-        lambda: sessions.runtimes,
-        remote_ask=node_sessions.side_chat_ask,
-    )
-    directory.side_chat_available = side_chat.available
-    directory.side_chat_clear = side_chat.store.clear
+    monitor.input_lock = directory.input_lock
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
+    directory.steer_default = lambda: settings.sessions.steer
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
     launcher = Launcher(directory, [s for s in looped if isinstance(s, HeadlessStarter) and s.headless], node_sessions)
@@ -341,6 +333,7 @@ def create_app(
     recovery.ask_node_resume = node_sessions.resume_archived
     recovery.send_input = terminal.send
     recovery.input_lock = directory.input_lock
+
     archive.can_fork_runtime = lambda rt: bool((r := sessions.runtimes.get(rt)) and r.config.can_fork)
     forker = ForkService(
         directory, archive, recovery, ask_node=node_sessions.fork, node_online=node_sessions.online,
@@ -351,9 +344,11 @@ def create_app(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,
     )  # fmt: skip
+    side_chat = SideChatService(directory, SqliteSideChatStore(db), CliSideChatRunner(), node_sessions.side_chat)
+    directory.side_chat_clear = side_chat.store.clear
     node_api = NodeApi(directory, launcher, archiver, placements, audit, processes)
+    node_api.side_chat = side_chat.local
     node_api.account_logins = account_logins
-    node_api.side_chat_ask = side_chat.ask_local
     node_api.usage_now = lambda: usage.current
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
@@ -612,13 +607,18 @@ def create_app(
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
     inbox = InboxService(db, inbox_store, lambda: settings.inbox, teams, directory, team_tasks, audit)
+    todo = todo_tool(inbox, hub.team_tool)
+    mcp.tools[todo.name] = todo
     inbox_work = InboxWork(inbox)
     inbox_work.notify = push.notify_inbox
     inbox_work.concierge = lambda: concierge.session_id if concierge is not None else None
     if concierge is not None:  # its hooks keep it to muxtower's tools however it is started
         guarded = concierge
         sessions.is_concierge = lambda sid: guarded.session_id == sid
-        sessions.muxtower_tools = lambda: [*mcp.tools, *mcp.concierge_tools]  # its guard allows exactly these
+        sessions.muxtower_tools = lambda: [
+            *(t.name for t in mcp.tools.values() if not t.sessions_only),
+            *mcp.concierge_tools,
+        ]
         # Its agent not the version its confinement was checked on: one Inbox item for the owner, a version.
         guarded.starts.unverified = lambda text: inbox.add(NewInboxItem(text=text), "muxtower")
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)
@@ -798,7 +798,7 @@ def create_app(
         origins=OriginPolicy(allowed_origins), bus=bus,
         sessions=sessions, monitor=monitor, directory=directory, remote_control=remote_control,
         placements=placements, archiver=archiver, forker=forker, launcher=launcher, nodes=nodes, hub=hub,
-        summaries=summaries, side_chat=side_chat,
+        summaries=summaries,
         concierge=concierge, teams=teams, remote_places=remote_places, team_tasks=team_tasks, usage=usage,
         plan_book=plan_book, plan_reader=plan_reader, recovery=recovery, writes=writes, continuer=continuer,
         watches=watches, update_check=update_check, hub_installer=hub_installer, restarter=restarter,
@@ -808,6 +808,7 @@ def create_app(
         team_marks=team_marks, team_trust=team_trust,
         project_colours=project_colours, runtime_icons=runtime_icons, vendor_marks=vendor_marks,
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        side_chat=side_chat,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,

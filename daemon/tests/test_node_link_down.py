@@ -164,8 +164,11 @@ async def test_stable_link_resets_backoff_after_abnormal_close(
 
     assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 1.0, 2.0, 4.0]
     info_messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert sum("hub link to https://hub.example failed" in msg for msg in info_messages) == 1
-    assert sum("lost link to https://hub.example" in msg for msg in info_messages) == 2
+    assert info_messages == [
+        "hub link failed, retrying in 1.0s",
+        "lost hub link, reconnecting in 1.0s",
+        "lost hub link, reconnecting in 2.0s",
+    ]
 
 
 async def test_leave_resets_backoff_without_logging_reconnect(
@@ -213,7 +216,7 @@ async def test_leave_resets_backoff_without_logging_reconnect(
         await hub.run_loop()
 
     assert delays == [1.0, 2.0, 1.0]
-    assert not any("lost link to" in r.getMessage() for r in caplog.records)
+    assert not any("lost hub link" in r.getMessage() for r in caplog.records)
 
 
 def _team_args() -> Any:

@@ -77,6 +77,22 @@ def test_a_hook_since_the_screen_showed_a_dialog_s_words_wins() -> None:
     assert merge(HookState(AgentState.IDLE, at=10 + ERROR_GRACE_SECONDS + 1), error, now=30).state == AgentState.IDLE
 
 
+def test_a_limit_s_reset_time_reaches_the_pending_action() -> None:
+    from datetime import UTC, datetime
+
+    resets = datetime(2026, 12, 22, 6, 11, tzinfo=UTC)
+    shown = ScreenState(Classification(AgentState.ERROR, "limit", None, resets_at=resets, detail="Limit"), "", 1.0)
+    effective = merge(None, shown, now=2.0)
+    assert effective.pending is not None and effective.pending.resets_at == resets
+    asked = ScreenState(
+        Classification(AgentState.NEEDS_ANSWER, "limit", Menu([Option(key="1", label="Wait")], 0), resets_at=resets),
+        "",
+        1.0,
+    )
+    hooked = merge(HookState(AgentState.NEEDS_ANSWER, at=1.5), asked, now=2.0)
+    assert hooked.pending is not None and hooked.pending.resets_at == resets
+
+
 def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -> None:
     """A BUSY hook (e.g. parallel tool PostToolUse, subagent, or relay lag) only overrules an on-screen
     dialog briefly; if the dialog is still sitting there past BUSY_DIALOG_GRACE_SECONDS, believe the screen."""

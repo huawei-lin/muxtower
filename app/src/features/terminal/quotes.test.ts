@@ -16,12 +16,18 @@ describe('quoteOf', () => {
     expect(quoteOf('x'.repeat(2000))).toHaveLength(1202)
   })
 
-  it('strips invisible zero-width edge struts (such as KaTeX U+200B lines) without dropping ZWJ emojis', () => {
-    expect(quoteOf('line 1\n\u200b\n\u200b\nline 2\u200b')).toBe('line 1\n\nline 2')
+  it('strips invisible zero-width strut lines (such as KaTeX U+200B lines) without dropping ZWJ emojis', () => {
+    expect(quoteOf('line 1\n\u200b\n\u200b\nline 2')).toBe('line 1\n\nline 2')
     expect(quoteOf('\ufeffhello \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67')).toBe(
       'hello \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67',
     )
   })
+})
+
+it('keeps joiners and text with zero-width breaks intact in selections and typed replies', () => {
+  const text = '\u2060a\u200bb\u200b\n👩‍💻\u200c\u2060'
+  expect(quoteOf(text)).toBe(text)
+  expect(withQuotes([{ text: 'quote', reply: text }], '> \u200b')).toBe('> quote\n\n' + text + '\n\n> \u200b')
 })
 
 describe('withQuotes', () => {

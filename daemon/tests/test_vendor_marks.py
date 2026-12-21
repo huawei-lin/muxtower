@@ -1,6 +1,8 @@
 """Only made-up marks and local responses."""
 
 import asyncio
+import hashlib
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.runtimes import vendor_sources
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download, static_icon
 from muxtower.runtimes.vendor_marks import Marks
@@ -26,8 +29,6 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5" fill="#123456"/><p
         b'<path style="fill:url(x)"/>',
         b'<path href="#x"/>',
         b'<path fill="url(https://example.com)"/>',
-        b'<g mask="url(https://example.com)"/>',
-        b'<g filter="url(https://example.com)"/>',
         b'<path xmlns:x="urn:x" x:href="x"/>',
         b'<?xml-stylesheet href="x"?>',
         b"<image/>",
@@ -40,36 +41,8 @@ def test_only_static_shapes(content: bytes) -> None:
         static_icon(SVG.replace(b"</svg>", content + b"</svg>"))
 
 
-def test_static_icon_accepts_gradients_masks_and_filters() -> None:
-    lobe_svg = (
-        b'<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" '
-        b'xmlns="http://www.w3.org/2000/svg"><title>Sample</title>'
-        b'<mask id="m0" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
-        b'<path d="M0 0h24v24H0z" fill="#fff"/></mask>'
-        b'<g mask="url(#m0)"><g filter="url(#f0)">'
-        b'<path d="M0 0h24v24H0z" fill="url(#g0)" fill-rule="evenodd" clip-rule="evenodd"/></g></g>'
-        b'<defs><linearGradient id="g0" gradientUnits="userSpaceOnUse" x1="12" y1="0" x2="12" y2="24">'
-        b'<stop stop-color="#B1A7FF"/><stop offset="1" stop-color="#3941FF"/></linearGradient>'
-        b'<filter id="f0" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" '
-        b'x="0" y="0" width="24" height="24"><feFlood flood-opacity="0" result="bg"/>'
-        b'<feBlend in="SourceGraphic" in2="bg" result="shape"/>'
-        b'<feGaussianBlur stdDeviation="1.5" result="blur"/></filter></defs></svg>'
-    )
-    assert static_icon(lobe_svg).svg == lobe_svg
-    current_color_svg = (
-        b'<svg fill="currentColor" fill-rule="evenodd" height="1em" style="flex:none;line-height:1" '
-        b'viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z"/></svg>'
-    )
-    assert static_icon(current_color_svg).svg == current_color_svg
-
-
 def test_source_and_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
-    for url in [
-        "http://example.com",
-        "https://example.com",
-        "https://www.niftybuttons.com/assets/icons/claude-code.svg",
-        "https://cdn.jsdelivr.net/npm/other-pkg/icon.svg",
-    ]:
+    for url in ["http://example.com", "https://example.com"]:
         with pytest.raises(ValueError):
             download(url)
     from muxtower.runtimes import marks_client
@@ -91,6 +64,17 @@ def test_source_and_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
             download(source)
 
 
+@pytest.fixture
+def synthetic_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The injected downloader returns this test's local shape for each resource."""
+    pins = {
+        name: source.model_copy(update={"sha256": hashlib.sha256(SVG).hexdigest()})
+        for name, source in vendor_sources.SOURCES.items()
+    }
+    monkeypatch.setattr(vendor_sources, "SOURCES", pins)
+
+
+@pytest.mark.usefixtures("synthetic_pins")
 def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
     marks: Marks = app.state.vendor_marks
     names = list(marks.urls)
@@ -102,7 +86,8 @@ def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str
 
     marks.fetch = fetch
     endpoint = "/v1/runtimes/marks"
-    assert client.get(endpoint, headers=auth).json()["enabled"] is False
+    # Never chosen: on, with nothing downloaded and nothing fetched.
+    assert client.get(endpoint, headers=auth).json()["enabled"] is True
     assert not calls
     marks.directory.mkdir(exist_ok=True, parents=True)
     owner = marks.directory / f"{names[0]}.svg"
@@ -118,6 +103,7 @@ def test_ownership_and_live_api(app: FastAPI, client: TestClient, auth: dict[str
     assert owner.read_bytes() == SVG and downloaded.read_bytes() == SVG + b" "
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_off_and_failure(tmp_path: Path) -> None:
     icons = RuntimeIcons()
     marks = Marks(tmp_path, lambda _: static_icon(SVG))
@@ -153,6 +139,7 @@ def test_total_deadline_cancels_a_trickling_stream(monkeypatch: pytest.MonkeyPat
     assert response.num_bytes_downloaded == 1
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_interrupted_install_is_removable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.runtimes import vendor_marks
 
@@ -179,6 +166,7 @@ def test_interrupted_install_is_removable(tmp_path: Path, monkeypatch: pytest.Mo
     assert not list(tmp_path.glob("*.svg"))
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_broken_record_keeps_files_and_allows_new_downloads(tmp_path: Path) -> None:
     marks = Marks(tmp_path, lambda _: static_icon(SVG))
     icons = RuntimeIcons()
@@ -195,6 +183,7 @@ def test_broken_record_keeps_files_and_allows_new_downloads(tmp_path: Path) -> N
     assert existing.read_bytes() == SVG
 
 
+@pytest.mark.usefixtures("synthetic_pins")
 def test_linked_directory_and_linked_files(tmp_path: Path) -> None:
     directory = tmp_path / "dotfiles"
     directory.mkdir()
@@ -214,3 +203,70 @@ def test_linked_directory_and_linked_files(tmp_path: Path) -> None:
     replaced.symlink_to(target)
     assert not marks.change(False, icons).error
     assert user.is_symlink() and replaced.is_symlink() and target.read_bytes() == SVG
+
+
+def _offline(url: str):
+    pytest.fail(f"unexpected fetch of {url}")
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_default_when_never_chosen_is_on_and_fetches_nothing(
+    monkeypatch: pytest.MonkeyPatch, make_app: Callable[..., FastAPI]
+) -> None:
+    # The daemon's own downloader too: neither starting nor reading may reach the network.
+    monkeypatch.setattr("muxtower.app.download", _offline)
+    app = make_app()
+    marks: Marks = app.state.vendor_marks
+    marks.fetch = _offline
+    client = TestClient(app)
+    _, token = app.state.tokens.create("phone")
+    body = client.get("/v1/runtimes/marks", headers={"Authorization": f"Bearer {token}"}).json()
+    # On, and with no download yet every agent keeps its shipped shape.
+    assert body["enabled"] is True and body["logos"] == {} and body["error"] is None
+    # Reading the default saves nothing: it stays "never chosen".
+    assert not marks.record.exists() and not list(marks.directory.glob("*.svg"))
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_default_adopts_no_file_already_in_the_folder(tmp_path: Path) -> None:
+    marks = Marks(tmp_path, _offline)
+    name = next(iter(marks.urls))
+    owner = tmp_path / f"{name}.svg"
+    owner.write_bytes(SVG)  # the pinned bytes, but no record says muxtower wrote them
+    status = marks.status(RuntimeIcons())
+    assert status.enabled and status.logos == {}
+    assert owner.read_bytes() == SVG
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_explicit_off_stays_off_and_explicit_on_stays_on(tmp_path: Path) -> None:
+    icons = RuntimeIcons()
+    calls = []
+
+    def fetch(url: str):
+        calls.append(url)
+        return static_icon(SVG)
+
+    marks = Marks(tmp_path, fetch)
+    off = marks.change(False, icons)
+    assert off.enabled is False and not off.logos and not calls
+    # A later start reads the saved choice, never the default.
+    assert Marks(tmp_path, _offline).status(icons).enabled is False
+    on = marks.change(True, icons)
+    assert on.enabled is True and on.logos and len(calls) == len(marks.urls)
+    assert Marks(tmp_path, _offline).status(icons).enabled is True
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+@pytest.mark.parametrize("record", [b"", b"{", b'{"hashes": {}}'])
+def test_an_unreadable_record_is_not_taken_for_never_chosen(tmp_path: Path, record: bytes) -> None:
+    marks = Marks(tmp_path, _offline)
+    marks.record.write_bytes(record)
+    assert marks.status(RuntimeIcons()).enabled is False
+
+
+@pytest.mark.usefixtures("synthetic_pins")
+def test_a_linked_record_is_not_taken_for_never_chosen(tmp_path: Path) -> None:
+    marks = Marks(tmp_path, _offline)
+    marks.record.symlink_to(tmp_path / "missing.json")
+    assert marks.status(RuntimeIcons()).enabled is False

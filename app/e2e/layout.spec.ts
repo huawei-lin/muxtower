@@ -4,6 +4,7 @@
 // a time. The layouts' rules themselves (which a width offers, Alt+F, the saved one kept, the drawer's history,
 // the page a push drawer moved put back) are vitest's: lib/layout-prefs, lib/layout-drawer, ui/push-drawer.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import type { Session } from '../src/lib/api/types'
 import { DEMO } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
@@ -218,7 +219,25 @@ for (const [width, touch] of [
         .map((row) => {
           const box = row.getBoundingClientRect()
           const marks = [...row.querySelectorAll('[data-icon-chip]')].map((m) => m.getBoundingClientRect().right)
-          return { bar: row.querySelector('[data-tile-bar]') !== null, height: box.height, right: box.right, marks }
+          // The demo uses 16 px shapes. A 20 px vendor mark extends 2 px farther on each side.
+          const avatar = row.querySelector('[data-avatar]')!
+          const tile = avatar.getBoundingClientRect()
+          const logo = avatar.querySelector(':scope > :first-child > [role="img"]')!.getBoundingClientRect()
+          const status = avatar.querySelector('[data-state]')!.getBoundingClientRect()
+          const name = row.querySelector('[data-row-name]')!.getBoundingClientRect()
+          const bar = avatar.querySelector('[data-tile-bar]')?.getBoundingClientRect()
+          return {
+            bar: bar?.height,
+            logo: [logo.width, logo.height],
+            centre: [logo.left + logo.width / 2 - tile.left, logo.top + logo.height / 2 - tile.top],
+            textGap: name.left - status.right - 2,
+            ringInsideRow: status.top - 2 >= box.top && status.right + 2 <= box.right,
+            // The status square has a 2 px ring around it.
+            gaps: [logo.left - tile.left, logo.top - tile.top, status.left - 2 - logo.right, (bar?.top ?? tile.bottom) - logo.bottom],
+            height: box.height,
+            right: box.right,
+            marks,
+          }
         }),
     )
     const withBar = rows.filter((r) => r.bar).map((r) => r.height)
@@ -226,14 +245,22 @@ for (const [width, touch] of [
     expect(withBar.length).toBeGreaterThan(0)
     expect(without.size, 'rows without a bar have one height').toBe(1)
     for (const height of withBar) expect(height).toBe([...without][0])
-    for (const row of rows) for (const right of row.marks) expect(right).toBeLessThanOrEqual(row.right + 0.5)
+    for (const { logo, centre, gaps, textGap, ringInsideRow, bar, right, marks } of rows) {
+      for (const edge of marks) expect(edge).toBeLessThanOrEqual(right + 0.5)
+      expect(logo).toEqual([16, 16])
+      expect(centre).toEqual([20, 20])
+      expect(ringInsideRow).toBe(true)
+      expect(textGap).toBeGreaterThanOrEqual(2)
+      for (const gap of gaps) expect(gap).toBeGreaterThan(3)
+      if (bar) expect(bar).toBe(5)
+    }
   })
 
 // A mark opening (a mouse on it, or its row focused from the keyboard: all of the row's marks) grows over the
 // name line's start instead of in it: the name keeps its width, nothing under the marks moves.
 test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing in its line', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 844 } })).newPage()
-  await page.goto(DEMO)
+  await page.goto(`${DEMO}#/?group=status`) // the rows it was measured on: grouped by status
   const row = page
     .locator('a[data-row-link]')
     .filter({ has: page.getByRole('img', { name: 'Remote Control: desktop app' }) })
@@ -245,7 +272,7 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
       const name = line.children[0]!.getBoundingClientRect()
       const strip = line.querySelector('[data-mark-strip]')!.getBoundingClientRect()
       const labels = [...line.querySelectorAll('[data-mark-strip] [data-chip-label]')].map((l) => l.getBoundingClientRect().width)
-      const card = [...line.querySelectorAll('[data-mark-card] [data-mark-item]')]
+      const card = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')]
         .map((l) => l.getBoundingClientRect())
         .map((b) => ({ top: b.top, width: b.width }))
       return { name: name.width, nameLeft: name.left, line: line.getBoundingClientRect().height, strip: strip.width, labels, card }
@@ -262,6 +289,7 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
   await page.mouse.move(1270, 5)
   await page.keyboard.press('Shift+Tab') // a key pressed: focus now shows as the keyboard's
   await row.focus()
+  await expect(page.locator('[data-mark-card]')).toBeVisible()
   // One a line: each mark (and the machine) under the one before.
   await expect.poll(async () => (await measure()).card.every((item) => item.width > 10)).toBe(true)
   const tops = (await measure()).card.map((item) => item.top)
@@ -395,4 +423,49 @@ test('phone 412: the hub machine page keeps each label clear of its control', as
   const box = (await agentRow.boundingBox())!
   expect(control.x + control.width, 'its control inside the row').toBeLessThanOrEqual(box.x + box.width + 0.5)
   await agentRow.screenshot({ path: test.info().outputPath('machine-page-agent-started-row.png') })
+})
+
+test('a role row gives the name more room than a long project tag after its marks', async ({ page }) => {
+  await page.setViewportSize({ width: 368, height: 844 })
+  await page.goto(`${DEMO}?clip`)
+  await page.getByRole('button', { name: 'List options' }).click({ timeout: 20_000 })
+  await page.getByRole('menuitemradio', { name: 'Role', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'PM', exact: true })).toBeVisible({ timeout: 20_000 })
+  const project = 'acme/customer-tools'
+  await page.evaluate((project) => {
+    const clip = (window as unknown as { muxtowerClip: { add: (fields: Partial<Session>) => void } }).muxtowerClip
+    clip.add({ id: 'map', name: 'Map event names', team_role: 'worker', project })
+    clip.add({
+      id: 'metrics',
+      name: 'Metrics migration',
+      team_role: 'PM',
+      project,
+      project_source: 'set',
+      cwd: '/home/dev/code/metrics',
+      machine: 'laptop',
+      notify: 'needs',
+      auto_read: true,
+    })
+  }, project)
+  const row = page.locator('[data-row-link]').filter({ hasText: 'Metrics migration' })
+  const tag = row.getByTitle(project)
+  await expect(tag).toHaveText(project)
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  for (const width of [368, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    const name = (await row.locator('[data-row-name]').boundingBox())!
+    const label = (await tag.boundingBox())!
+    const marks = (await row.locator('[data-mark-strip]').boundingBox())!
+    expect(name.width).toBeGreaterThan(label.width)
+    expect(label.width).toBeGreaterThan(0)
+    expect(label.x + label.width).toBeLessThanOrEqual(marks.x)
+  }
+  await page.getByRole('button', { name: 'List options' }).click()
+  await page.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
+  const other = page.locator('[data-row-link]').filter({ hasText: 'Map event names' })
+  await expect(other).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search sessions' }).fill('role:pm')
+  await expect(other).toHaveCount(0)
+  await expect(row).toBeVisible()
+  await expect(tag).toHaveCount(0)
 })

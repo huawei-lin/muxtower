@@ -3,12 +3,21 @@ answers (a pane runs one agent; each plugin finds only its own)."""
 
 from muxtower.sessions.claude_processes import ClaudeProcess
 from muxtower.sessions.naming import AgentName
-from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup, PaneAgentLookup, TranscriptLookup
+from muxtower.sessions.ports import (
+    ClaudeProcessPort,
+    ConversationLookup,
+    GoalLookup,
+    PaneAgentLookup,
+    PaneThreads,
+    ScopedProcesses,
+    TranscriptLookup,
+)
 
 
 class AgentProcesses:
     def __init__(self, plugins: list[ClaudeProcessPort]) -> None:
-        self.plugins = plugins
+        self.scoped = {p.runtime: p for p in plugins if isinstance(p, ScopedProcesses)}
+        self.plugins = [p for p in plugins if not isinstance(p, ScopedProcesses)]
 
     def remote_id(self, pane_pid: int, screen: str = "") -> str | None:
         return next((found for p in self.plugins if (found := p.remote_id(pane_pid, screen))), None)
@@ -18,6 +27,21 @@ class AgentProcesses:
 
     def name(self, pane_pid: int, screen: str = "") -> str | None:
         return next((found for p in self.plugins if (found := p.name(pane_pid, screen))), None)
+
+    def main_hint(self, home: str, path: str) -> str | None:
+        return next((p.main_hint(home, path) for p in self.plugins if isinstance(p, PaneThreads)), None)
+
+    def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]:
+        for reader in self.plugins:
+            if isinstance(reader, PaneThreads):
+                paths, attached = reader.open_threads(pane_pid)
+                if paths or attached:
+                    return paths, attached
+        return (), False
+
+    def only_root(self, pane_pid: int, thread: str) -> bool | None:
+        readers = (p for p in self.plugins if isinstance(p, PaneThreads))
+        return next((found for p in readers if (found := p.only_root(pane_pid, thread)) is not None), None)
 
     def _panes(self) -> list[PaneAgentLookup]:
         return [p for p in self.plugins if isinstance(p, PaneAgentLookup)]
@@ -36,6 +60,12 @@ class AgentProcesses:
 
     def stamp(self) -> object:
         return tuple(p.stamp() for p in self._conversations())
+
+    def goal_for(self, transcript: str) -> str | None:
+        for plugin in self.plugins:
+            if isinstance(plugin, GoalLookup) and (goal := plugin.goal_for(transcript)):
+                return goal
+        return None
 
     def transcript_for(self, agent_id: str) -> str | None:
         return next(

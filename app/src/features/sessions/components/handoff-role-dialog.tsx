@@ -10,7 +10,7 @@ import { useHandoffTargets, useSaveHandoff } from '@/lib/handoff'
 import { useProjectHue } from '../api/use-project-colours'
 
 /**
- * A project's default hand-off role: who its Inbox items go to unless the owner picks another (Hand to… has it
+ * A project's default hand-off role: who its Todo items go to unless the owner picks another (Hand to… has it
  * picked to begin with). Free text, as roles are; the roles its sessions hold now are offered. Clear: none.
  */
 export function HandoffRoleDialog({ project, onClose }: { project: string; onClose: () => void }) {
@@ -26,7 +26,7 @@ export function HandoffRoleDialog({ project, onClose }: { project: string; onClo
       <DialogContent
         title="Default hand-off role"
         titleIcon={<ProjectIcon hue={hue} className="size-4" />}
-        description={`Inbox items for ${project} go to whoever holds it, unless you pick someone else.`}
+        description={`Tasks in Todo for ${project} go to whoever holds it, unless you pick someone else.`}
       >
         <form
           className="flex flex-col gap-3"

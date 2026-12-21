@@ -1,4 +1,4 @@
-/** The demo's Inbox: the owner's ideas across projects, as the hub keeps them (`/v1/inbox`, hand-off to a
+/** The demo's Todo: the owner's tasks across projects, as the hub keeps them (`/v1/inbox`, hand-off to a
  *  role or a session, each project's default hand-off role, due dates). Made up, every word; kept for the
  *  visit. The hub works days out in the owner's time zone; the demo in the browser's. */
 import type { components } from '@/lib/api/schema'
@@ -56,20 +56,20 @@ function make(id: number, { age, ...fields }: Seed): Item {
 }
 
 const SEEDS: Seed[] = [
-  { text: 'Invoice PDFs should carry the customer’s VAT number when they gave one', project: 'acme/shop-api', age: 50, due: dayAt(-1) },
-  { text: 'Refunds over 500 need a second approver', project: 'acme/billing', age: 30, due: dayAt(0, 17), due_has_time: true },
-  { text: 'A dark theme for the billing page; support asked twice this week', project: 'acme/web-app', age: 1440, status: 'handed',
+  { text: 'Add the customer’s VAT number to invoice PDFs when available', project: 'acme/shop-api', age: 50, due: dayAt(-1) },
+  { text: 'Require a second approver for refunds over 500', project: 'acme/billing', age: 30, due: dayAt(0, 17), due_has_time: true },
+  { text: 'Add a dark theme to the billing page', project: 'acme/web-app', age: 1440, status: 'handed',
     handed: { to_role: 'worker', to_session: 'web-app', project: 'acme/web-app', task_id: 41, at: minutesAgo(120) } }, // prettier-ignore
   { text: 'Try a nightly job that warms the search cache before the morning traffic', age: 200, due: dayAt(3) },
-  { text: 'The push opt-in screen asks too early; move it after the second order and measure the opt-in rate for a week before deciding',
+  { text: 'Move the push opt-in prompt after the second order and review the opt-in rate after a week',
     project: 'acme/mobile', age: 380 }, // prettier-ignore
-  { text: 'Saved carts: keep them 30 days, and say so on the cart page', project: 'acme/shop-api', age: 2900, status: 'handed',
+  { text: 'Keep saved carts for 30 days and say so on the cart page', project: 'acme/shop-api', age: 2900, status: 'handed',
     handed: { to_role: null, to_session: 'shop-api', project: 'acme/shop-api', task_id: 37, at: minutesAgo(1500) } }, // prettier-ignore
   { text: 'Look into why the eval report takes 40 minutes', project: 'labs/ml-pipeline', age: 4300, due: dayAt(20),
     on_due: 'hand_off', due_target: { project: 'labs/ml-pipeline', role: 'ops', session_id: null } }, // prettier-ignore
-  { text: 'A changelog page generated from merged pull requests', age: 9000 },
-  { text: 'A pricing page that says what each plan includes', project: 'acme/marketing-site', age: 2000 },
-  { text: 'Spacing tokens for the dense tables', project: 'labs/design-system', age: 700 },
+  { text: 'Generate a changelog from merged pull requests', age: 9000 },
+  { text: 'List what each plan includes on the pricing page', project: 'acme/marketing-site', age: 2000 },
+  { text: 'Review spacing tokens for dense tables', project: 'labs/design-system', age: 700 },
   {
     text: 'Rename the staging bucket so it stops looking like production',
     project: 'acme/infra',
@@ -77,7 +77,7 @@ const SEEDS: Seed[] = [
     status: 'done',
     done_at: minutesAgo(3000),
   },
-  { text: 'Broken links in the API reference', project: 'acme/docs', age: 12000, status: 'done', done_at: minutesAgo(8000) },
+  { text: 'Fix broken links in the API reference', project: 'acme/docs', age: 12000, status: 'done', done_at: minutesAgo(8000) },
 ]
 
 function store(world: object): Store {
@@ -231,7 +231,7 @@ export function inboxRoute(world: World, method: string, pathname: string, body:
     }
     const to = holder(world, target)
     if (typeof to === 'string') return refuse(409, to)
-    world.deliver(to.id, item.text, "the owner's Inbox") // arrives as "[muxtower task from the owner's Inbox] <text>"
+    world.deliver(to.id, item.text, "the owner's Todo") // arrives as "[muxtower task from the owner's Todo] <text>"
     const handed = {
       to_role: target.session_id ? null : target.role,
       to_session: to.id,

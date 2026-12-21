@@ -27,15 +27,10 @@ LINKED_KINDS = frozenset({ConversationItemKind.REPLY, ConversationItemKind.PROMP
 
 
 def item_linked_files(item: ConversationItem) -> list[str]:
-    """Local file paths linked by a conversation item (reply/prompt/tool text or thinking)."""
+    """Local file paths linked by a conversation item."""
     if item.kind not in LINKED_KINDS:
         return []
-    found = linked_files(item.text)
-    if item.thinking:
-        for path in linked_files(item.thinking):
-            if path not in found:
-                found.append(path)
-    return found
+    return linked_files(item.text)
 
 
 class FileReading:

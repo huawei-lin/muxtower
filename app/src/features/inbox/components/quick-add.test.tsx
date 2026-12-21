@@ -38,8 +38,8 @@ it('Alt+N anywhere opens it, also while typing in a field; Enter adds the item w
   const box = screen.getByRole('textbox', { name: 'Message' })
   box.focus()
   fireEvent.keyDown(box, { code: 'KeyN', key: 'ñ', altKey: true })
-  const dialog = await screen.findByRole('dialog', { name: 'Add to Inbox' })
-  const field = within(dialog).getByRole('textbox', { name: 'What to add' })
+  const dialog = await screen.findByRole('dialog', { name: 'Add to Todo' })
+  const field = within(dialog).getByRole('textbox', { name: 'Task' })
   expect(field).toHaveFocus()
   fireEvent.change(field, { target: { value: 'Try a darker chart' } })
   fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'acme/api' } })
@@ -61,11 +61,11 @@ it('adds with a due date picked from the quick choices', async () => {
   const hub = fakeHub([])
   useQuickAdd.setState({ open: true })
   render(<QuickAddHost projects={projects} />, { wrapper: wrapper() })
-  const dialog = await screen.findByRole('dialog', { name: 'Add to Inbox' })
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'What to add' }), { target: { value: 'Renew the certificate' } })
+  const dialog = await screen.findByRole('dialog', { name: 'Add to Todo' })
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Task' }), { target: { value: 'Renew the certificate' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Add a due date' }))
   fireEvent.click(within(dialog).getByRole('button', { name: 'In 30 days' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Add to Inbox' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add to Todo' }))
   await waitFor(() =>
     expect(adds(hub)[0]?.body).toEqual({
       text: 'Renew the certificate',

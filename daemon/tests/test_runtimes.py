@@ -319,125 +319,63 @@ pattern = "^Your answer:"
     assert caplog.text.count("ignoring invalid rule") == 2
 
 
-def test_wrapped_watch_event_never_becomes_permission_or_menu_for_any_agent() -> None:
-    """Across Claude Code and Codex: a long wrapped watch event quoting another session's permission
-    prompt must never trigger needs_permission or turn wrapped prose lines into option buttons, whether
-    it sits in a tall input box, below a markdown rule above the box, or on a screen without a box."""
-    runtimes = load_runtimes(None)
-    rule = "─" * 120
-
-    cases = [
-        (
-            "claude-code",
-            "❯ ",
-            f"{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n  ? for shortcuts\n",
-            f"● Summary\n{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n❯ \n{rule}\n  ? for shortcuts\n",
-        ),
-        (
-            "codex",
-            "› ",
-            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n  gpt-5.5 default · ~/projects/web\n",
-            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n"
-            "› Ask Codex to do anything\n\n  gpt-5.5 default · ~/projects/web\n",
-        ),
-    ]
-    for name, prefix, in_tall_box, above_box in cases:
-        rt = runtimes[name]
-        for label, screen in (("tall-box", in_tall_box), ("above-box", above_box)):
-            res = rt.classify(screen)
-            assert res.state == AgentState.IDLE, f"{name} ({label}) misclassified as {res.state} ({res.rule})"
-            assert res.options == [], f"{name} ({label}) produced bogus options: {res.options}"
-            assert rt.parse_menu(screen) is None, f"{name} ({label}) parsed bogus menu"
-
-        # Even without an input box on screen, a wrapped multi-line user prompt is not an unnumbered menu.
-        bare = f"{rule}\n{prefix}{screens.WATCH_EVENT_WRAPPED}\n"
-        assert rt.parse_menu(bare) is None, f"{name} (bare) parsed wrapped prose as a menu"
-        assert rt.classify(bare).state == AgentState.IDLE, f"{name} (bare) falsely matched a dialog rule"
-
-
-def test_panel_dialog_menu_ignores_multiline_draft_in_input_box() -> None:
-    """When a panel dialog sits above a multi-line draft in the input box, parse_menu reads only the panel."""
-    rt = claude()
-    sep = "─" * 48
-    screen = screens.AUTO_MODE_TIP.replace(
-        f"{sep}\n❯\n{sep}",
-        f"{sep}\n❯ first line of draft\n  second line of draft\n{sep}",
+def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_kept(
+    tmp_path: Path, caplog: LogCaptureFixture
+) -> None:
+    (tmp_path / "opencode.toml").write_text(
+        'name = "opencode"\nbinary = "opencode"\n'
+        '[mcp_env]\nGOOD = "{mcp_url}"\nBROKEN = "{ \\"mcp\\": "\nFLAT = \'{"mcp": "{mcp_url}"}\'\n'
+        '[mcp_env_merge]\nBROKEN = "mcp"\nFLAT = "mcp"\nMISSING = "mcp"\n'
     )
-    res = rt.classify(screen)
-    assert res.state == AgentState.NEEDS_ANSWER
-    assert [o.label for o in res.options] == ["Yes", "Not now", "Don't show again"]
-    menu = rt.parse_menu(screen)
-    assert menu is not None and [o.label for o in menu.options] == ["Yes", "Not now", "Don't show again"]
+    config = load_runtimes(tmp_path)["opencode"].config
+    shipped = load_runtimes(None)["opencode"].config
+    assert config.mcp_env == {**shipped.mcp_env, "GOOD": "{mcp_url}"}  # merged per variable, the bad ones gone
+    assert config.mcp_env_merge == shipped.mcp_env_merge
+    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one
+    for key in ("BROKEN", "FLAT", "MISSING"):
+        assert f"ignoring mcp_env {key} in runtime file opencode.toml" in caplog.text
 
 
-def test_parse_menu_merges_column_zero_wrapped_numbered_options() -> None:
-    """Long numbered choices that soft-wrap to column 0 (e.g. CJK prose in a TUI without hanging indent)
-    must stay part of the menu and never swallow an unrelated footer below a short option."""
-    sep = "─" * 118
-    # Codex cursor `›` and `>` (other_cursors): wrapped CJK option 1 + trailing blank lines from a tall pane.
-    screen = (
-        f"Question\n{sep}\n\n"
-        "Question 1/4: Side chat 的底层回答方式希望采用哪种？\n\n"
-        "> 1. (Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI（如 claude/codex 等，参考 summaries\n"
-        "模式，不打断也不污染主 session）\n"
-        "  2. 直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）\n"
-        "  3. 在当前 session 旁新开一个完整的 muxtower 临时子会话\n"
-        "  4. Write-in...\n\n"
-        "  ↑/↓ Navigate · → Next · enter Select · esc Skip\n"
-        "esc to cancel" + "\n" * 50
-    )
-    codex = load_runtimes(None)["codex"]
-    menu = codex.parse_menu(screen)
-    assert menu is not None and menu.cursor == 0
-    assert [(o.key, o.label) for o in menu.options] == [
-        (
-            "1",
-            "(Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI"
-            "（如 claude/codex 等，参考 summaries 模式，不打断也不污染主 session）",
-        ),
-        ("2", "直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）"),
-        ("3", "在当前 session 旁新开一个完整的 muxtower 临时子会话"),
-        ("4", "Write-in..."),
-    ]
-    # Cursor on option 2 still walks up across option 1's column-0 wrapped continuation.
-    screen_opt2 = screen.replace("> 1. ", "  1. ").replace("  2. ", "> 2. ")
-    menu2 = codex.parse_menu(screen_opt2)
-    assert menu2 is not None and menu2.cursor == 1 and len(menu2.options) == 4
-
-    # A short final choice followed directly by a column-0 footer must not absorb the footer.
-    short_menu = claude().parse_menu(f"{sep}\n❯ 1. Yes\n  2. No\nesc to cancel\n")
-    assert short_menu is not None and [o.label for o in short_menu.options] == ["Yes", "No"]
+def test_the_shipped_mcp_env_templates_can_be_merged(caplog: LogCaptureFixture) -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert set(config.mcp_env_merge) == {"OPENCODE_CONFIG_CONTENT"} <= set(config.mcp_env)
+    assert "ignoring" not in caplog.text
 
 
-def test_past_user_message_above_permission_dialog_never_masquerades_as_input_box() -> None:
-    """With `tmux capture-pane -J`, blank lines hold trailing spaces: a past framed user prompt above a
-    permission dialog's top divider must never match `prompt` as an input box and hide the dialog."""
-    claude_rt = claude()
-    rule = "─" * 60
-    claude_screen = (
-        f"{rule}   \n"
-        "❯ clean the build dir\n"
-        "          \n"
-        "● Bash(rm -rf build/)\n"
-        "          \n"
-        f"{rule}\n"
-        " Bash command\n"
-        "   rm -rf build/\n"
-        "\n"
-        " Do you want to proceed?\n"
-        " ❯ 1. Yes\n"
-        "   2. Yes, allow rm commands during this session\n"
-        "   3. No, and tell Claude what to do differently (esc)\n"
-    )
-    res = claude_rt.classify(claude_screen)
-    assert res.state == AgentState.NEEDS_PERMISSION
-    assert [o.key for o in res.options] == ["1", "2", "3"]
+def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: LogCaptureFixture) -> None:
+    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["--prompt"]\n')
+    assert load_runtimes(tmp_path)["acme"].config.prompt_args == []
+    assert "ignoring prompt_args in runtime file acme.toml" in caplog.text
 
-    codex_rt = load_runtimes(None)["codex"]
-    codex_screen = "› run the tests\n          \n• Planning...\n          \n" + screens.CODEX_COMMAND
-    codex_res = codex_rt.classify(codex_screen)
-    assert codex_res.state == AgentState.NEEDS_PERMISSION
-    assert [o.key for o in codex_res.options] == ["1", "2", "3"]
+
+def test_opencode_s_fallback_screens_are_classified() -> None:
+    rt = load_runtimes(None)["opencode"]
+    assert rt.classify(screens.OPENCODE_START).state == AgentState.IDLE  # its box mid-screen
+    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE  # an empty box, no placeholder
+    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY  # "ctrl+p commands" there too
+    permission = rt.classify(screens.OPENCODE_PERMISSION)
+    assert permission.state == AgentState.NEEDS_PERMISSION
+    assert permission.detail == "$ ls -la"  # what it would run; no options: they show only in colour
+    assert not permission.options
+    for screen in (screens.OPENCODE_START, screens.OPENCODE_IDLE, screens.OPENCODE_WORKING):
+        assert not rt.classify(screen).box_missing
+    assert rt.classify(screens.OPENCODE_PERMISSION).box_missing  # its box replaces the input box
+    assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
+    # The words far up, in what the agent says while it works (a 403 explained): not its prompt.
+    quoted = "  The API answered 403: Permission required for this bucket.\n" + "\n" * 14 + screens.OPENCODE_WORKING
+    assert rt.classify(quoted).state == AgentState.BUSY
+
+
+def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
+    config = load_runtimes(None)["opencode"].config
+    assert config.server is not None and config.server.protocol == "opencode"
+    assert config.server.args == ["--port", "0", "--hostname", "127.0.0.1"]
+    assert config.stop is not None and config.stop.escalate
+    assert not config.linked_thread  # a linked server's session is no Codex shared thread (nor Remote Control)
+    assert config.transcript == "opencode-db" and not config.hooks
+    assert config.slash_via_terminal  # its /compact, /new are its TUI's
+    assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
+    assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)
 
 
 def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Path) -> None:
@@ -456,7 +394,7 @@ def test_background_tasks_are_read_from_status_area_across_runtimes(tmp_path: Pa
     comma_cc = (
         "✻ Cooked for 1s · done 8:02 AM · 1 shell, 1 monitor still running\n"
         "──────────────────────────────────────────────────\n"
-        "❯ 还有多久\n"
+        "❯ how much longer\n"
         "──────────────────────────────────────────────────\n"
         "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
     )
@@ -532,13 +470,13 @@ last_lines = 10
         "──────────────────────────────────────────────────\n"
         ">\n"
         "──────────────────────────────────────────────────\n"
-        "  ● [10:08:47] for host in lightsail mac-mini m... running\n"
+        "  ● [10:08:47] for host in host-a host-b m... running\n"
         "  ● [10:05:45] 16m timer running\n"
         "──────────────────────────────────────────────────\n"
         "? for shortcuts              auto · 2 task(s) · /tasks\n"
     )
     assert custom.background_tasks_of(tray) == [
-        "[10:08:47] for host in lightsail mac-mini m... running",
+        "[10:08:47] for host in host-a host-b m... running",
         "[10:05:45] 16m timer running",
     ]
     assert custom.background_tasks_keep_busy(custom.background_tasks_of(tray)) is False
@@ -565,60 +503,156 @@ last_lines = 10
     assert custom.background_tasks_keep_busy(["2 task(s)"]) is False
 
 
-def test_an_mcp_env_template_that_cannot_be_merged_is_turned_off_and_the_rest_kept(
-    tmp_path: Path, caplog: LogCaptureFixture
-) -> None:
-    (tmp_path / "opencode.toml").write_text(
-        'name = "opencode"\nbinary = "opencode"\n'
-        '[mcp_env]\nGOOD = "{mcp_url}"\nBROKEN = "{ \\"mcp\\": "\nFLAT = \'{"mcp": "{mcp_url}"}\'\n'
-        '[mcp_env_merge]\nBROKEN = "mcp"\nFLAT = "mcp"\nMISSING = "mcp"\n'
+def test_goal_and_timers_with_other_status_entries() -> None:
+    runtimes = load_runtimes(None)
+    rule = "─" * 45
+    agy = runtimes["antigravity"]
+    screen = (
+        f"  ● [01:00:00] 5m timer running\n{rule}\n>\n{rule}\n"
+        "  ● Goal: Check “构建” 🛠️ running\n  ● [10:05:45] 16m timer running\n"
+        f"  ● [10:06:45] 2s timer running\n{rule}\n? for shortcuts · 2 task(s)"
     )
-    config = load_runtimes(tmp_path)["opencode"].config
-    shipped = load_runtimes(None)["opencode"].config
-    assert config.mcp_env == {**shipped.mcp_env, "GOOD": "{mcp_url}"}  # merged per variable, the bad ones gone
-    assert config.mcp_env_merge == shipped.mcp_env_merge
-    assert config.prompt_args == ["--prompt={prompt}"]  # the shipped one
-    for key in ("BROKEN", "FLAT", "MISSING"):
-        assert f"ignoring mcp_env {key} in runtime file opencode.toml" in caplog.text
+    assert agy.footer_status(screen) == ("Check “构建” 🛠️ running", None)
+    assert agy.background_tasks_of(screen) == ["[10:05:45] 16m timer running", "[10:06:45] 2s timer running"]
+    mixed = screen + "\n  ● [10:06:46] pytest running\n  ● Agent(build) · Compiling"
+    assert agy.background_tasks_of(mixed) == [
+        "[10:05:45] 16m timer running",
+        "[10:06:45] 2s timer running",
+        "[10:06:46] pytest running",
+        "Agent(build) · Compiling",
+    ]
+    assert agy.background_tasks_keep_busy(agy.background_tasks_of(mixed))
+    assert not agy.background_tasks_keep_busy(agy.background_tasks_of(screen))
+    assert agy.footer_status("  ● Goal: Old\n" + rule + "\n> /goal\n" + rule + "\n  /goal  Run a goal") == (None, None)
+    assert agy.footer_status(f"{rule}\n> draft\n  ● Goal: draft continuation") == (None, None)
+    assert runtimes["opencode"].footer_status(screen) == (None, None)
+    cc = runtimes["claude-code"]
+    counts = f"{rule}\n❯\n{rule}\n  1 timer · 2 cron jobs"
+    assert cc.background_tasks_of(counts) == ["2 cron jobs"]
+    assert cc.footer_status(counts) == (None, "1 timer")
+    cx = runtimes["codex"]
+    assert cx.footer_status("› \n  2 timers running · /ps to view") == (None, "2 timers running")
+    for rt in (cc, cx):
+        assert rt.footer_status("2 timers running") == (None, None)
+        assert rt.background_tasks_of("2 timers running") == []
 
 
-def test_the_shipped_mcp_env_templates_can_be_merged(caplog: LogCaptureFixture) -> None:
-    config = load_runtimes(None)["opencode"].config
-    assert set(config.mcp_env_merge) == {"OPENCODE_CONFIG_CONTENT"} <= set(config.mcp_env)
-    assert "ignoring" not in caplog.text
+def test_parse_menu_merges_column_zero_wrapped_numbered_options() -> None:
+    """Long numbered choices that soft-wrap to column 0 (e.g. CJK prose in a TUI without hanging indent)
+    must stay part of the menu and never swallow an unrelated footer below a short option."""
+    sep = "─" * 118
+    # Codex cursor `›` and `>` (other_cursors): wrapped CJK option 1 + trailing blank lines from a tall pane.
+    screen = (
+        f"Question\n{sep}\n\n"
+        "Question 1/4: Side chat 的底层回答方式希望采用哪种？\n\n"
+        "> 1. (Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI（如 claude/codex 等，参考 summaries\n"
+        "模式，不打断也不污染主 session）\n"
+        "  2. 直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）\n"
+        "  3. 在当前 session 旁新开一个完整的 muxtower 临时子会话\n"
+        "  4. Write-in...\n\n"
+        "  ↑/↓ Navigate · → Next · enter Select · esc Skip\n"
+        "esc to cancel" + "\n" * 50
+    )
+    codex = load_runtimes(None)["codex"]
+    menu = codex.parse_menu(screen)
+    assert menu is not None and menu.cursor == 0
+    assert [(o.key, o.label) for o in menu.options] == [
+        (
+            "1",
+            "(Recommended) 独立轻量 AI 对话：后端通过已登录的 Agent CLI"
+            "（如 claude/codex 等，参考 summaries 模式，不打断也不污染主 session）",
+        ),
+        ("2", "直接给当前 session 的 Agent 发旁路提问（如 /btw，取决于各 Agent 支持情况）"),
+        ("3", "在当前 session 旁新开一个完整的 muxtower 临时子会话"),
+        ("4", "Write-in..."),
+    ]
+    # Cursor on option 2 still walks up across option 1's column-0 wrapped continuation.
+    screen_opt2 = screen.replace("> 1. ", "  1. ").replace("  2. ", "> 2. ")
+    menu2 = codex.parse_menu(screen_opt2)
+    assert menu2 is not None and menu2.cursor == 1 and len(menu2.options) == 4
+
+    # A short final choice followed directly by a column-0 footer must not absorb the footer.
+    short_menu = claude().parse_menu(f"{sep}\n❯ 1. Yes\n  2. No\nesc to cancel\n")
+    assert short_menu is not None and [o.label for o in short_menu.options] == ["Yes", "No"]
 
 
-def test_prompt_args_without_the_prompt_are_turned_off(tmp_path: Path, caplog: LogCaptureFixture) -> None:
-    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\nprompt_args = ["--prompt"]\n')
-    assert load_runtimes(tmp_path)["acme"].config.prompt_args == []
-    assert "ignoring prompt_args in runtime file acme.toml" in caplog.text
+def test_wrapped_watch_event_never_becomes_permission_or_menu_for_any_agent() -> None:
+    """Across Claude Code and Codex: a long wrapped watch event quoting another session's permission
+    prompt must never trigger needs_permission or turn wrapped prose lines into option buttons, whether
+    it sits in a tall input box, below a markdown rule above the box, or on a screen without a box."""
+    runtimes = load_runtimes(None)
+    rule = "─" * 120
+
+    cases = [
+        (
+            "claude-code",
+            "❯ ",
+            f"{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n  ? for shortcuts\n",
+            f"● Summary\n{rule}\n❯ {screens.WATCH_EVENT_WRAPPED}\n{rule}\n❯ \n{rule}\n  ? for shortcuts\n",
+        ),
+        (
+            "codex",
+            "› ",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n  gpt-5.5 default · ~/projects/web\n",
+            f"• Done.\n\n› {screens.WATCH_EVENT_WRAPPED}\n\n"
+            "› Ask Codex to do anything\n\n  gpt-5.5 default · ~/projects/web\n",
+        ),
+    ]
+    for name, prefix, in_tall_box, above_box in cases:
+        rt = runtimes[name]
+        for label, screen in (("tall-box", in_tall_box), ("above-box", above_box)):
+            res = rt.classify(screen)
+            assert res.state == AgentState.IDLE, f"{name} ({label}) misclassified as {res.state} ({res.rule})"
+            assert res.options == [], f"{name} ({label}) produced bogus options: {res.options}"
+            assert rt.parse_menu(screen) is None, f"{name} ({label}) parsed bogus menu"
+
+        # Even without an input box on screen, a wrapped multi-line user prompt is not an unnumbered menu.
+        bare = f"{rule}\n{prefix}{screens.WATCH_EVENT_WRAPPED}\n"
+        assert rt.parse_menu(bare) is None, f"{name} (bare) parsed wrapped prose as a menu"
+        assert rt.classify(bare).state == AgentState.IDLE, f"{name} (bare) falsely matched a dialog rule"
 
 
-def test_opencode_s_fallback_screens_are_classified() -> None:
-    rt = load_runtimes(None)["opencode"]
-    assert rt.classify(screens.OPENCODE_START).state == AgentState.IDLE  # its box mid-screen
-    assert rt.classify(screens.OPENCODE_IDLE).state == AgentState.IDLE  # an empty box, no placeholder
-    assert rt.classify(screens.OPENCODE_WORKING).state == AgentState.BUSY  # "ctrl+p commands" there too
-    permission = rt.classify(screens.OPENCODE_PERMISSION)
-    assert permission.state == AgentState.NEEDS_PERMISSION
-    assert permission.detail == "$ ls -la"  # what it would run; no options: they show only in colour
-    assert not permission.options
-    for screen in (screens.OPENCODE_START, screens.OPENCODE_IDLE, screens.OPENCODE_WORKING):
-        assert not rt.classify(screen).box_missing
-    assert rt.classify(screens.OPENCODE_PERMISSION).box_missing  # its box replaces the input box
-    assert rt.classify("a shell, not OpenCode\n$ ").state == AgentState.UNKNOWN  # default_state
-    # The words far up, in what the agent says while it works (a 403 explained): not its prompt.
-    quoted = "  The API answered 403: Permission required for this bucket.\n" + "\n" * 14 + screens.OPENCODE_WORKING
-    assert rt.classify(quoted).state == AgentState.BUSY
+def test_panel_dialog_menu_ignores_multiline_draft_in_input_box() -> None:
+    """When a panel dialog sits above a multi-line draft in the input box, parse_menu reads only the panel."""
+    rt = claude()
+    sep = "─" * 48
+    screen = screens.AUTO_MODE_TIP.replace(
+        f"{sep}\n❯\n{sep}",
+        f"{sep}\n❯ first line of draft\n  second line of draft\n{sep}",
+    )
+    res = rt.classify(screen)
+    assert res.state == AgentState.NEEDS_ANSWER
+    assert [o.label for o in res.options] == ["Yes", "Not now", "Don't show again"]
+    menu = rt.parse_menu(screen)
+    assert menu is not None and [o.label for o in menu.options] == ["Yes", "Not now", "Don't show again"]
 
 
-def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
-    config = load_runtimes(None)["opencode"].config
-    assert config.server is not None and config.server.protocol == "opencode"
-    assert config.server.args == ["--port", "0", "--hostname", "127.0.0.1"]
-    assert config.stop is not None and config.stop.escalate
-    assert not config.linked_thread  # a linked server's session is no Codex shared thread (nor Remote Control)
-    assert config.transcript == "opencode-db" and not config.hooks
-    assert config.slash_via_terminal  # its /compact, /new are its TUI's
-    assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
-    assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)
+def test_past_user_message_above_permission_dialog_never_masquerades_as_input_box() -> None:
+    """With `tmux capture-pane -J`, blank lines hold trailing spaces: a past framed user prompt above a
+    permission dialog's top divider must never match `prompt` as an input box and hide the dialog."""
+    claude_rt = claude()
+    rule = "─" * 60
+    claude_screen = (
+        f"{rule}   \n"
+        "❯ clean the build dir\n"
+        "          \n"
+        "● Bash(rm -rf build/)\n"
+        "          \n"
+        f"{rule}\n"
+        " Bash command\n"
+        "   rm -rf build/\n"
+        "\n"
+        " Do you want to proceed?\n"
+        " ❯ 1. Yes\n"
+        "   2. Yes, allow rm commands during this session\n"
+        "   3. No, and tell Claude what to do differently (esc)\n"
+    )
+    res = claude_rt.classify(claude_screen)
+    assert res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in res.options] == ["1", "2", "3"]
+
+    codex_rt = load_runtimes(None)["codex"]
+    codex_screen = "› run the tests\n          \n• Planning...\n          \n" + screens.CODEX_COMMAND
+    codex_res = codex_rt.classify(codex_screen)
+    assert codex_res.state == AgentState.NEEDS_PERMISSION
+    assert [o.key for o in codex_res.options] == ["1", "2", "3"]

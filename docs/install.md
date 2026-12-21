@@ -17,7 +17,7 @@ Open the daemon's address on your phone and enter the code. The daemon cannot kn
 
 For the app to install on the phone and send notifications, the daemon needs an HTTPS address: [your own domain](#your-own-domain-reachable-from-anywhere) behind any reverse proxy or tunnel, or, quickest, [Tailscale](#quickest-tailscale) with one more command, `muxtower expose tailscale`, before `muxtower pair`.
 
-Once a device is paired, `muxtower pair` (and `--join`, `--leave`, `--revoke`) waits for you to allow it on that device (its Inbox, and a push): an agent on this machine can run the command too. Lost every device? Stop the daemon, delete `<state>/pairing-latch` (`~/.local/state/muxtower/pairing-latch` by default), start it, then `muxtower pair` ([Security](security.md)).
+Once a device is paired, `muxtower pair` (and `--join`, `--leave`, `--revoke`) waits for you to allow it in Todo on that device (a push takes you there): an agent on this machine can run the command too. Lost every device? Stop the daemon, delete `<state>/pairing-latch` (`~/.local/state/muxtower/pairing-latch` by default), start it, then `muxtower pair` ([Security](security.md)).
 
 Start the daemon from a normal terminal, not from inside Claude Code: what it starts there keeps that session's sandbox (on macOS, logins then can't reach the Keychain) and its provider settings. `muxtower run` won't start a daemon there, `muxtower serve` warns, and if muxtower's tmux server was started there, `tmux -L muxtower kill-server` (it ends muxtower's sessions) starts it afresh.
 

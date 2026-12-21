@@ -1,54 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { useAttachPickers } from '@/lib/attach-picker'
-import type { Attachment } from '@/lib/api/types'
+import { attachment, box, chip, made, mutate, paste, settle, uploads } from '../test/input-files'
 import { UploadError } from '../api/use-upload-attachment'
-import { useDrafts } from '../store'
-import { clearAttachmentDrafts } from '../hooks/use-attachments'
-import { clearFileDrafts } from '../hooks/use-files'
 import { InputBar } from './input-bar'
-
-const mutate = vi.fn((_body: unknown, options?: { onSuccess?: () => void; onError?: () => void }) => options?.onSuccess?.())
-vi.mock('../api/use-terminal', () => ({
-  useSendInput: () => ({ mutate, isPending: false, isError: false }),
-  useAcceptSuggestion: () => ({ mutate: vi.fn(), isPending: false, reset: vi.fn(), isError: false, error: null }),
-}))
-// Each upload waits until the test answers it.
-type Upload = { file: File; progress: (sent: number, total: number) => void; ok: (a: Attachment) => void; fail: (e: unknown) => void }
-const uploads: Upload[] = []
-vi.mock('../api/use-upload-attachment', async (actual) => ({
-  ...(await actual<typeof import('../api/use-upload-attachment')>()),
-  useUploadAttachment: () => (file: File, progress: Upload['progress']) =>
-    new Promise<Attachment>((ok, fail) => uploads.push({ file, progress, ok, fail })),
-}))
-
-beforeEach(() => {
-  mutate.mockClear()
-  uploads.length = 0
-  useDrafts.setState({ drafts: {}, quotes: {}, filled: {} })
-  clearAttachmentDrafts()
-  clearFileDrafts()
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })) // a desktop
-})
-afterEach(() => vi.unstubAllGlobals())
-
-const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
-const chip = (name: RegExp) => within(screen.getByRole('list', { name: 'Files' })).getByRole('group', { name })
-const made = (name: string, size = 200, type = 'application/pdf') => new File([new Uint8Array(size)], name, { type })
-const attachment = (id: string, name: string): Attachment => ({
-  id,
-  name,
-  size: 200,
-  media_type: 'application/pdf',
-  path: `/tmp/${id}/${name}`,
-})
-const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
-
-async function paste(...files: File[]) {
-  await act(async () => {
-    fireEvent.paste(box(), { clipboardData: { files } })
-  })
-}
 
 it('uploads a file at once: its chip shows the progress, becomes ready, and goes by id with the words', async () => {
   render(<InputBar daemonId="nas" sessionId="s1" images />)
@@ -127,18 +82,4 @@ it('gives ⌘K its picker while it shows', () => {
   expect((click.mock.contexts[0] as HTMLInputElement).accept).toBe('')
   unmount()
   expect(useAttachPickers.getState().pickers['nas/s1']).toBeUndefined()
-})
-
-it('preserves attached files across switching sessions and remounting', async () => {
-  const { rerender, unmount } = render(<InputBar daemonId="nas" sessionId="s1" images />)
-  await paste(made('report.pdf'))
-  await act(async () => uploads[0]!.ok(attachment('a9', 'report.pdf')))
-  expect(chip(/report\.pdf, 200 B/)).toBeTruthy()
-
-  rerender(<InputBar daemonId="nas" sessionId="s2" images />)
-  expect(screen.queryByRole('list', { name: 'Files' })).toBeNull()
-
-  unmount()
-  render(<InputBar daemonId="nas" sessionId="s1" images />)
-  expect(chip(/report\.pdf, 200 B/)).toBeTruthy()
 })

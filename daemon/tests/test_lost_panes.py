@@ -12,9 +12,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.errors import Conflict
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.ports import SessionSource
-from muxtower.terminal.ports import LaunchMarks, PaneRef
+from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 from tests.fakes import FakePane, FakeTmux
 
 SOCKET = "muxtower"
@@ -137,8 +138,7 @@ def test_a_pane_carrying_a_session_that_runs_elsewhere_is_left_alone(
     app = make_app()
     session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", command)
     copy = tmux.add_pane(SOCKET, pane.info.session_name, command)
-    # a second window of its tmux session
-    copy.env, copy.tmux_env, copy.argv = dict(pane.env), dict(pane.tmux_env), list(pane.argv)
+    copy.tmux_env, copy.argv = dict(pane.tmux_env), list(pane.argv)  # a second window of its tmux session
     app.state.monitor.tick()
     app.state.monitor.tick()
     assert [r.pane for r in app.state.sessions.repo.list()] == [PaneRef(SOCKET, pane.info.pane_id)]
@@ -174,37 +174,75 @@ def test_reconcile_does_not_adopt_when_launch_upserts_before_restore(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app = make_app()
-    session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", "claude")
-    record = app.state.sessions.repo.get(session_id)
-    assert record is not None
-
-    # Simulate reconcile()'s `known` snapshot missing `record`, then `launch()` upserting it before `_restore()`.
-    orig_list = app.state.sessions.repo.list
-    calls = 0
-
-    def racy_list() -> list[object]:
-        nonlocal calls
-        calls += 1
-        return [] if calls <= 2 else orig_list()
-
-    app.state.sessions.repo.list = racy_list  # type: ignore[method-assign]
-    app.state.monitor.reconcile()
-    app.state.sessions.repo.list = orig_list  # type: ignore[method-assign]
-
-    records = app.state.sessions.repo.list()
+    session_id, _ = _start(app, tmux, tmp_path, "Plan the launch", "claude")
+    # Both scans missed this launch. Its marks and the lookup by session id still identify the owner.
+    repo = app.state.sessions.repo
+    original = repo.list
+    repo.list = lambda: []
+    assert not app.state.monitor.reconcile()
+    repo.list = original
+    records = repo.list()
     assert [(r.id, r.source) for r in records] == [(session_id, SessionSource.LAUNCHED)]
 
 
-def test_reconcile_forgets_duplicate_adopted_session_on_launched_pane(
+def test_matching_pane_ids_are_not_authority_to_forget_a_session(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app = make_app()
     session_id, pane = _start(app, tmux, tmp_path, "Plan the launch", "claude")
-    duplicate = app.state.monitor._adopted_record(pane.info, "claude-code")
-    app.state.sessions.repo.upsert(duplicate)
-    assert len(app.state.sessions.repo.list()) == 2
-
-    app.state.monitor.tick()
-    records = app.state.sessions.repo.list()
-    assert [(r.id, r.source) for r in records] == [(session_id, SessionSource.LAUNCHED)]
+    adopted = app.state.monitor._adopted_record(pane.info, "claude-code")
+    adopted.agent_id = "prior-conversation"
+    app.state.sessions.repo.upsert(adopted)
+    app.state.monitor.reconcile()
+    assert app.state.sessions.repo.get(adopted.id).agent_id == "prior-conversation"
+    assert app.state.sessions.repo.get(session_id).source == SessionSource.LAUNCHED
     assert (SOCKET, pane.info.pane_id) in tmux.panes
+
+
+def test_failed_launch_during_listing_defers_adoption_until_a_fresh_scan(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    original = tmux.list_panes
+    external = tmux.add_pane(SOCKET, "work", "claude")
+
+    def during_scan(socket: str) -> list[PaneInfo]:
+        listed = original(socket)
+        if socket == SOCKET:
+            tmux.exits_with = "failed"
+            with pytest.raises(Conflict, match="exited as it started"):
+                _start(app, tmux, tmp_path, "Plan the launch")
+        return listed
+
+    tmux.list_panes = during_scan  # type: ignore[method-assign]
+    assert not app.state.monitor.reconcile()
+    assert not app.state.sessions.repo.list()
+    tmux.list_panes = original  # type: ignore[method-assign]
+    assert app.state.monitor.reconcile()
+    [adopted] = app.state.sessions.repo.list()
+    assert adopted.source == SessionSource.ADOPTED and adopted.pane.pane_id == external.info.pane_id
+
+
+def test_a_stale_listing_of_a_vanished_candidate_is_not_adopted(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux
+) -> None:
+    app = make_app()
+    pane = tmux.add_pane(SOCKET, "mxt-12345678", "claude")
+
+    def vanished(ref: PaneRef) -> None:
+        del tmux.panes[(ref.socket, ref.pane_id)]
+
+    tmux.launch_marks = vanished  # type: ignore[method-assign]
+    assert not app.state.monitor.reconcile()
+    assert not app.state.sessions.repo.list()
+    assert (SOCKET, pane.info.pane_id) not in tmux.panes
+
+
+def test_reused_pane_and_pid_cannot_overwrite_an_interrupted_session(app: FastAPI, tmux: FakeTmux) -> None:
+    pane = tmux.add_pane(SOCKET, "work", "claude")
+    prior = app.state.monitor._adopted_record(pane.info, "claude-code")
+    prior.interrupted_at = prior.created_at
+    prior.agent_id = "prior-conversation"
+    app.state.sessions.repo.upsert(prior)
+    assert not app.state.monitor.reconcile()
+    assert app.state.sessions.repo.get(prior.id) == prior

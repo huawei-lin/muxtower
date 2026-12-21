@@ -56,9 +56,9 @@ FIELDS: tuple[Field, ...] = (
           ("needs", "all", "off"), ("When it needs me", "Like any session", "Silent"),
           group="notifications.agent_started"),
     Field("sessions.steer", "Messages", "Steer while working", "bool", "now",
-          "Send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, "
-          "Antigravity: alt+m, Codex: enter), falling back to normal send; off: queue until the current step "
-          "finishes (Codex: tab)", group="sessions.new"),
+          "send messages into a running turn using each agent's steer shortcut (Claude Code: ctrl+x ctrl+s, "
+          "Codex: enter), falling back to normal send; off: queue until the current step finishes (Codex: tab)",
+          group="sessions.new"),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off"),
           group="sessions.restart"),
@@ -120,8 +120,8 @@ FIELDS: tuple[Field, ...] = (
           "now", "Off: an agent's start_session never asks more than the default, nor bypass or full access",
           group="teams.together"),
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "now",
-          "One assistant you talk to instead of each session. It uses your plan only when it works: when you talk "
-          "to it, watch a session, take a task, or check your Inbox weekly.", group="teams.concierge"),
+          "One assistant for all your sessions. It uses your plan when it responds to you, watches a session, "
+          "takes a task or reminds you to review Todo.", group="teams.concierge"),
     Field("concierge.runtime", "Concierge", "Runs on", "choice", "now",
           f"Automatic: the first agent here that can host it. Fixed while its model is set in the config file. "
           f"{RESTARTS}", group="teams.concierge",
@@ -164,22 +164,22 @@ FIELDS: tuple[Field, ...] = (
           group="advanced.alerts"),
     Field("usage.tick_ms", "Usage alerts", "Screen capture slower than (ms)", "number", "now", group="advanced.alerts"),
     Field("usage.rss_mb", "Usage alerts", "Memory above (MB)", "number", "now", group="advanced.alerts"),
-    Field("plan_usage.enabled", "Plan usage", "Read Claude, Codex, and Antigravity plan usage", "bool", "now",
-          "Every machine reads the plans its own CLIs are signed into, every 5 minutes, without ever signing them in "
-          "again; off: no machine reads them", group="notifications.plan_usage"),
+    Field("plan_usage.enabled", "Plan usage", "Read plan usage", "bool", "now",
+          "Every 5 minutes on each machine. Turning this off stops all plan checks.",
+          group="notifications.plan_usage"),
     Field("updates.check", "Updates", "Tell me when a newer muxtower is out", "bool", "now",
           "The hub asks PyPI once a day, sending nothing about you; a line in Daemons once yours is a week old, "
           "or at once for a security or data-loss fix; never a notification", group="notifications.updates"),
     Field("triggers.start_mode", "Triggers", "Sessions a trigger starts: permission mode", "per_runtime", "now",
           "Per agent; never above its New sessions default unless agents may start sessions above it",
           group="teams.triggers"),
-    Field("inbox.cleanup", "Inbox", "Weekly: the concierge asks you about stale items", "bool", "now",
-          "One task to the concierge a week, only when there are any", group="teams.inbox"),
-    Field("inbox.stale_days", "Inbox", "An item is stale after (days untouched)", "number", "now",
+    Field("inbox.cleanup", "Todo", "Weekly Todo review", "bool", "now",
+          "The concierge reminds you to review tasks that have gone unchanged.", group="teams.inbox"),
+    Field("inbox.stale_days", "Todo", "Days without a change before a task is stale", "number", "now",
           group="teams.inbox", more=True),
-    Field("inbox.due_hour", "Inbox", "A due date without a time falls due at (hour, 0 to 23)", "number", "now",
+    Field("inbox.due_hour", "Todo", "A due date without a time falls due at (hour, 0 to 23)", "number", "now",
           group="teams.inbox", more=True),
-    Field("inbox.timezone", "Inbox", "Your time zone", "text", "now",
+    Field("inbox.timezone", "Todo", "Your time zone", "text", "now",
           "An IANA name, e.g. Europe/Berlin; empty: the hub's own", group="teams.inbox"),
 )  # fmt: skip
 

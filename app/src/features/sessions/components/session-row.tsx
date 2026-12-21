@@ -23,16 +23,17 @@ import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
+import { FitLine, type FitRank } from '@/components/ui/fit-line'
 import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
 import type { Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
-import { makeSessionTab } from '../model/tabs'
-import { useSessionTabs } from '../tabs-store'
 import { ringOf, usageTipOf } from '../model/usage'
 import { useNow } from '@/lib/use-now'
 import { UsageDialog } from './usage-dialog'
+import { makeSessionTab } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 
 export interface RowContext {
   /** In a drawer: a session opened replaces the page the drawer opened on (whose Back closed it). */
@@ -45,7 +46,7 @@ export interface RowContext {
   showAccount?: boolean
   /** Listed under the session it was forked from: the tree already says it is a fork. */
   nested?: boolean
-  /** Sessions picked by role (every project's PM): each row says which project, as a tag. */
+  /** Only rows under a role heading show a compact project label. */
   projectTag?: boolean
   /** Where each session belongs, among every known one (`belongingsOf`): what the project tag says. */
   places?: Belongings
@@ -60,6 +61,13 @@ const plain = (text: string) =>
     .replace(/\*\*|__|`/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+
+/** The role and folder line's fields, the first to give way first: a long worktree folder is cut down to its
+ *  icon and a letter before the role, which says more about the session, gives up any of its room. */
+const PLACE_FIT: readonly FitRank[] = [
+  { key: 'folder', least: 2 }, // rem: its icon, a letter and the ellipsis
+  { key: 'role', least: 1.25 }, // the last to give way: cut only once the folder is at its least
+]
 
 /** What the agent is asking, or else what it did last, in one line. */
 function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
@@ -99,10 +107,20 @@ export function SessionRow({
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
   // than the session.
   const ring = ringOf(session.context)
+  const [focused, setFocused] = useState(false)
   const [usage, setUsage] = useState(false)
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
   const marks = marksOf(session, context)
+  // Cap the tag against the space left after the marks, even in a narrow docked list.
+  const project = context.projectTag && context.places?.(entry).name
+  // When several projects share an owner, keep the repository visible before its prefix.
+  const split = project ? project.lastIndexOf('/') + 1 : 0
+  const name = (
+    <span data-row-name className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
+      {session.name}
+    </span>
+  )
   const device = context.hideDevice ? null : (machineShown(session) ?? NO_ENVIRONMENT)
 
   const openInNewTab = () => {
@@ -144,10 +162,12 @@ export function SessionRow({
         replace={context.replace}
         aria-current={selected ? 'page' : undefined}
         data-row-link
+        className={listRow()}
+        onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setFocused(false)}
         onClick={handleLinkClick}
         onMouseDown={handleLinkMouseDown}
         onAuxClick={handleLinkAuxClick}
-        className={listRow()}
       >
         <AvatarTile
           corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
@@ -155,17 +175,23 @@ export function SessionRow({
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards
         >
-          <AgentMark agent={agentOf(session)} mark={markOf(entry)} className="size-7" />
+          <AgentMark agent={agentOf(session)} mark={markOf(entry)} tile />
         </AvatarTile>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div data-row-line="name" className="relative flex h-5 items-center gap-1">
-            <span data-row-name className={cn('min-w-0 flex-1 truncate', session.unread || needsYou(session) ? ink.emphasis : ink.strong)}>
-              {session.name}
-            </span>
-            {context.projectTag && context.places ? (
-              <span className={`${look.tag} max-w-40 shrink-0 truncate`}>{context.places(entry).name}</span>
-            ) : null}
+            {project ? (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                {name}
+                <span className={`${look.tag} flex min-w-0 max-w-[min(40%,10rem)]`} title={project}>
+                  <span className="truncate">{project.slice(0, split)}</span>
+                  <span className="max-w-full shrink-0 truncate">{project.slice(split)}</span>
+                </span>
+              </span>
+            ) : (
+              name
+            )}
             <MarkStrip
+              focused={focused}
               items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}
               more={session.context ? <UsageTip context={session.context} /> : null}
             >
@@ -176,17 +202,29 @@ export function SessionRow({
               {context.hideSource ? null : <IconChip icon={kind.icon} label={kind.label} />}
             </MarkStrip>
           </div>
-          <div data-row-line="place" className="flex h-5 items-center gap-2">
-            <span className={cn('min-w-0 flex-1 truncate', role ? ink.hint : ink.faint)}>
-              {role || (isAssistant(session) ? 'concierge' : 'No role')}
-            </span>
-            {context.hideFolder || !folder ? null : (
-              <span className={`${ink.meta} flex min-w-0 shrink items-center gap-1`} title={folder}>
-                <Folder aria-hidden className="size-3 shrink-0" />
-                <span className="truncate">{folderName(folder)}</span>
-              </span>
-            )}
-          </div>
+          <FitLine
+            data-row-line="place"
+            className="h-5"
+            ranks={PLACE_FIT}
+            fields={[
+              {
+                key: 'role',
+                className: role ? ink.hint : ink.faint,
+                children: role || (isAssistant(session) ? 'concierge' : 'No role'),
+              },
+              ...(context.hideFolder || !folder
+                ? []
+                : [
+                    {
+                      key: 'folder',
+                      end: true,
+                      className: ink.meta,
+                      icon: <Folder aria-hidden className="size-3 shrink-0" />,
+                      children: folderName(folder),
+                    },
+                  ]),
+            ]}
+          />
           <div data-row-line="said" className="flex h-5 items-baseline gap-2">
             <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
             <time

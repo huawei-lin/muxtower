@@ -43,6 +43,9 @@ export interface Outgoing {
   held?: boolean
   /** Its request failed (why, as the daemon or the browser said): not sent; shown with Retry. */
   failed?: string
+  /** A command to the agent's CLI (`unechoed`), which its conversation may never record: it is not waited for
+   *  there, and leaves once delivered. */
+  unechoed?: boolean
 }
 
 /** What a waiting message looks like: on its way, in the agent's queue, sent and waiting for the
@@ -58,7 +61,7 @@ interface Outbox {
   /** Per session (`daemonId/sessionId`, as drafts are keyed), in the order sent. Not persisted: a
    *  reload shows the conversation as the daemon has it. */
   sent: Record<string, Outgoing[]>
-  add: (key: string, text: string, afterSeq: number, queued?: boolean, attached?: OutgoingAttachments) => string
+  add: (key: string, text: string, afterSeq: number, queued?: boolean, attached?: OutgoingAttachments, unechoed?: boolean) => string
   settle: (key: string, id: string, held?: boolean) => void
   /** Its request failed: it stays, said so, until sent again or put away. */
   fail: (key: string, id: string, reason: string) => void
@@ -71,7 +74,7 @@ interface Outbox {
 
 export const useOutbox = create<Outbox>()((set) => ({
   sent: {},
-  add: (key, text, afterSeq, queued, attached) => {
+  add: (key, text, afterSeq, queued, attached, unechoed) => {
     const id = randomId()
     const entry: Outgoing = {
       id,
@@ -83,6 +86,7 @@ export const useOutbox = create<Outbox>()((set) => ({
       afterSeq,
       sending: true,
       ...(queued ? { queued } : {}),
+      ...(unechoed ? { unechoed } : {}),
     }
     set((s) => ({ sent: { ...s.sent, [key]: [...(s.sent[key] ?? []), entry] } }))
     return id
@@ -122,21 +126,38 @@ export const useOutbox = create<Outbox>()((set) => ({
     }),
 }))
 
+/** Input its agent's CLI runs itself, which its conversation may never show: a slash command (Claude Code may write no
+ *  prompt for a local one, only a `local_command` event; Codex writes none), or a line its prompt runs as a shell
+ *  command (the session's `shell_prefixes`, as its runtime declares them). Told by the message itself, never by the
+ *  agent. Only where the session confirms a typed message's Enter (`submit_checked`) is it let go once delivered:
+ *  elsewhere nothing but its conversation tells, and it is waited for there as any message. */
+export const isUnechoed = (text: string, shellPrefixes: readonly string[] = []) => {
+  const start = text.trimStart()
+  return isSlashCommand(text) || shellPrefixes.some((prefix) => prefix && start.startsWith(prefix))
+}
+
+/** Delivered, as far as anything will tell: its request went through (an Enter the agent did not take is said by
+ *  the session's own `unsent`, which is why only a session with `submit_checked` marks it `unechoed`), and, if it waited in the agent's queue, the agent has stopped working since. For
+ *  input the conversation may never show (`unechoed`): it leaves then, neither waited for nor said not sent. */
+export const delivered = (message: Outgoing, working: boolean) =>
+  !!message.unechoed && !message.sending && message.failed === undefined && !(message.queued && working)
+
 // How a prompt may be recorded otherwise than typed: Claude Code wraps pasted text in tags (older versions
 // kept only a placeholder for it), agents record image placeholders like `[Image]`, `[Image #1]` or `<image>`,
-// spacing changes, and agents may strip invisible format/control characters or normalize Unicode.
+// and spacing changes.
 const PASTED = /<\/?pasted_content\b[^>]*>/g
 const PLACEHOLDER = /\[(?:Pasted text|Image)(?:\s*#\d+)?[^\]]*\]|<image>/gi
-const keyOf = (text: string | null | undefined) =>
-  (text ?? '')
-    .replace(PASTED, '')
-    .replace(/[\s\p{Cf}\p{Cc}]+/gu, '')
-    .normalize('NFC')
+const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
 
+// Older quotes can contain a blank math strut. Only compare a cleaned copy of the outgoing
+// quote line, never remove zero-width breaks inside text or use that copy for placeholders.
 function candidate(message: Outgoing) {
+  const key = keyOf(message.text)
+  const clean = message.text.replace(/^>[ \t\u200b]+$/gm, '>')
   return {
     message,
-    key: keyOf(message.text),
+    key,
+    stripped: clean === message.text ? undefined : keyOf(clean),
     hasImages: Boolean(message.images?.length),
     hasFiles: Boolean(message.files?.length),
   }
@@ -144,13 +165,15 @@ function candidate(message: Outgoing) {
 
 export const newestSeq = (items: ConversationItem[] | undefined) => (items ?? []).reduce((max, i) => Math.max(max, i.seq), -1)
 
-/** Reserve exact echoes across the whole batch before trying spacing, attachments and paste placeholders.
- *  Equal sends wait in order. Each prompt stays claimed across conversation updates. */
+/** Reserve exact echoes across the whole batch before trying spacing, quote struts, attachments and finally
+ *  paste placeholders. Equal sends wait in order. A relaxed match between distinct candidates
+ *  cannot tell us which one went in. Each prompt stays claimed across conversation updates. */
 export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<string, number> {
   const done = new Map<string, number>()
   const open = sent.filter((m) => m.seq === undefined && m.failed === undefined).map(candidate)
   if (!open.length) return done
   const used = new Set(sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])))
+  // A conversation started again (/clear) has all its seqs below the old watermark.
   const newest = newestSeq(items)
   const after = (m: Outgoing) => (m.afterSeq > newest ? -1 : m.afterSeq)
   const prompts = items
@@ -187,6 +210,7 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
   const hasNames = (m: ReturnType<typeof candidate>, raw: string) => (m.message.files ?? []).every((name) => raw.includes(name))
   claim((m, p) => plain(m) && m.message.text === p.raw)
   claim((m, p) => plain(m) && p.key.length > 0 && m.key === p.key)
+  claim((m, p) => plain(m) && m.stripped === p.key && /[^>]/.test(p.key))
   claim((m, p) => plain(m) && p.bare.length < p.key.length && m.key.includes(p.bare))
   // Image-only prompts: media present with empty/placeholder text, or placeholder-only text ("[Image]", "<image>")
   claim((m, p) => m.hasImages && !m.hasFiles && !m.key && p.bare === '' && (p.hasMedia || p.key.length > 0))

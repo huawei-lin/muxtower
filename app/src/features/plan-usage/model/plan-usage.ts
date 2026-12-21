@@ -1,3 +1,4 @@
+import { clockAt, timeLeft } from '@/lib/time'
 import type { LoginState, MachineLogin, PlanAccount, PlanProvider, PlanUsage, UsageWindow } from '@/lib/api/types'
 
 /** A provider's name, for a daemon too old to say it (`provider_label`). */
@@ -60,12 +61,14 @@ const isLimited = (a: PlanAccount) => limitedUntil(a) !== null
 
 const ORDER: Record<UsageWindow['kind'], number> = { session: 0, weekly: 1, other: 2, weekly_scoped: 3 }
 
+const scoped = (w: UsageWindow) => w.kind === 'weekly_scoped' || !!w.model
+
 /** The account-wide windows (the 5 hours, the week, then any other length); the per-model ones apart. */
 export const mainWindows = (account: PlanAccount) =>
   windowsOf(account)
-    .filter((w) => w.kind !== 'weekly_scoped')
+    .filter((w) => !scoped(w))
     .sort((a, b) => ORDER[a.kind] - ORDER[b.kind])
-export const modelWindows = (account: PlanAccount) => windowsOf(account).filter((w) => w.kind === 'weekly_scoped')
+export const modelWindows = (account: PlanAccount) => windowsOf(account).filter(scoped)
 
 /** A plan as named ("max" → "Max"); null when not said. */
 export const planName = (account: PlanAccount) => (account.plan ? account.plan.charAt(0).toUpperCase() + account.plan.slice(1) : null)
@@ -108,27 +111,7 @@ export function accountName(account: PlanAccount, all: PlanAccount[]) {
   return plan && same.filter((a) => a.plan === account.plan).length < 2 ? `${name} ${plan}` : `${name} ${shortKey(account)}`
 }
 
-/** Time left, short for the chip ("2h10m", "42m", "2d") or long ("2h 10m", "2d 4h"). */
-export function timeLeft(until: number, now: number, long = false) {
-  const minutes = Math.max(0, Math.round((until - now) / 60_000))
-  const d = Math.floor(minutes / 1440)
-  const h = Math.floor((minutes % 1440) / 60)
-  const m = minutes % 60
-  if (d) return long && h ? `${d}d ${h}h` : `${d}d`
-  if (h) return long ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h${String(m).padStart(2, '0')}m`
-  return `${m}m`
-}
-
-/** A reset's exact time, in this device's zone: "14:10" today, "tomorrow 09:00", "Fri 09:00" within the
- *  week, else "Dec 3, 09:00". */
-export function clockAt(when: number, now: number) {
-  const time = new Date(when).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  const days = Math.round((new Date(when).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000)
-  if (days <= 0) return time
-  if (days === 1) return `tomorrow ${time}`
-  if (days < 7) return `${new Date(when).toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`
-  return `${new Date(when).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`
-}
+export { clockAt, timeLeft }
 
 /** The chip's windows of an account (the 5 hours, the week), or (`only`) the fuller of them. */
 export function chipWindows(account: PlanAccount, only = false) {

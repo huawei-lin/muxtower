@@ -1,3 +1,4 @@
+import { refMedia } from '../model/gallery'
 import { renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
@@ -38,6 +39,7 @@ it('fetches a file by its path as written and an inline image by item and place;
   expect(result.current.none.fetchStatus).toBe('idle')
   expect(asked.sort()).toEqual(['7/1', '~/a b.png', 'gone.png'].sort())
 })
+
 it('refreshes overwritten file images when a newer reply arrives while leaving videos and inline snapshots cached', async () => {
   const daemon = addDaemon()
   let version = 1
@@ -90,4 +92,38 @@ it('refreshes overwritten file images when a newer reply arrives while leaving v
   })
   expect(videoFetches).toBe(1)
   expect(inlineFetches).toBe(1)
+})
+
+it('keeps colliding inline images separate and never retries an identified image by ordinal', async () => {
+  const daemon = addDaemon()
+  const asked: string[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/s1/items/1/media/0/identified/:id`, ({ params }) => {
+      asked.push(String(params.id))
+      return params.id === 'early' ? new HttpResponse(new Uint8Array([1])) : new HttpResponse(null, { status: 404 })
+    }),
+    http.get(`${DAEMON_URL}/v1/sessions/s1/items/1/media/0`, () => {
+      asked.push('bare')
+      return new HttpResponse(new Uint8Array([2]))
+    }),
+  )
+  const image = (inline_id: string) => {
+    const media = refMedia(1, { source: 'inline', kind: 'image', index: 0, inline_id })
+    if (media?.from !== 'inline') throw new Error('missing reference')
+    return media
+  }
+  const early = image('early')
+  const tail = image('tail')
+  const { result } = renderHook(
+    () => ({
+      early: useSessionMedia(daemon.id, 's1', early),
+      tail: useSessionMedia(daemon.id, 's1', tail),
+      hidden: useUnshownMedia(daemon.id, 's1'),
+    }),
+    { wrapper: wrapper() },
+  )
+  await waitFor(() => expect(result.current.early.data).toBeInstanceOf(Blob))
+  await waitFor(() => expect([...result.current.hidden]).toEqual([tail.key]))
+  expect(early.key).not.toBe(tail.key)
+  expect(asked.sort()).toEqual(['early', 'tail'])
 })

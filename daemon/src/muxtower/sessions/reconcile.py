@@ -11,44 +11,24 @@ runs: on macOS, Claude Code's is its version."""
 import hashlib
 import logging
 import os
-import shlex
+import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal
 
 from muxtower.agents.account_launch import ACCOUNT_MARK
 from muxtower.agents.account_models import AccountBinding
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
-from muxtower.runtimes.spec import Runtime
-from muxtower.sessions.interrupted import abnormal_exit, gone
-from muxtower.sessions.launch_files import unwrapped
+from muxtower.sessions.exits import launched, settle_exit
+from muxtower.sessions.launch_marks import LAUNCHED_PREFIX, ours, runtime_started
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
+from muxtower.terminal.ports import PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.monitor")
 
 ASK_AGAIN_SECONDS = 600.0  # an mxt- pane found not to carry a session of ours is asked again after this
-LAUNCHED_PREFIX = "mxt-"  # muxtower's tmux sessions: mxt-<the session id's first 8> (`SessionService.launch`)
-SESSION_ENV = "MUXTOWER_SESSION_ID"
-
-
-def ours(marks: LaunchMarks) -> str | None:
-    """The id of the session muxtower started this pane for, from what it left on it; None if it is not one."""
-    session_id = marks.env.get(SESSION_ENV, "")
-    good = len(session_id) >= 8 and session_id.isalnum()
-    return session_id if good and marks.session_name == f"{LAUNCHED_PREFIX}{session_id[:8]}" else None
-
-
-def runtime_started(command: str, runtimes: dict[str, Runtime]) -> Runtime | None:
-    """The runtime whose binary a pane was started with (`env -u … claude …` too)."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    by_binary = {rt.config.binary: rt for rt in runtimes.values()}
-    found = (os.path.basename(w) for w in unwrapped(words))  # never the wrapper's Python (a `python3` runtime)
-    return next((by_binary[w] for w in found if w in by_binary), None)
 
 
 def display_name(pane: PaneInfo) -> str:
@@ -63,7 +43,9 @@ class Reconciler:
     _panes: dict[tuple[str, str], PaneInfo]
     _captured: dict[str, tuple[float, float]]
     _seen_servers: dict[str, str]
-    _not_ours: dict[tuple[str, str, int], tuple[float, bool]]  # skipped mxt- panes: (when, leave_alone)
+    _skipped: dict[tuple[str, str, int, str, str], float]  # mxt- panes left alone: when
+    input_lock: Callable[[str], threading.Lock]
+    _deferred: set[str]
     _protected: set[tuple[str, str, int]]  # launched panes with `remain-on-exit failed` set this run
 
     def _adopted_record(self, pane: PaneInfo, runtime: str) -> SessionRecord:
@@ -80,19 +62,16 @@ class Reconciler:
             hook_token_hash=None,
             auto_approve=False,
             created_at=datetime.now(UTC),
+            # Only on adoption. A later TUI redraw is not evidence of a new turn.
+            activity_at=datetime.fromtimestamp(pane.activity, UTC) if pane.activity else None,
+            server_id=pane.server_id or None,
         )
-
-    def _servers_alive(self, sockets: set[str]) -> dict[str, str]:
-        """The tmux server on each socket with panes, read once a run (it is then known alive this run)."""
-        for socket in sockets - self._seen_servers.keys():
-            if server := self.service.tmux.server_id(socket):
-                self._seen_servers[socket] = server
-        return {s: self._seen_servers[s] for s in sockets if s in self._seen_servers}
 
     def reconcile(self) -> bool:
         svc = self.service
         # Records first, panes second: a session created while this runs is not in `records`, so its
         # pane cannot be missing from `panes` and it is never dropped as gone.
+        generation = svc.launch_generation()
         records = svc.repo.list()
         sockets = dict.fromkeys([svc.config.socket, *svc.config.adopt_sockets])
         panes: list[PaneInfo] = []
@@ -102,100 +81,80 @@ class Reconciler:
             if key not in seen:  # the same server reached under two names is scanned once
                 seen.add(key)
                 panes.append(pane)
-        live_panes = [p for p in panes if not p.dead]
-        dead_panes = {(p.socket, p.pane_id): p for p in panes if p.dead}
-        alive = {(p.socket, p.pane_id) for p in live_panes}
-        self._panes = {(p.socket, p.pane_id): p for p in live_panes}
-        self._protected &= {(p.socket, p.pane_id, p.pid) for p in live_panes}
+        listed = {(p.socket, p.pane_id): p for p in panes}
+        self._panes = {key: p for key, p in listed.items() if not p.dead}
+        self._protected &= {(p.socket, p.pane_id, p.pid) for p in self._panes.values()}
         changed = False
 
-        servers = self._servers_alive({p.socket for p in panes})
-        launched_panes = {
-            (r.pane.socket, r.pane.pane_id)
-            for r in records
-            if not r.interrupted_at and r.source == SessionSource.LAUNCHED
-        }
+        self._deferred.clear()
         known: set[tuple[str, str]] = set()
         for record in records:
             key = (record.pane.socket, record.pane.pane_id)
-            if record.interrupted_at:
+            found = listed.get(key)
+            if record.interrupted_at and not (found and found.dead):
                 continue  # waits to be resumed; a new server's pane of the same id is not its
-            if record.source == SessionSource.ADOPTED and key in launched_panes:
-                logger.info(
-                    "forgetting duplicate adopted session %s on launched pane %s",
-                    record.id,
-                    record.pane.pane_id,
-                )
-                self._captured.pop(record.id, None)
-                svc.forget(record.id)
-                changed = True
+            # Startup owns its record through the success check or rollback. A scan overlapping
+            # that interval may still observe established live panes, but cannot settle an exit.
+            live = found and not found.dead and (not record.server_id or record.server_id == found.server_id)
+            if generation is None or svc.launch_generation() != generation:
+                if not live:
+                    self._deferred.add(record.id)
                 continue
-            if key in alive:
+            if live and found:
                 known.add(key)
-                server = servers.get(record.pane.socket)
-                if server and record.server_id != server:  # learnt here for a session that predates it
+                server = found.server_id
+                if server and not record.server_id:  # learnt here for a session that predates it
                     record.server_id = server
                     svc.repo.upsert(record)
-                if record.source == SessionSource.LAUNCHED:
-                    pane = self._panes[key]
-                    prot_key = (pane.socket, pane.pane_id, pane.pid)
+                if launched(record, found) and found.remain not in ("failed", "on"):
+                    prot_key = (found.socket, found.pane_id, found.pid)
                     if prot_key not in self._protected:
-                        svc.tmux.keep_failed(record.pane)
+                        svc.tmux.keep_failed(found)
                         self._protected.add(prot_key)
                 continue
-            if dead := dead_panes.get(key):
-                changed = True
-                self._captured.pop(record.id, None)
-                if record.source == SessionSource.LAUNCHED:
-                    svc.tmux.kill_pane(record.pane)
-                keep = record.source == SessionSource.LAUNCHED or record.agent_id is not None
-                rt = svc.runtime_of(record)
-                resumable = bool(rt and rt.config.resume)
-                if keep and abnormal_exit(dead, resumable=resumable):
-                    logger.warning(
-                        "session %s (%s) exited abnormally (signal=%s, status=%s): kept as interrupted",
-                        record.id, record.name, dead.dead_signal, dead.dead_status,
-                    )  # fmt: skip
-                    svc.interrupt(record)
-                else:
-                    logger.info("session %s (%s) is gone", record.id, record.name)
-                    svc.forget(record.id)
-                continue
-            if self._still_there(record):
+            if found is None and self._still_there(record):
                 known.add(key)
                 continue
-            changed = True
-            self._captured.pop(record.id, None)
-            server = svc.tmux.server_id(record.pane.socket)
-            keep = record.source == SessionSource.LAUNCHED or record.agent_id is not None
-            if keep and gone(record, server, self._seen_servers.get(record.pane.socket)) == "interrupted":
-                logger.info("session %s (%s) was interrupted (its tmux server restarted)", record.id, record.name)
-                svc.interrupt(record)
-            elif not svc.ended_early(record):  # a start that failed is put back where it was
-                logger.info("session %s (%s) is gone", record.id, record.name)
-                last = svc.view(record)
-                svc.forget(record.id)
-                svc.vanished(last)
+            lock = self.input_lock(record.id)
+            if not lock.acquire(blocking=False):  # input or archive may itself be waiting for a tick
+                self._deferred.add(record.id)
+                continue
+            try:
+                if settle_exit(svc, record, found, self._seen_servers.get(record.pane.socket), generation):
+                    changed = True
+                    self._captured.pop(record.id, None)
+                else:
+                    self._deferred.add(record.id)
+            finally:
+                lock.release()
 
+        # Decide missing panes against the last sighting before learning any replacement server.
+        self._seen_servers.update((p.socket, p.server_id) for p in panes if p.server_id)
         binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values()}
         # Re-read before adopting: a session started meanwhile owns its pane already.
         known |= {(r.pane.socket, r.pane.pane_id) for r in svc.repo.list() if not r.interrupted_at}
-        for pane in live_panes:
+        for pane in self._panes.values():
             if (pane.socket, pane.pane_id) in known:
                 continue
-            if pane.socket == svc.config.socket and svc.is_launching(pane.session_name):
-                continue
+            # A launch can expose a pane before its record, even through a socket alias. Retry discovery
+            # on a fresh scan. Neither its name nor a failed lookup proves that a pane is external.
+            if generation is None or svc.launch_generation() != generation:
+                break
             if pane.socket == svc.config.socket and pane.session_name.startswith(LAUNCHED_PREFIX):
-                outcome = self._restore(pane)
+                outcome = self._restore(pane, generation)
                 if outcome == "restored":
                     changed = True
                     continue
-                if outcome == "owned":
+                if outcome == "skip":
                     continue
             runtime = binaries.get(pane.command)
             if runtime:
+                candidate = self._adopted_record(pane, runtime)
+                # Even a pane id and pid together can recur after a restart. Keep any prior conversation.
+                if svc.repo.get(candidate.id) is not None or svc.launch_generation() != generation:
+                    continue
                 logger.info("adopting %s pane %s in %s", runtime, pane.pane_id, pane.session_name)
-                svc.repo.upsert(self._adopted_record(pane, runtime))
+                svc.repo.upsert(candidate)
                 changed = True
         return changed
 
@@ -217,30 +176,34 @@ class Reconciler:
             )  # fmt: skip
         return there
 
-    def _restore(self, pane: PaneInfo) -> Literal["restored", "owned", "not_ours"]:
+    def _restore(self, pane: PaneInfo, generation: int) -> Literal["restored", "skip", "not_ours"]:
         """A pane muxtower started whose session is missing, or kept as interrupted while it runs on: its
-        session again, under its own id. Returns "owned" when the pane carries a live muxtower session's
-        marks so callers never fall through and adopt it as an external tmux session."""
+        session again, under its own id. Only "not_ours" allows adoption as an external session."""
         svc = self.service
-        seen = (pane.server or pane.socket, pane.pane_id, pane.pid)
-        cached = self._not_ours.get(seen)
-        if cached is not None and time.monotonic() - cached[0] < ASK_AGAIN_SECONDS:
-            return "owned" if cached[1] else "not_ours"
+        # A cached decision may defer another check, never authorize adoption.
+        seen = (pane.server or pane.socket, pane.pane_id, pane.pid, pane.session_name, pane.command)
+        if time.monotonic() - self._skipped.get(seen, -ASK_AGAIN_SECONDS) < ASK_AGAIN_SECONDS:
+            return "skip"
         marks = svc.tmux.launch_marks(PaneRef(pane.socket, pane.pane_id))
-        session_id = ours(marks) if marks else None
-        runtime = runtime_started(marks.start_command, svc.runtimes) if marks and session_id else None
-        if marks is None or session_id is None or runtime is None:
-            if marks is not None:
-                self._not_ours[seen] = (time.monotonic(), False)
+        if marks is None or marks.session_name != pane.session_name:
+            return "skip"  # gone or changed since the listing
+        session_id = ours(marks)
+        if session_id is None:
+            if not any(rt.config.binary == pane.command for rt in svc.runtimes.values()):
+                self._skipped[seen] = time.monotonic()
             return "not_ours"
         record = svc.repo.get(session_id)
         if record is not None and not record.interrupted_at:
             if record.pane == PaneRef(pane.socket, pane.pane_id):
-                return "owned"  # launch() persisted this exact pane after our `known` snapshot
+                return "skip"  # launch() persisted this exact pane after our `known` snapshot
             # Its record has another pane, which is listed (else it would have been asked for): leave both.
-            self._not_ours[seen] = (time.monotonic(), True)
+            self._skipped[seen] = time.monotonic()
             logger.warning("pane %s carries session %s, which runs in %s", pane.pane_id, session_id, record.pane)
-            return "owned"
+            return "skip"
+        runtime = runtime_started(marks.start_command, svc.runtimes)
+        if runtime is None:
+            self._skipped[seen] = time.monotonic()
+            return "skip"
         server = svc.tmux.server_id(pane.socket)
         if record is None:
             names = svc.names.offered(session_id, "") if svc.names else []
@@ -255,19 +218,21 @@ class Reconciler:
                 account = AccountBinding.model_validate_json(raw_account)
             except ValueError:
                 logger.warning("pane %s has invalid account launch marks", pane.pane_id)
-                return "not_ours"
+                return "skip"
             if account.runtime != runtime.name or (record.account is not None and record.account != account):
                 logger.warning("pane %s has inconsistent account launch marks", pane.pane_id)
-                return "not_ours"
+                return "skip"
             record.account = account
         record.pane, record.tmux_session = PaneRef(pane.socket, pane.pane_id), pane.session_name
         record.server_id, record.interrupted_at = server, None
+        # The token its process holds; a pane an older muxtower started also has it in tmux's environment.
+        held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (HOOK_TOKEN_ENV, MCP_TOKEN_ENV))
+        token = held.get(HOOK_TOKEN_ENV) or marks.env.get(HOOK_TOKEN_ENV)
+        if svc.launch_generation() != generation:
+            return "skip"
         logger.warning(
             "session %s (%s): its pane %s still runs, but its session was missing or interrupted: restored",
             session_id, record.name, pane.pane_id,
         )  # fmt: skip
-        # The token its process holds; a pane an older muxtower started also has it in tmux's environment.
-        held = svc.tmux.agent_env(PaneRef(pane.socket, pane.pane_id), (HOOK_TOKEN_ENV, MCP_TOKEN_ENV))
-        token = held.get(HOOK_TOKEN_ENV) or marks.env.get(HOOK_TOKEN_ENV)
         svc.restore(record, runtime, token, MCP_TOKEN_ENV in held or MCP_TOKEN_ENV in marks.env)
         return "restored"

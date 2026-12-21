@@ -19,6 +19,7 @@ from muxtower.sessions.inline import Finding, inline_images
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 from muxtower.sessions.turn_end import TurnEnd, turn_end
 from muxtower.shared.items import as_shared, output_text
+from muxtower.slash.syntax import command_word
 
 
 @dataclass(frozen=True)
@@ -45,8 +46,7 @@ COMMAND = re.compile(r"<command-name>\s*([^\s<]+)\s*</command-name>")
 # with no reply by design. Told by what Claude Code writes: the command as typed (`<command-name>`), its output (a user
 # message, or a `local_command` system event, that starts with one of LOCAL_OUTPUT), a compaction the owner asked for
 # (a `compact_boundary` not marked `auto`). Only a message a controller sent, of which Claude Code wrote nothing (yet),
-# is taken for one by its words (SLASH: one word after the slash, never a path).
-SLASH = re.compile(r"/[^\s/]+(?:\s|$)")
+# is taken for one by its words (`slash/syntax.py`: one word after the slash, never a path).
 LOCAL_OUTPUT = ("<local-command-stdout", "<local-command-stderr", "<bash-stdout", "<bash-stderr")
 # A `!` line run in Claude Code's shell mode, as it records it: shown as typed.
 BASH_INPUT = re.compile(r"<bash-input>(.*?)</bash-input>", re.DOTALL)
@@ -148,8 +148,9 @@ class ConversationBuilder(Finding):
     _local: set[int] = field(default_factory=set)  # prompts (item seq) that ran a local command: no reply asked
     _last_prompt: int | None = None  # the newest prompt's item seq, while no turn ended since
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
-    _pending_thinking: list[str] = field(default_factory=list)  # buffered thinking-only assistant events
     _background_tasks: dict[str, str] = field(default_factory=dict)  # running background task id -> label
+
+    _pending_thinking: list[str] = field(default_factory=list)  # buffered thinking-only assistant events
 
     def _note_thinking(self, text: str | None) -> None:
         if text and (not self._pending_thinking or self._pending_thinking[-1] != text):
@@ -331,7 +332,7 @@ class ConversationBuilder(Finding):
                 out.append(prompt)
                 self._last_prompt = base
                 # Local unless it expands into a prompt (`_local_command`, on the next message).
-                if commanded or (event.source == "client" and SLASH.match(text)):
+                if commanded or (event.source == "client" and command_word(text, compat=False) is not None):
                     self._local.add(base)
                 if pictures := sum(1 for b in blocks if b.get("type") == "image"):
                     self._images[base] = pictures
@@ -443,7 +444,6 @@ class ConversationBuilder(Finding):
             self._apply_background_task(payload)
 
         elif kind == "result":
-            self._pending_thinking.clear()
             self._last_prompt = None  # its turn ended: what comes later says nothing of it
             ok = payload.get("subtype") == "success" and not payload.get("is_error")
             out.append(

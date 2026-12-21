@@ -152,12 +152,23 @@ class McpTools:
         concierge = self.concierge.session_id if self.concierge else None
         return concierge is not None and caller.session_id == concierge and not self.is_node()
 
+    def _starting(self, caller: Caller) -> bool:
+        pending = self.concierge.starts.pending.session_id if self.concierge else None
+        return pending is not None and pending == caller.session_id
+
     def listed(self, caller: Caller) -> list[Tool]:
-        """The tools `caller` sees: everyone's, and the concierge's own after them for the concierge."""
-        mine = list(self.concierge_tools.values()) if self.is_concierge(caller) else []
-        return [t for t in [*self.tools.values(), *mine] if self.find(t.name, caller) is not None]
+        """Clients can cache discovery while tmux still checks startup. Read pending first so a promotion
+        between reads cannot return an ordinary session's list. Only find() authorizes a call."""
+        concierge = (self._starting(caller) and not self.is_node()) or self.is_concierge(caller)
+        ordinary = caller.session_id is not None and not concierge
+        tools = [t for t in self.tools.values() if ordinary or not t.sessions_only]
+        if concierge:
+            tools.extend(self.concierge_tools.values())
+        return tools
 
     def find(self, name: str, caller: Caller) -> Tool | None:
+        if self._starting(caller):
+            return None
         if tool := self.tools.get(name):
             if tool.sessions_only and (not caller.session_id or self.is_concierge(caller)):
                 return None

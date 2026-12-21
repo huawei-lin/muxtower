@@ -5,7 +5,7 @@ are read from there again when asked (`found_in`), never kept with the conversat
 from collections.abc import Iterable
 from typing import Any
 
-from muxtower.sessions.images import IMAGE_TOOLS, MEDIA_TYPES, is_video, same_media_path
+from muxtower.sessions.images import IMAGE_TOOLS, MEDIA_TYPES, is_video
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, MediaKind, MediaRef, MediaSource
 
 Inline = tuple[str, str]  # (media type as the block says, base64)
@@ -51,7 +51,7 @@ def with_files(item: ConversationItem, paths: Iterable[str]) -> ConversationItem
         path = raw.strip()
         if path[:8].lower() == "file:///":
             path = path[7:]
-        if not path or any(same_media_path(existing, path) for existing in existing_paths):
+        if not path or path in existing_paths:
             continue
         existing_paths.append(path)
         extra_refs.append(

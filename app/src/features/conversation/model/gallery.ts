@@ -1,5 +1,6 @@
 import type { ConversationItem, MediaRef, SharedFile } from '@/lib/api/types'
 import { mediaKind, type MediaKind } from '@/lib/media'
+import type { Row } from './rows'
 
 /** One thing the conversation's gallery shows large, a picture or a video: a file an item names
  *  (`ConversationItem.media`, `from: 'file'`, by its path as written), an image inside a tool's result
@@ -9,24 +10,17 @@ import { mediaKind, type MediaKind } from '@/lib/media'
 export type GalleryMedia = { key: string; kind: MediaKind; name: string; description?: string } & (
   | { from: 'path'; path: string }
   | { from: 'file'; path: string }
-  | { from: 'inline'; seq: number; index: number }
+  | { from: 'inline'; seq: number; index: number; inlineId?: string }
   | { from: 'shared'; file: SharedFile }
 )
 
 const baseName = (path: string) => path.split('/').pop() ?? path
-
-const IMAGE_READ_TOOLS = new Set(['Read', 'read_file', 'view_image'])
 
 function normMediaPath(path: string): string {
   let p = path.trim()
   if (p.slice(0, 8).toLowerCase() === 'file:///') p = p.slice(7)
   while (p.startsWith('./')) p = p.slice(2)
   return p
-}
-
-function isAbsoluteMediaPath(path: string): boolean {
-  const p = normMediaPath(path)
-  return p.startsWith('/') || p.startsWith('~/')
 }
 
 /** Whether two local media paths refer to the same file (exact match after normalization, or a relative path
@@ -52,48 +46,6 @@ export function mediaPathMatches(path: string, targets: ReadonlySet<string>): bo
   return false
 }
 
-/** Deduplicates media entries in order, collapsing equivalent local paths (preferring the absolute/`~/` path). */
-export function dedupeMedia(list: GalleryMedia[]): GalleryMedia[] {
-  const out: GalleryMedia[] = []
-  const byKey = new Set<string>()
-  for (const item of list) {
-    if (byKey.has(item.key)) continue
-    if (item.from === 'file' || item.from === 'path') {
-      const idx = out.findIndex((m) => (m.from === 'file' || m.from === 'path') && sameMediaPath(m.path, item.path))
-      if (idx >= 0) {
-        const prev = out[idx]!
-        if ((prev.from === 'file' || prev.from === 'path') && isAbsoluteMediaPath(item.path) && !isAbsoluteMediaPath(prev.path)) {
-          byKey.delete(prev.key)
-          byKey.add(item.key)
-          out[idx] = item
-        }
-        continue
-      }
-    }
-    byKey.add(item.key)
-    out.push(item)
-  }
-  return out
-}
-
-/** Local file paths shown by a conversation item (used to avoid repeating a tool run's images on the next reply). */
-export function itemMediaPaths(item: ConversationItem): Set<string> {
-  const paths = new Set<string>()
-  for (const m of itemMedia(item)) if (m.from === 'file' || m.from === 'path') paths.add(m.path)
-  return paths
-}
-
-/** Whether a tool call's inline image is already shown by one of `skipPaths` (e.g. `Read` / `view_image` on a
- *  path the immediately following reply shows). */
-export function toolInlineDuplicates(tool: ConversationItem, skipPaths: ReadonlySet<string>): boolean {
-  if (!skipPaths.size || !tool.tool_name || !IMAGE_READ_TOOLS.has(tool.tool_name) || !tool.text) return false
-  for (const target of skipPaths) {
-    const clean = normMediaPath(target)
-    if (clean && tool.text.includes(clean)) return true
-  }
-  return false
-}
-
 export const pathMedia = (path: string): GalleryMedia => ({
   key: path,
   from: 'path',
@@ -110,7 +62,8 @@ export function refMedia(seq: number, ref: MediaRef, itemKind?: ConversationItem
     return { key: `file:${ref.path}`, from: 'file', path: ref.path, kind, name: baseName(ref.path), description: ref.path }
   if (ref.source === 'inline' && typeof ref.index === 'number')
     return {
-      key: `inline:${seq}:${ref.index}`,
+      key: `inline:${seq}:${ref.index}${ref.inline_id == null ? '' : ':' + ref.inline_id}`,
+      inlineId: ref.inline_id ?? undefined,
       from: 'inline',
       seq,
       index: ref.index,
@@ -136,32 +89,59 @@ export function sharedMedia(file: SharedFile): GalleryMedia | null {
 /** The daemon no longer keeps it (`expires_at` passed): the item stays, the file is gone. */
 export const isExpired = (file: SharedFile, now = Date.now()) => Date.parse(file.expires_at) <= now
 
-/** Every picture and video a conversation shows, in its order, each once: what its items show and the files
- *  its agent shared (not those already expired; those that cannot show go once known: `withoutKeys`). */
-export function conversationMedia(items: ConversationItem[], now = Date.now()): GalleryMedia[] {
-  const collected: GalleryMedia[] = []
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!
-    let nextReplyPaths: Set<string> | undefined
-    if (item.kind === 'tool' && item.tool_name && IMAGE_READ_TOOLS.has(item.tool_name)) {
-      for (let j = i + 1; j < items.length; j++) {
-        const later = items[j]!
-        if (later.kind === 'tool') continue
-        if (later.kind === 'reply') nextReplyPaths = itemMediaPaths(later)
-        break
-      }
-    }
-    const skipInline = nextReplyPaths ? toolInlineDuplicates(item, nextReplyPaths) : false
+/** Compare only within a row and its following reply. Keep the original spelling for authorization.
+ *  Removing ./ must never turn a relative path into an absolute or home-relative one. */
+function rowKey(media: GalleryMedia): string {
+  if (media.from !== 'file' || !media.path.startsWith('./')) return media.key
+  let at = 2
+  while (media.path.startsWith('./', at)) at += 2
+  const rest = media.path.slice(at)
+  return !rest || rest.startsWith('/') || rest.startsWith('~/') ? media.key : `file:${rest}`
+}
+
+/** A tool run leaves repeated files to its immediately following reply. Inline results are snapshots,
+ *  independent of the file's current contents, even if the call names that file. */
+export function rowMedia(items: ConversationItem[], followingReply?: ConversationItem): GalleryMedia[] {
+  if (!followingReply && items.length === 1) {
+    const item = items[0]!
+    if (!item.media?.length && !item.images?.length) return []
+  }
+  const seen = new Set(followingReply ? itemMedia(followingReply).map(rowKey) : [])
+  const out: GalleryMedia[] = []
+  for (const item of items) {
     for (const media of itemMedia(item)) {
-      if (media.from === 'inline' && skipInline) continue
-      collected.push(media)
-    }
-    if (item.kind === 'shared' && item.shared && !isExpired(item.shared, now)) {
-      const media = sharedMedia(item.shared)
-      if (media) collected.push(media)
+      const key = rowKey(media)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(media)
     }
   }
-  return dedupeMedia(collected)
+  return out
+}
+
+export function nextReply(next?: Row): ConversationItem | undefined {
+  return next?.kind === 'item' && next.item.kind === 'reply' ? next.item : undefined
+}
+
+/** The same thumbnails in row order, including folded groups, each key once. */
+export function conversationMedia(rows: Row[], now = Date.now()): GalleryMedia[] {
+  const out = new Map<string, GalleryMedia>()
+  function collect(group: Row[]) {
+    group.forEach((row, i) => {
+      if (row.kind === 'team') return collect(row.group.rows)
+      if (row.kind === 'next') return
+      if (row.kind === 'item' && row.item.kind === 'shared') {
+        const file = row.item.shared
+        const media = file && !isExpired(file, now) && sharedMedia(file)
+        if (media) out.set(media.key, media)
+        return
+      }
+      const list = row.kind === 'tools' ? rowMedia(row.items, nextReply(group[i + 1])) : rowMedia([row.item])
+      for (const media of list) if (!out.has(media.key)) out.set(media.key, media)
+    })
+  }
+  collect(rows)
+  return [...out.values()]
 }
 
 /** The gallery without what cannot show (`unshown`, by key: gone, too large, not media, its machine away):

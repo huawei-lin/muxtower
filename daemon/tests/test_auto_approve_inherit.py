@@ -96,7 +96,13 @@ def test_sub_session_with_incapable_runtime_skips_auto_approve_cleanly(hub: Hub)
     assert view["can_auto_approve"] is False and view["auto_approve"] is False
 
 
-def test_bypass_parent_inherits_permission_mode_transitively_and_across_runtimes(hub: Hub) -> None:
+def test_bypass_parent_inherits_permission_mode_transitively_and_across_runtimes(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.hooks import agy_install
+
+    monkeypatch.setenv("HOME", str(hub.tmp_path))
+    agy_install.configure("mcp", False, hub.tmp_path / "state")
     dangerous_by_runtime = {
         name: next(m.id for m in rt.config.permission_modes if m.dangerous)
         for name, rt in hub.app.state.sessions.runtimes.items()

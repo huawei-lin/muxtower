@@ -31,28 +31,32 @@ export interface StageMetrics {
 }
 
 /** Measures the viewport stage and untransformed content box for focal-point zooming and pan clamping. */
-export function measureStage(stage: HTMLElement | null, content: HTMLElement | null): StageMetrics | null {
-  if (!stage) return null
+export function measureStage(stage: HTMLElement, image: HTMLImageElement, scale: number): StageMetrics {
   const rect = stage.getBoundingClientRect()
-  const stageWidth = stage.clientWidth || rect.width
-  const stageHeight = stage.clientHeight || rect.height
-  if (stageWidth <= 0 || stageHeight <= 0) return null
+  const box = image.getBoundingClientRect()
+  // object-contain may leave space inside the element. Only the painted pixels can cover the stage.
+  let width = box.width / scale
+  let height = box.height / scale
+  if (image.naturalWidth && image.naturalHeight) {
+    const ratio = Math.min(width / image.naturalWidth, height / image.naturalHeight)
+    width = image.naturalWidth * ratio
+    height = image.naturalHeight * ratio
+  }
   return {
-    stageWidth,
-    stageHeight,
+    stageWidth: rect.width,
+    stageHeight: rect.height,
     stageCenterX: rect.left + rect.width / 2,
     stageCenterY: rect.top + rect.height / 2,
-    contentWidth: content ? content.offsetWidth : 0,
-    contentHeight: content ? content.offsetHeight : 0,
+    contentWidth: width,
+    contentHeight: height,
   }
 }
 
 /** Clamps pan translation so a zoomed image cannot be dragged out of the stage when layout sizes are known. */
-export function clampPan(scale: number, x: number, y: number, metrics: StageMetrics | null): { x: number; y: number } {
+export function clampPan(scale: number, x: number, y: number, metrics: StageMetrics): { x: number; y: number } {
   if (scale <= MIN_ZOOM) return { x: 0, y: 0 }
-  if (!metrics) return { x, y }
   const { stageWidth, stageHeight, contentWidth, contentHeight } = metrics
-  if (stageWidth <= 0 || stageHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) return { x, y }
+  if (stageWidth <= 0 || stageHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) return { x: 0, y: 0 }
   const maxX = Math.max(0, (contentWidth * scale - stageWidth) / 2)
   const maxY = Math.max(0, (contentHeight * scale - stageHeight) / 2)
   return {
@@ -67,55 +71,14 @@ export function zoomAtPoint(
   nextScale: number,
   startFocal: { x: number; y: number },
   currentFocal: { x: number; y: number },
-  metrics: StageMetrics | null,
-  maxScale = MAX_ZOOM,
+  metrics: StageMetrics,
 ): ZoomTransform {
-  const scale = Math.min(maxScale, Math.max(MIN_ZOOM, nextScale))
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScale))
   if (scale <= MIN_ZOOM) return IDENTITY_ZOOM
-  if (!metrics) return { scale, x: base.x, y: base.y }
   const u = (startFocal.x - metrics.stageCenterX - base.x) / base.scale
   const v = (startFocal.y - metrics.stageCenterY - base.y) / base.scale
   const rawX = currentFocal.x - metrics.stageCenterX - scale * u
   const rawY = currentFocal.y - metrics.stageCenterY - scale * v
   const clamped = clampPan(scale, rawX, rawY, metrics)
   return { scale, x: clamped.x, y: clamped.y }
-}
-
-/**
- * Prevents mobile browsers (especially iOS Safari) from hijacking two-finger pinch gestures on an image stage
- * into page-level zoom or scroll cancellation, and forwards trackpad pinch (`wheel` with `ctrlKey`).
- */
-export function guardStageGestures(
-  el: HTMLElement,
-  opts: {
-    isZoomed: () => boolean
-    isVideoTarget?: (target: EventTarget | null) => boolean
-    onWheelZoom: (factor: number, clientX: number, clientY: number) => void
-  },
-): () => void {
-  const onTouchMove = (e: TouchEvent) => {
-    if (opts.isVideoTarget?.(e.target)) return
-    if ((e.touches.length >= 2 || opts.isZoomed()) && e.cancelable) e.preventDefault()
-  }
-  const onGesture = (e: Event) => {
-    if (opts.isVideoTarget?.(e.target)) return
-    if (e.cancelable) e.preventDefault()
-  }
-  const onWheel = (e: WheelEvent) => {
-    if (opts.isVideoTarget?.(e.target)) return
-    if (!e.deltaY || !Number.isFinite(e.deltaY) || e.defaultPrevented || e.altKey || e.metaKey) return
-    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
-    if (e.cancelable) e.preventDefault()
-    opts.onWheelZoom(wheelZoomFactor(e), e.clientX, e.clientY)
-  }
-  el.addEventListener('touchmove', onTouchMove, { passive: false })
-  el.addEventListener('gesturestart', onGesture, { passive: false })
-  el.addEventListener('gesturechange', onGesture, { passive: false })
-  el.addEventListener('wheel', onWheel, { passive: false })
-  return () => {
-    el.removeEventListener('touchmove', onTouchMove)
-    el.removeEventListener('gesturestart', onGesture)
-    el.removeEventListener('gesturechange', onGesture)
-    el.removeEventListener('wheel', onWheel)
-  }
 }

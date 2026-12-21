@@ -29,7 +29,7 @@ def _reasoning(item: dict[str, Any]) -> str:
             parts = [
                 str(p.get("text") or "").strip() if isinstance(p, dict) else str(p).strip()
                 for p in field
-                if isinstance(p, (str, dict))
+                if isinstance(p, str | dict)
             ]
             if text := "\n\n".join(p for p in parts if p):
                 return text

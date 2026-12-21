@@ -198,12 +198,10 @@ class HubClient:
             backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
             if not incompatible:
                 if self._connected_at is not None:
-                    logger.info(
-                        "lost link to %s (%s); reconnecting in %.1fs", joined.url, self.error or "closed", delay
-                    )
+                    logger.info("lost hub link, reconnecting in %.1fs", delay)
                     last_logged_error = self.error
                 elif self.error != last_logged_error:
-                    logger.info("hub link to %s failed (%s); retrying in %.1fs", joined.url, self.error, delay)
+                    logger.info("hub link failed, retrying in %.1fs", delay)
                     last_logged_error = self.error
             try:
                 await asyncio.wait_for(self._wake.wait(), delay)

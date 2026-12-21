@@ -1,4 +1,4 @@
-"""Inbox items as text for an agent: about one line each, with ids and versions (`read_inbox`, the nudge)."""
+"""Todo items for the concierge, with ids and versions. Never used in automatic reminders."""
 
 from muxtower.inbox.models import InboxItem, OnDue
 

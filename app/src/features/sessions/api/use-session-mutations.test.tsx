@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
+import { attachmentDraft, emptyDraft, saveAttachments } from '@/lib/attachment-drafts'
 import { daemonKey } from '@/lib/query'
 import { addDaemon } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -11,6 +12,12 @@ import { useArchiveSession, useCreateSession } from './use-session-mutations'
 
 it('archives a session on its daemon and reloads the list', async () => {
   const daemon = addDaemon()
+  const key = `${daemon.id}/s1`
+  const upload = new AbortController()
+  saveAttachments(key, {
+    ...emptyDraft(),
+    files: [{ key: 'test', file: new File(['data'], 'report.txt'), status: 'uploading', sent: 0, upload }],
+  })
   let archived = false
   server.use(
     http.post(`${DAEMON_URL}/v1/sessions/s1/archive`, () => {
@@ -26,6 +33,8 @@ it('archives a session on its daemon and reloads the list', async () => {
   result.current.mutate()
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(archived).toBe(true)
+  expect(upload.signal.aborted).toBe(true)
+  expect(attachmentDraft(key)).toBeUndefined()
   expect(queryClient.getQueryState(daemonKey(daemon.id, 'sessions'))?.isInvalidated).toBe(true)
 })
 

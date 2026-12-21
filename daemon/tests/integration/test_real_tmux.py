@@ -330,11 +330,12 @@ def test_a_long_first_prompt_arrives_whole_and_an_agent_that_exits_at_once_is_an
     socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
     tmux = TmuxCli()
     try:
-        pane = tmux.new_session(socket, "prompt", str(tmp_path), ["python3", "-c", write, "--", prompt], {}, 120, 40)
+        env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}
+        pane = tmux.new_session(socket, "prompt", str(tmp_path), ["python3", "-c", write, "--", prompt], env, 120, 40)
         assert tmux.started(pane) is None
         assert json.loads(out.read_text()) == ["--", prompt]
         failing = ["sh", "-c", "sleep 0.2; echo 'Error: Invalid MCP configuration'; exit 1"]
-        pane = tmux.new_session(socket, "fails", str(tmp_path), failing, {}, 120, 40)
+        pane = tmux.new_session(socket, "fails", str(tmp_path), failing, env, 120, 40)
         assert tmux.started(pane) == "Error: Invalid MCP configuration"
         assert all(p.session_name != "fails" for p in tmux.list_panes(socket))  # closed
     finally:
@@ -435,8 +436,6 @@ def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(tmp_
 
 
 def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_path: Path) -> None:
-    import signal
-
     socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
     runtimes = tmp_path / "config" / "runtimes"
     runtimes.mkdir(parents=True)
@@ -453,6 +452,7 @@ def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_pat
         },
     )
     app = create_app(settings, run_loops=False)
+    app.state.monitor.processes = None  # only the test shells, no agent discovery
     client = TestClient(app)
     _, token = app.state.tokens.create("test")
     auth = {"Authorization": f"Bearer {token}"}
@@ -463,14 +463,13 @@ def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_pat
 
         # Verify remain-on-exit failed was applied on the launched pane.
         opt = subprocess.run(
-            ["tmux", "-L", socket, "show-options", "-w", "-v", "-t", killed["tmux_pane"], "remain-on-exit"],
+            ["tmux", "-L", socket, "show-options", "-p", "-v", "-t", killed["tmux_pane"], "remain-on-exit"],
             capture_output=True, text=True, check=True,
         ).stdout.strip()  # fmt: skip
         assert opt == "failed"
 
         # Simulate OOM SIGKILL on the first session and normal exit 0 on the second.
-        panes = {p.pane_id: p for p in app.state.sessions.tmux.list_panes(socket)}
-        os.kill(panes[killed["tmux_pane"]].pid, signal.SIGKILL)
+        client.post(f"/v1/sessions/{killed['id']}/input", json={"text": "kill -9 $$", "enter": True}, headers=auth)
         client.post(f"/v1/sessions/{clean['id']}/input", json={"text": "exit 0", "enter": True}, headers=auth)
 
         deadline = time.monotonic() + 5
@@ -485,6 +484,107 @@ def test_sigkilled_session_is_kept_interrupted_and_clean_exit_is_dropped(tmp_pat
 
         assert app.state.sessions.tmux.list_panes(socket) == []  # dead pane cleaned up
         assert [s.id for s in app.state.recovery.interrupted()] == [killed["id"]]
+    finally:
+        _drop(socket)
+
+
+def test_dead_pane_cleanup_checks_inside_tmux_after_a_respawn(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        env = {"MUXTOWER_SESSION_ID": "0a1b2c3d4e5f"}
+        ref = tmux.new_session(socket, "mxt-0a1b2c3d", str(tmp_path), ["sh"], env, 80, 24)
+        live = tmux.pane_info(ref)
+        assert live and not live.dead
+        tmux.keep_failed(live)
+        tmux.send_text(ref, "exit 1")
+        tmux.send_key(ref, "Enter")
+        deadline = time.monotonic() + 5
+        while not ((dead := tmux.pane_info(ref)) and dead.dead):
+            assert time.monotonic() < deadline, "exit not retained"
+            time.sleep(0.05)
+        assert dead.dead_status == 1
+        for stale in (replace(dead, server_id="1:2"), replace(dead, session_id="other"), replace(dead, pid=1)):
+            tmux.discard_dead(stale)
+            assert tmux.pane_info(ref) == dead
+        subprocess.run(["tmux", "-L", socket, "respawn-pane", "-t", ref.pane_id, "sleep", "30"], check=True)
+        tmux.discard_dead(dead)
+        replacement = tmux.pane_info(ref)
+        assert replacement and not replacement.dead
+    finally:
+        _drop(socket)
+
+
+def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None:
+    from muxtower.infra.tmux import TmuxCli
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        for name, mark in (("unmarked", ""), ("replaced", "0a1b2c3d4e5f")):
+            ref = tmux.new_session(socket, name, str(tmp_path), ["sh"], {"MUXTOWER_SESSION_ID": mark}, 80, 24)
+            if mark:
+                subprocess.run(["tmux", "-L", socket, "respawn-pane", "-k", "-t", ref.pane_id, "sh"], check=True)
+            tmux.send_text(ref, "exit 1")
+            tmux.send_key(ref, "Enter")
+            deadline = time.monotonic() + 5
+            while not ((dead := tmux.pane_info(ref)) and dead.dead):
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert tmux.started(ref) is not None
+            assert tmux.pane_info(ref) == dead
+    finally:
+        _drop(socket)
+
+
+@pytest.mark.parametrize("width", [46, 150])
+def test_goal_and_timer_in_terminal_status_only(width: int) -> None:
+    from muxtower.runtimes.spec import load_runtimes
+
+    socket = f"mxt-goal-{uuid.uuid4().hex[:8]}"
+    runtime = load_runtimes(None)["antigravity"]
+    rule = "─" * (width - 2)
+    screen = (
+        "  ● Goal: Past\n  ● 1m timer running\n"
+        f"{rule}\n> /goal paused\n{rule}\n"
+        "  ● \x1b[1mGoal: Build “版本” µ∆√\x1b[0m\n  ● [10:05:45] 16m timer running\n"
+        f"{rule}\n? for shortcuts"
+    )
+    cmd = ["tmux", "-L", socket]
+    try:
+        subprocess.run(
+            [
+                *cmd,
+                "-f",
+                "/dev/null",
+                "new-session",
+                "-d",
+                "-x",
+                str(width),
+                "-y",
+                "20",
+                "--",
+                "sh",
+                "-c",
+                'printf "%s" "$1"; exec sleep 15',
+                "sh",
+                screen,
+            ],
+            check=True,
+        )
+        deadline = time.monotonic() + 5
+        while True:
+            capture = subprocess.check_output([*cmd, "capture-pane", "-p"], text=True)
+            if "? for shortcuts" in capture:
+                break
+            assert time.monotonic() < deadline, capture
+            time.sleep(0.05)
+        assert runtime.footer_status(capture) == ("Build “版本” µ∆√", None)
+        assert runtime.background_tasks_of(capture) == ["[10:05:45] 16m timer running"]
     finally:
         _drop(socket)
 

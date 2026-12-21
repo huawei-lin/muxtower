@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from './api/types'
-import { CONFIRM_MS, GRACE_MS, confirmed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
+import { CONFIRM_MS, GRACE_MS, confirmed, isUnechoed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
 
 const prompt = (seq: number, text: string): ConversationItem => ({ seq, kind: 'prompt', text })
 const reply = (seq: number): ConversationItem => ({ seq, kind: 'reply', text: 'ok' })
@@ -57,12 +57,38 @@ describe('confirmed', () => {
     expect(confirmed(sent, [prompt(1, 'hi'), prompt(2, 'hi')])).toEqual(new Map())
   })
 
-  it('confirms a prompt even when the agent strips invisible format/control characters or normalizes Unicode', () => {
-    const quotedWithStrut = '> 左半边用正向（\n> 𝑧\n> 𝑡\n> \u200b\n> 往后连跳\n\n所以这里是要做多次 flow？'
-    const recordedClean = '> 左半边用正向（\n> 𝑧\n> 𝑡\n> \n> 往后连跳\n\n所以这里是要做多次 flow？'
-    expect(confirmed([message('a', quotedWithStrut, 0)], [prompt(1, recordedClean)])).toEqual(new Map([['a', 1]]))
-    // BOM / zero-width joiners / NFD vs NFC normalization
-    expect(confirmed([message('b', '\ufeffcafe\u0301\u200c', 0)], [prompt(2, 'caf\u00e9')])).toEqual(new Map([['b', 2]]))
+  it('accepts stripped math struts only on otherwise blank quote lines', () => {
+    const quoted = '> 𝑧\n> 𝑡\n> \u200b\n> next\n\nquestion?'
+    const clean = quoted.replace('\u200b', '')
+    const sent = [message('a', quoted, 1)]
+    expect(confirmed(sent, [prompt(2, clean)])).toEqual(new Map([['a', 2]]))
+    expect(confirmed(sent, [prompt(1, clean)])).toEqual(new Map())
+    expect(confirmed(sent, [prompt(2, clean + '[Image #1]')])).toEqual(new Map())
+    expect(confirmed([message('b', '\u200b', 0)], [prompt(1, '')])).toEqual(new Map())
+  })
+
+  it('preserves meaningful Unicode and control characters', () => {
+    for (const char of ['\u200b', '\u200c', '\u200d', '\u2060', '\u2067', '\u202e', '\u0001', '\u00ad']) {
+      expect(confirmed([message('a', '> a' + char + 'b', 0)], [prompt(1, '> ab')])).toEqual(new Map())
+      expect(confirmed([message('a', '> ' + char, 0)], [prompt(1, '>')])).toEqual(new Map())
+    }
+    expect(confirmed([message('a', 'cafe\u0301', 0)], [prompt(1, 'café')])).toEqual(new Map())
+  })
+
+  it('reserves later exact echoes before considering earlier relaxed ones', () => {
+    const text = '> x\n> \u200b\n> y'
+    for (const earlier of [text.replace('\u200b', ''), text + ' ', '[Pasted text #1]']) {
+      expect(confirmed([message('a', text, 0)], [prompt(1, earlier), prompt(2, text)])).toEqual(new Map([['a', 2]]))
+    }
+  })
+
+  it('leaves ambiguous struts and placeholders pending and takes identical sends in order', () => {
+    const one = message('a', '> x\n> \u200b\n> y', 0)
+    const two = message('b', '> x\n> \u200b\u200b\n> y', 0)
+    const clean = prompt(1, '> x\n>\n> y')
+    expect(confirmed([one, two], [clean])).toEqual(new Map())
+    expect(confirmed([one, two], [prompt(1, '[Pasted text #1]')])).toEqual(new Map())
+    expect(confirmed([one, { ...one, id: 'b' }], [clean])).toEqual(new Map([['a', 1]]))
   })
 })
 
@@ -126,6 +152,16 @@ it('a conversation started again: the slash commands sent before it was first se
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('isUnechoed: a slash command or a line starting with a declared shell prefix, told by its own words', () => {
+  expect(isUnechoed('/compact')).toBe(true)
+  expect(isUnechoed(' /model opus')).toBe(true)
+  expect(isUnechoed('!ls', ['!'])).toBe(true)
+  expect(isUnechoed('!ls')).toBe(false) // no prefix declared: a prompt
+  expect(isUnechoed('/tmp/a.md is the file', ['!'])).toBe(false) // a path is no command
+  expect(isUnechoed('run it! now', ['!'])).toBe(false)
+  expect(isUnechoed('x', [''])).toBe(false)
 })
 
 it('confirms image-only, image+text, and file-attached outgoing messages across agent prompt formats', () => {

@@ -199,8 +199,7 @@ def test_a_hub_and_a_node_of_either_age_change_launch_settings_over_the_link(
 def test_trigger_start_modes_come_from_each_runtimes_toml(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
     view = _views(app)["triggers.start_mode"]
-    expected = {"antigravity": "auto", "claude-code": "auto", "codex": "on-request"}
-    assert view.default == expected and view.value == view.default
+    assert view.default == {"claude-code": "auto", "codex": "on-request"} and view.value == view.default
     client, auth = _client(app)
     modes = {m["runtime"]: m for m in client.get("/v1/triggers/start-modes", headers=auth).json()}
     assert modes["claude-code"]["configured"] == "auto" and modes["opencode"]["configured"] is None

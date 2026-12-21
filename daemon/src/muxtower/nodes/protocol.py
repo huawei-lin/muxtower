@@ -55,8 +55,10 @@ METHOD_SINCE = {
     "interrupt": 6,
     "session_usage": 7,
     "fresh_start": 8,
-    "list_folders": 9, "side_chat_ask": 9, "file": 9,
+    "side_chat": 9,
+    "list_folders": 9,
     "fork": 10,
+    "file": 10,
 }  # fmt: skip
 PROTOCOL = 10
 assert PROTOCOL == max(METHOD_SINCE.values())
@@ -73,8 +75,8 @@ METHODS = frozenset({
     "settings", "set_settings", "mint_token", "revoke_token", "names", "default_folder", "ended_bridges",
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
-    "resolve_unsent", "interrupt", "session_usage", "fresh_start",
-    "list_folders", "side_chat_ask", "file", "fork",
+    "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat",
+    "list_folders", "fork", "file",
 })  # fmt: skip
 
 
@@ -102,7 +104,7 @@ HUB_METHODS = frozenset({
     "team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands",
     "team_trust",
 })  # fmt: skip
-TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook"})
+TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook", "add_todo"})
 # An agent's own triggers (`triggers/tools.py`), kept on the hub.
 TRIGGER_TOOLS = frozenset({"create_trigger", "list_triggers", "change_trigger"})
 # Tools that list or start sessions on every machine: a node asks its hub, which sees them all (`mcp/reach.py`).

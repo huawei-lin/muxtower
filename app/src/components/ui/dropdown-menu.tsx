@@ -1,6 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, type LucideIcon } from 'lucide-react'
-import { createContext, useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ariaKeys, menuKeyChords } from '@/lib/shortcuts'
 import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -139,12 +139,18 @@ export function DropdownMenuContent({
 
 /** An item's text: its label on one line, and under it, quieter, what it is now (`detail`: a role, a
  *  value), each cut with an ellipsis where too long, and shown whole at once when pointed at or focused. */
-function ItemText({ label, detail }: { label: ReactNode; detail?: ReactNode }) {
+function ItemText({ label, detail, ids }: { label: ReactNode; detail?: ReactNode; ids?: { label: string; detail: string } }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <Truncated>{label}</Truncated>
+      {ids ? (
+        <span id={ids.label} className="flex min-w-0">
+          <Truncated>{label}</Truncated>
+        </span>
+      ) : (
+        <Truncated>{label}</Truncated>
+      )}
       {detail ? (
-        <span data-detail className="flex min-w-0 text-xs text-fg-muted">
+        <span id={ids?.detail} data-detail className="flex min-w-0 text-xs text-fg-muted">
           <Truncated>{detail}</Truncated>
         </span>
       ) : null}
@@ -196,10 +202,27 @@ export function DropdownMenuCheckboxItem({ className, children, ...props }: Comp
   )
 }
 
-export function DropdownMenuRadioItem({ className, children, ...props }: ComponentProps<typeof Menu.RadioItem>) {
+/** A choice among several: its text (`children`, with a `detail` line under it, as `DropdownMenuItem`'s), and a
+ *  check at its end while it is the one chosen. Its label is its name and the detail its description, so a screen
+ *  reader says the choice first and it is found by its label. */
+export function DropdownMenuRadioItem({
+  className,
+  children,
+  detail,
+  ...props
+}: ComponentProps<typeof Menu.RadioItem> & { detail?: ReactNode }) {
+  const id = useId()
+  const ids = { label: `${id}-label`, detail: `${id}-detail` }
   return (
-    <Menu.RadioItem className={cn(item, className)} {...props}>
-      {children}
+    <Menu.RadioItem
+      className={cn(item, className)}
+      aria-labelledby={detail ? ids.label : undefined}
+      aria-describedby={detail ? ids.detail : undefined}
+      // Typeahead by the label alone, never the detail's words.
+      textValue={detail && typeof children === 'string' ? children : undefined}
+      {...props}
+    >
+      {detail ? <ItemText label={children} detail={detail} ids={ids} /> : children}
       <Menu.ItemIndicator className="ml-auto">
         <Check />
       </Menu.ItemIndicator>

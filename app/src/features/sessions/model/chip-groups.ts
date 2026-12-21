@@ -95,6 +95,3 @@ export function inChip(entry: SessionEntry, chip: ChipMembers, places: Belonging
   const role = chip.roles?.length ? roleKeyOf(entry.session) : null
   return role !== null && chip.roles!.includes(role)
 }
-
-/** Whether a chip picks sessions by role: its rows then say which project each is in. */
-export const byRole = (chip: ChipMembers | null | undefined) => Boolean(chip?.roles?.length)

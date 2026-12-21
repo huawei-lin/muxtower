@@ -344,3 +344,22 @@ last_lines = 10
     done_view = app.state.directory.get(created.id)
     assert done_view.state == AgentState.IDLE
     assert done_view.background_tasks == []
+
+
+def test_goal_is_only_read_below_the_prompt_and_never_pins_busy(app, tmux, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from muxtower.sessions.models import CreateSession
+
+    session = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path)))
+    pane = next(iter(tmux.panes.values()))
+    rule = "─" * 42
+    draft = f"  /goal active\n{rule}\n❯ /goal paused\n{rule}\n"
+    for footer, expected, tasks in [
+        ("  ⏵⏵ auto mode on · /goal active · 1 timer", "active", ["1 timer"]),
+        ("  /goal paused · ↓ to manage", "paused", []),
+        ("  ? for shortcuts", None, []),
+    ]:
+        pane.screen = draft + footer
+        app.state.monitor.tick()
+        view = app.state.directory.get(session.id)
+        assert view.goal == expected
+        assert view.background_tasks == tasks and view.state != AgentState.BUSY

@@ -8,8 +8,10 @@ import { safeJSONStorage } from '@/lib/safe-storage'
 import type { SessionRef } from './model/chip-switch'
 
 interface ListPrefs {
-  /** How the list is grouped when the URL does not say. */
-  group: GroupBy
+  /** How the list is grouped when the URL does not say, as chosen in its menu; null until chosen
+   *  (`DEFAULT_GROUP` then). Read through `groupOf`: a value an older app wrote is taken as it means, never
+   *  rewritten. */
+  group: GroupBy | string | null
   setGroup: (group: GroupBy) => void
   /** Devices whose folders are folded away in the sidebar. */
   folded: string[]
@@ -28,7 +30,7 @@ const toggle = (list: string[], item: string) => (list.includes(item) ? list.fil
 export const useListPrefs = create<ListPrefs>()(
   persist(
     (set) => ({
-      group: 'status',
+      group: null,
       setGroup: (group) => set({ group }),
       folded: [],
       toggleFolded: (device) => set((s) => ({ folded: toggle(s.folded, device) })),

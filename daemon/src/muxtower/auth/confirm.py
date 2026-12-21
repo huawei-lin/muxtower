@@ -2,7 +2,7 @@
 (`auth/latch.py`): a pairing code, joining or leaving a hub, revoking a device. Any process of the owner's can read
 the command's token, an agent's too, and each of these would hand out or take away the owner's own access.
 
-Asked, it waits (`CONFIRM_SECONDS`): one Inbox item and a push say what it does (a pairing code's own code, so the
+Asked, it waits (`CONFIRM_SECONDS`): one Todo item and a push say what it does (a pairing code's own code, so the
 owner matches it to the terminal) and to allow it only when at this machine's terminal now. A device allows it (it
 is done then, by the daemon) or denies it; the command reads how it went. Kept in memory: a restart forgets what
 waits, and the command is told to ask again."""
@@ -58,7 +58,7 @@ class CliConfirmation(BaseModel):
 class _Asked:
     view: CliConfirmation
     do: Callable[[], object]
-    item: int | None = None  # its Inbox item
+    item: int | None = None  # its Todo item
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -77,18 +77,18 @@ class CliConfirmations:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         later: Callable[[float, Callable[[], None]], None] | None = None,
     ) -> None:
-        self.tell = tell  # (title, text): the owner's Inbox item and push; its item id
-        self.settle = settle  # its Inbox item is done
+        self.tell = tell  # (title, text): the owner's Todo item and push; its item id
+        self.settle = settle  # its Todo item is done
         self.changed = changed
         self.clock = clock
         self._asked: dict[str, _Asked] = {}
         self._lock = threading.Lock()
-        # Runs `sweep` once it may have expired: its Inbox item is settled then, not left as an Allow that answers
+        # Runs `sweep` once it may have expired: its Todo item is settled then, not left as an Allow that answers
         # "expired" (the command that asked may be gone). A timer thread unless a test says otherwise.
         self.later = later or _timer
 
     def sweep(self) -> None:
-        """Expires what is past its time, settling its Inbox item."""
+        """Expires what is past its time, settling its Todo item."""
         with self._lock:
             every = list(self._asked.values())
         for asked in every:
@@ -107,7 +107,7 @@ class CliConfirmations:
         title = "Allow the muxtower command?"
         text = (
             f"The muxtower command on this machine asks to {what}. Allow it only if you are at this machine's "
-            "terminal now and asked for it yourself: an agent there can ask too. Allow or deny it in the app's Inbox."
+            "terminal now and asked for it yourself: an agent there can ask too. Allow or deny it in Todo."
         )
         try:
             asked.item = self.tell(title, text)
@@ -127,7 +127,7 @@ class CliConfirmations:
             try:
                 self.settle(asked.item)
             except Exception:
-                logger.exception("could not mark the confirmation's Inbox item %s done", asked.item)
+                logger.exception("could not mark the confirmation's Todo item %s done", asked.item)
         self.changed()
 
     def _find(self, confirmation_id: str) -> _Asked:

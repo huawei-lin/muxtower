@@ -132,7 +132,7 @@ it('shows user-sent inline and local images on prompts, including image-only pro
   expect(await screen.findByRole('img', { name: 'sent.png' })).toBeInTheDocument()
 })
 
-it('does not duplicate images shown by a tool run when the immediately following reply shows the same files', async () => {
+it('omits repeated files while keeping relative paths and inline snapshots distinct', async () => {
   const items = [
     {
       seq: 1,
@@ -158,10 +158,10 @@ it('does not duplicate images shown by a tool run when the immediately following
     reply(4, [file('docs/slide_01.png'), file('/home/dev/docs/slide_01.png'), file('/home/dev/docs/slide_02.png')]),
   ]
   show(items)
-  expect(await screen.findAllByRole('img', { name: 'slide_01.png' })).toHaveLength(1)
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'slide_01.png' })).toHaveLength(2))
   expect(await screen.findAllByRole('img', { name: 'slide_02.png' })).toHaveLength(1)
   expect(await screen.findAllByRole('img', { name: 'only_in_tool.png' })).toHaveLength(1)
-  expect(screen.queryByRole('img', { name: "Image 1 of a tool's result" })).toBeNull()
+  expect(screen.getByRole('img', { name: "Image 1 of a tool's result" })).toBeInTheDocument()
 })
 
 it('keeps image-only prompts and gives blank prompts a short fallback without filtering ordinary JSON', async () => {
@@ -174,4 +174,37 @@ it('keeps image-only prompts and gives blank prompts a short fallback without fi
   expect(await screen.findByRole('img', { name: 'example.png' })).toBeInTheDocument()
   expect(screen.getByText('(no text)')).toBeInTheDocument()
   expect(screen.getByText(json)).toBeInTheDocument()
+})
+
+it('leaves repeated tool files to the next reply, retaining snapshots and gallery order', async () => {
+  const path = '/work/docs/slide.png'
+  const items: ConversationItem[] = [
+    { seq: 1, kind: 'tool', media: [file(path), file('out/chart.png')] },
+    { seq: 2, kind: 'tool', tool_name: 'Read', text: path, media: [file(path), inline(0)] },
+    { seq: 3, kind: 'tool', media: [file('out/only_in_tool.png')] },
+    reply(4, [file('docs/slide.png'), file(path), file('./out/chart.png'), file('out/chart.png')]),
+  ]
+  show(items)
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5))
+  expect(asked.sort()).toEqual(['2/0', 'out/only_in_tool.png', 'docs/slide.png', path, './out/chart.png'].sort())
+  expect(screen.getByRole('img', { name: "Image 1 of a tool's result" })).toBeInTheDocument()
+  const slides = screen.getAllByRole('img', { name: 'slide.png' })
+  expect(slides).toHaveLength(2)
+  fireEvent.click(slides[1]!)
+  expect(screen.getByText('4 / 5')).toBeInTheDocument()
+})
+
+it('keeps a tool thumbnail across an intervening prompt', async () => {
+  show([{ seq: 1, kind: 'tool', media: [file('out/a.png')] }, { seq: 2, kind: 'prompt', text: 'Again' }, reply(3, [file('out/a.png')])])
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'a.png' })).toHaveLength(2))
+})
+
+it('opens an identified prompt image with the same authenticated request as its thumbnail', async () => {
+  server.use(http.get(`${DAEMON_URL}/v1/sessions/s1/items/7/media/0/identified/:id`, ({ params }) => answer(String(params.id))))
+  show([{ seq: 7, kind: 'prompt', media: [{ ...inline(0), inline_id: 'tail' }] }])
+  const thumb = await screen.findByRole('img', { name: 'Image 1' })
+  fireEvent.click(thumb)
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getAllByAltText('Image 1')).toHaveLength(2))
+  expect(asked).toEqual(['tail'])
 })

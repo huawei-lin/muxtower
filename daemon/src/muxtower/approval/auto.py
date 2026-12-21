@@ -37,7 +37,7 @@ class AutoApprover:
     def _eligible(self, session_id: str) -> bool:
         sessions = self.approvals.sessions
         record = sessions.repo.get(session_id)
-        if record is None or record.interrupted_at or not record.auto_approve:
+        if record is None or record.interrupted_at or not record.auto_approve or sessions.live_of(session_id).shared:
             return False
         runtime = sessions.runtime_of(record)
         state = sessions.effective(record).state
@@ -49,7 +49,7 @@ class AutoApprover:
             return ("done", None, 0.0)
         sessions = self.approvals.sessions
         record = sessions.repo.get(session_id)
-        if record is None or record.interrupted_at or not record.auto_approve:
+        if record is None or record.interrupted_at or not record.auto_approve or sessions.live_of(session_id).shared:
             return ("done", None, 0.0)
         screen_text = sessions.tmux.capture(record.pane)
         sent_at = time.monotonic()
@@ -66,7 +66,7 @@ class AutoApprover:
         """Return the live screen text if the session is still showing an auto-approvable dialog after `since`."""
         sessions = self.approvals.sessions
         record = sessions.repo.get(session_id)
-        if record is None or record.interrupted_at or not record.auto_approve:
+        if record is None or record.interrupted_at or not record.auto_approve or sessions.live_of(session_id).shared:
             return None
         runtime = sessions.runtime_of(record)
         if runtime is None or not runtime.config.auto_approve_states:

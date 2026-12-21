@@ -1,29 +1,17 @@
-"""Ports for running out-of-band side chat prompts and persisting thread messages."""
+"""The machine-local side chat ports."""
 
 from pathlib import Path
 from typing import Protocol
 
-from muxtower.agents.account_models import AccountBinding
 from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.side_chat.models import SideChatMessage
 
 
 class SideChatRunner(Protocol):
-    def ask(
-        self,
-        runtime: RuntimeConfig,
-        instructions: str,
-        payload: str,
-        *,
-        account: AccountBinding | None = None,
-        cwd: Path | None = None,
-        agent_id: str | None = None,
-    ) -> str: ...
+    def ask(self, runtime: RuntimeConfig, home: Path, parent: str | None, payload: str) -> str: ...
 
 
 class SideChatStore(Protocol):
-    def list(self, session_id: str) -> list[SideChatMessage]: ...
-
-    def append(self, session_id: str, message: SideChatMessage) -> None: ...
-
+    def list(self, session_id: str, thread: str) -> list[SideChatMessage]: ...
+    def append(self, session_id: str, thread: str, pair: tuple[SideChatMessage, SideChatMessage]) -> None: ...
     def clear(self, session_id: str) -> None: ...

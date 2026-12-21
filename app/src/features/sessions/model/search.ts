@@ -1,5 +1,5 @@
 /** The session list's URL search params ↔ its query. Defaults are left out of the URL. */
-import { GROUPINGS, VIEWS, type GroupBy, type SessionQuery, type View } from './query'
+import { DEFAULT_GROUP, VIEWS, groupOf, type GroupBy, type SessionQuery, type View } from './query'
 
 export interface ListSearch {
   view?: View
@@ -22,7 +22,7 @@ const text = (value: unknown) => (typeof value === 'string' && value.trim() ? va
 export function parseListSearch(raw: Record<string, unknown>): ListSearch {
   return {
     view: pick(raw.view, VIEWS),
-    group: pick(raw.group, GROUPINGS),
+    group: groupOf(raw.group),
     device: text(raw.device),
     folder: text(raw.folder),
     agent: text(raw.agent),
@@ -34,9 +34,11 @@ export function parseListSearch(raw: Record<string, unknown>): ListSearch {
   }
 }
 
-export const toQuery = (search: ListSearch, defaultGroup: GroupBy): SessionQuery => ({
+/** The list's query: the URL's grouping, else the one kept on the device (`saved`, as an older app may have
+ *  written it), else `DEFAULT_GROUP`. */
+export const toQuery = (search: ListSearch, saved: unknown): SessionQuery => ({
   view: search.view ?? 'all',
-  group: search.group ?? pick(defaultGroup, GROUPINGS) ?? 'status',
+  group: search.group ?? groupOf(saved) ?? DEFAULT_GROUP,
   device: search.device,
   folder: search.folder,
   agent: search.agent,

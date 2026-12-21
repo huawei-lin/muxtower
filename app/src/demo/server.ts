@@ -1,7 +1,7 @@
 import { playbook, save, versions } from './playbook'
 import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
-import type { MachineUsage, NodeInfo, RuntimeInfo, Session, SideChatMessage, TeamTask, UpdateState } from '@/lib/api/types'
+import type { SideChatMessage, MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { startedScene } from './scenes/started'
@@ -18,6 +18,7 @@ import { keptSpoken, speakLatest } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
 import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
+import { marksRoute } from './vendor-marks'
 
 type Me = components['schemas']['Me']
 type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
@@ -200,6 +201,33 @@ const SESSION_ROUTES: Record<string, Handler> = {
     if (screen === null) return refuse(409, 'this session has no screen')
     return json({ session_id: id, text: plain(screen), ansi: screen })
   },
+  'GET side-chat': (world, id) =>
+    world.session(id) ? json({ session_id: id, messages: sideChatOf(world, id), pending: null }) : refuse(404, 'no such session'),
+  'POST side-chat': (world, id, body) => {
+    const session = world.session(id)
+    if (!session) return refuse(404, 'no such session')
+    const question = typeof body.question === 'string' ? body.question.trim() : ''
+    if (!question) return refuse(400, 'question cannot be empty')
+    const quote = typeof body.quote === 'string' && body.quote.trim() ? body.quote.trim() : null
+    const now = new Date().toISOString()
+    const thread = sideChatOf(world, id)
+    const user_message: SideChatMessage = { id: `sc_u_${thread.length + 1}`, role: 'user', content: question, quote, created_at: now }
+    const excerpt = quote ? `Regarding:\n> ${quote.split('\n')[0]}\n\n` : ''
+    const assistant_message: SideChatMessage = {
+      id: `sc_a_${thread.length + 2}`,
+      role: 'assistant',
+      content: `${excerpt}Demo side-chat reply for **${session.name}**: this runs alongside your session without touching its main conversation.`,
+      quote: null,
+      created_at: new Date().toISOString(),
+    }
+    thread.push(user_message, assistant_message)
+    return json({ user_message, assistant_message, messages: [...thread] })
+  },
+  'DELETE side-chat': (world, id) => {
+    if (!world.session(id)) return refuse(404, 'no such session')
+    sideChatOf(world, id).length = 0
+    return empty()
+  },
   'GET conversation': (world, id) => {
     const items = world.items(id)
     return json({ session_id: id, items, latest_seq: items.at(-1)?.seq ?? 0 })
@@ -299,33 +327,6 @@ const SESSION_ROUTES: Record<string, Handler> = {
     return world.resize(id, body.cols) ? empty() : refuse(409, 'this session has no screen')
   },
   'POST resize/release': (world, id) => (world.resize(id, null) ? empty() : refuse(409, 'this session has no screen')),
-  'GET side-chat': (world, id) =>
-    world.session(id) ? json({ session_id: id, messages: sideChatOf(world, id), pending: null }) : refuse(404, 'no such session'),
-  'POST side-chat': (world, id, body) => {
-    const session = world.session(id)
-    if (!session) return refuse(404, 'no such session')
-    const question = typeof body.question === 'string' ? body.question.trim() : ''
-    if (!question) return refuse(400, 'question cannot be empty')
-    const quote = typeof body.quote === 'string' && body.quote.trim() ? body.quote.trim() : null
-    const now = new Date().toISOString()
-    const thread = sideChatOf(world, id)
-    const user_message: SideChatMessage = { id: `sc_u_${thread.length + 1}`, role: 'user', content: question, quote, created_at: now }
-    const excerpt = quote ? `Regarding:\n> ${quote.split('\n')[0]}\n\n` : ''
-    const assistant_message: SideChatMessage = {
-      id: `sc_a_${thread.length + 2}`,
-      role: 'assistant',
-      content: `${excerpt}Demo side-chat reply for **${session.name}**: this runs alongside your session without touching its main conversation.`,
-      quote: null,
-      created_at: new Date().toISOString(),
-    }
-    thread.push(user_message, assistant_message)
-    return json({ user_message, assistant_message, messages: [...thread] })
-  },
-  'DELETE side-chat': (world, id) => {
-    if (!world.session(id)) return refuse(404, 'no such session')
-    sideChatOf(world, id).length = 0
-    return empty()
-  },
 }
 
 /** What a demo session would be told after a fresh start, or why it cannot start one now. */
@@ -553,6 +554,17 @@ export async function respond(world: World, request: Request): Promise<Response>
       return refuse(422, 'not JSON')
     }
     const answer = inboxRoute(world, method, pathname, body, url)
+    if (answer) return answer
+  }
+  if (pathname === '/v1/runtimes/marks' && (method === 'GET' || method === 'PUT')) {
+    const sent = method === 'PUT' ? await request.text() : ''
+    let body: Record<string, unknown> = {}
+    try {
+      body = sent ? (JSON.parse(sent) as Record<string, unknown>) : {}
+    } catch {
+      body = {} // a malformed body asks for nothing: the logos stay as they are
+    }
+    const answer = marksRoute(method, body)
     if (answer) return answer
   }
   const fixed = ROUTES[`${method} ${pathname}`]

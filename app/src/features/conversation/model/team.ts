@@ -17,7 +17,7 @@ export function senderOf(item: ConversationItem): TeamSender | undefined {
 /** Team traffic, told from what the daemon says, never from the words: a prompt is team traffic when it
  *  carries `team` (muxtower's own head on it, written by the daemon: a teammate's task or message, an
  *  event, a trigger's delivery: everything the owner did not send), and the agent's replies and tool calls
- *  after it, until the next prompt, are that sender's turn. The owner's prompts (typed, or their Inbox handing
+ *  after it, until the next prompt, are that sender's turn. The owner's prompts (typed, or their Todo handing
  *  an item over) and their turns, approvals, questions and files shared with the owner never are. Each item
  *  of team traffic, by seq, with whose turn it is. */
 export function teamSenders(items: ConversationItem[]): Map<number, string> {

@@ -34,13 +34,7 @@ export function QuickAddForm({ projects, onDone }: { projects: InboxProject[]; o
         submit()
       }}
     >
-      <Input
-        autoFocus
-        aria-label="What to add"
-        placeholder="An idea or a to-do, for any project…"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
+      <Input autoFocus aria-label="Task" placeholder="What needs doing?" value={text} onChange={(e) => setText(e.target.value)} />
       <Label>
         <span>
           Project <LabelNote>optional</LabelNote>
@@ -76,7 +70,7 @@ export function QuickAddForm({ projects, onDone }: { projects: InboxProject[]; o
           <kbd className={look.keycap}>{keysOf('quickAdd')}</kbd> from anywhere
         </span>
         <Button type="submit" disabled={!ready || add.isPending}>
-          Add to Inbox
+          Add to Todo
         </Button>
       </div>
     </form>
@@ -84,14 +78,14 @@ export function QuickAddForm({ projects, onDone }: { projects: InboxProject[]; o
 }
 
 /** The quick-add box as a dialog, mounted once with the app's shell: Alt+N anywhere (also while typing in the
- *  message box) or the Inbox's + opens it. */
+ *  message box) or Todo's + opens it. */
 export function QuickAddHost({ projects }: { projects: InboxProject[] }) {
   const { open, setOpen } = useQuickAdd()
   useShortcut('quickAdd', () => setOpen(true))
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {open ? (
-        <DialogContent title="Add to Inbox">
+        <DialogContent title="Add to Todo">
           <QuickAddForm projects={projects} onDone={() => setOpen(false)} />
         </DialogContent>
       ) : null}

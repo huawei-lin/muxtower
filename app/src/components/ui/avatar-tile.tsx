@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { RowTip } from './row-tip'
 import { cn } from '@/lib/cn'
 import type { MeterTone } from './meter'
 import { HOLD_MS, TIP_HOVER_MS, useHold } from './press'
@@ -19,7 +20,7 @@ export interface TileBar {
 }
 
 /**
- * A square tile at the start of a list row (40 px, a muted ground), holding a 16 px mark (`children`: what
+ * A square tile at the start of a list row (40 px, a muted ground), holding a mark (`children`: what
  * the row is), with a small mark on its top-right corner (`corner`: a `StatusSquare`) and, when given, a bar
  * along its bottom edge (`bar`). With a bar it is a target of its own inside the row's link, never focusable
  * (nothing inside a link is): named by the bar's label, and a press on it is told apart from the row's
@@ -47,6 +48,7 @@ export function AvatarTile({
   bar?: TileBar | null
   tip?: ReactNode
 }) {
+  const avatar = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -82,15 +84,20 @@ export function AvatarTile({
       }
     : {}
   return (
-    <span data-avatar="" className={cn('relative size-10 shrink-0', tip && 'select-none [-webkit-touch-callout:none]')} {...tipProps}>
+    <span
+      ref={avatar}
+      data-avatar=""
+      className={cn('relative size-10 shrink-0', tip && 'select-none [-webkit-touch-callout:none]')}
+      {...tipProps}
+    >
       <span
         role={bar ? 'img' : undefined}
         aria-label={bar?.label}
         title={tip ? undefined : bar?.label}
         data-avatar-target={bar ? '' : undefined}
         className={cn(
-          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border [&_svg]:size-5',
-          bar && 'cursor-pointer pb-[5px]',
+          'relative flex size-10 items-center justify-center overflow-hidden rounded-md bg-surface-muted text-fg transition-colors group-hover/row:bg-border group-focus-visible/row:bg-border',
+          bar && 'cursor-pointer',
           accent &&
             'bg-accent-soft text-accent ring-1 ring-accent/40 ring-inset group-hover/row:bg-accent-soft group-focus-visible/row:bg-accent-soft',
         )}
@@ -103,15 +110,11 @@ export function AvatarTile({
           </span>
         ) : null}
       </span>
-      {corner ? <span className="absolute -top-[3px] -right-[3px]">{corner}</span> : null}
+      {corner ? <span className="absolute -top-1 -right-2">{corner}</span> : null}
       {tip && open ? (
-        <span
-          aria-hidden
-          data-avatar-tip=""
-          className="absolute top-full left-0 z-30 mt-1 flex w-max flex-col gap-1 rounded-md bg-surface px-2 py-1.5 text-xs font-medium whitespace-nowrap text-fg shadow-card ring-1 ring-border"
-        >
+        <RowTip anchor={avatar} kind="avatar">
           {tip}
-        </span>
+        </RowTip>
       ) : null}
     </span>
   )

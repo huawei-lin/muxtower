@@ -15,6 +15,7 @@ from typing import Literal
 from uuid import uuid4
 
 from muxtower.agents.home import AgentHome
+from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
@@ -64,7 +65,7 @@ from muxtower.sessions.ports import (
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.shell_prefix import refuse, refuse_slash, runtime_slash_commands, session_prefixes
+from muxtower.sessions.shell_prefix import refuse, refuse_slash, session_prefixes
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
@@ -88,9 +89,9 @@ WHAT = {
 }  # fmt: skip
 
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
+VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 DISMISS_POLL_SECONDS = 0.05  # how often to re-read a pane while waiting for a dismissed question to close
 DISMISS_WAIT_SECONDS = 2.0  # how long to wait for the prompt box before falling back to held auto-delivery
-VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
 
 
@@ -145,6 +146,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         archive: SessionArchive | None = None,
         accounts: Callable[[Session], str | None] | None = None,
     ) -> None:
+        self.side_chat_clear: Callable[[str], None] | None = None
         self.local = local
         self.terminal = terminal
         self.approvals = approvals
@@ -175,10 +177,6 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
-        # set by the app: whether out-of-band side chat is available for a session (`side_chat/`)
-        self.side_chat_available: Callable[[Session], bool] | None = None
-        # set by the app: clears persisted side chat history when an archived session is deleted
-        self.side_chat_clear: Callable[[str], None] | None = None
         self.older_fresh_start: Callable[[str], bool] = lambda _: False
         self.fresh_sender: Callable[[str, str | None], None] = lambda _sid, _sender: None
         self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
@@ -324,7 +322,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         archived = self._archived_listed(linked, {v.id: v for _, v in listed if v.archived_at})
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
-        archived = [self._with_side_chat(_as_listed(self._continuable(s), listed_as)) for s in archived]
+        archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
         spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
@@ -391,15 +389,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             found = _as_listed(found, formers | {s.remote_id: s.id for s in self.local.list() if s.remote_id})
         return found
 
-    def _with_side_chat(self, s: Session) -> Session:
-        if self.side_chat_available and not s.capabilities.side_chat and self.side_chat_available(s):
-            return s.model_copy(update={"capabilities": s.capabilities.model_copy(update={"side_chat": True})})
-        return s
-
     def _get(self, session_id: str) -> Session:
         if self.archive_store and (archived := self.archive_store.get(session_id)):
-            # its own entry first, a bridge archived on its own too
-            return self._with_side_chat(self._continuable(archived))
+            return self._continuable(archived)  # its own entry first, a bridge archived on its own too
         if self.archive_store:
             # The Remote Control session of a session archived here: that one (`archived_bridges.py`).
             owner = self.local.repo.remote_ids().get(session_id)
@@ -538,13 +530,22 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         key = self.local.transcript_key(session.runtime)
         return bool(path and self.transcripts and self.transcripts.links(path, target, key))
 
-    def _inline_data(self, session_id: str, seq: int, index: int) -> str:
+    def _inline_version(self, session_id: str) -> object:
+        session = self.require(session_id, "conversation")
+        path = self._transcript_of(session)
+        if path and self.transcripts:
+            return self.transcripts.version(path, self.local.transcript_key(session.runtime))
+        return session.runtime, session.remote_id
+
+    def _inline_data(self, session_id: str, seq: int, index: int, inline_id: str | None = None) -> str:
         """The base64 of an image inside a tool's result, read again where the conversation is: its transcript (a
         pane's, or an archived session's), else its source's log (Remote Control)."""
         session = self.require(session_id, "conversation")
         path = self._transcript_of(session)
         if path and self.transcripts:
-            return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime))
+            return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime), inline_id)
+        if inline_id is not None:
+            raise NotFound("the conversation shows no such image")
         linker = self.local.linker
         if linker is not None and (data := linker.image(session_id, seq, index)) is not None:
             return data  # a linked pane's, from its server's conversation
@@ -556,7 +557,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
 
     def transcript_paths(self) -> dict[str, str]:
         """Local sessions and the transcript their conversation is read from."""
-        return {s.id: path for s in self.local.list() if (path := self.local.transcript_of(s.id))}
+        sessions = (s for s in self.local.list() if s.capabilities.conversation)  # none while its thread is unknown
+        return {s.id: path for s in sessions if (path := self.local.transcript_of(s.id))}
 
     def screen(self, session_id: str, history: int) -> Screen:
         self.require(session_id, "screen")
@@ -580,9 +582,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """Stops it; an archived session is deleted from the archive instead."""
         if self.archive_store and self.archive_store.get(session_id):
             self.archive_store.delete(session_id)
-            self.forget_input(session_id)
             if self.side_chat_clear:
                 self.side_chat_clear(session_id)
+            self.forget_input(session_id)
             return
         if self.source_of(session_id) is not None:
             self.require(session_id, "terminate")  # no source stops sessions yet
@@ -667,12 +669,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
 
     def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start
-        with one of the session's shell prefixes (and so run as a shell command there), or a slash command its
-        runtime does not let agents send."""
+        with one of the session's shell prefixes (and so run as a shell command there), or when it would start a slash
+        command its runtime does not let agents send (`refuse_slash`)."""
         runtime = self.local.runtimes.get(session.runtime)
         where = f"{session.name} ({session.id})"
         refuse(text, session_prefixes(session, runtime), where)
-        refuse_slash(text, runtime_slash_commands(runtime), where)
+        refuse_slash(text, runtime, where)
 
     def _slash_via_terminal(self, runtime: str, text: str) -> bool:
         found = self.local.runtimes.get(runtime)
@@ -684,6 +686,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         record = self.local.repo.get(session_id)
         if not isinstance(self.processes, ConversationLookup) or record is None or not record.agent_id:
             return None
+        if isinstance(self.processes, AgentProcesses) and (scope := self.processes.scoped.get(record.runtime)):
+            if record.account is not None or not scope.matches_home(record.launch_home):
+                return None
+            return scope.transcript_for(record.agent_id)
         if record.account is not None:
             readers = self.local.account_readers
             home = AgentHome(record.account.runtime, record.account.root)
@@ -858,20 +864,27 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
 
     @staticmethod
     def _is_dismissible_source_question(session: Session) -> bool:
-        """A non-pane source waiting on an agent question, never a login/text/dialog prompt."""
+        """A non-pane source (or linked server) waiting on an agent question, never a login/text/dialog prompt."""
         pending = session.pending
         return bool(
             session.state == AgentState.NEEDS_ANSWER
             and pending is not None
             and not pending.login
             and not pending.takes_text
-            and pending.kind != DIALOG
+            and pending.kind not in (DIALOG, PANEL)
         )
 
     @staticmethod
     def _is_dismissible_pane_question(session: Session, shown: Classification | None) -> bool:
         """A pane showing an agent question the owner may skip by sending a message instead."""
-        if shown is None or not shown_is_dialog(shown) or shown.login or shown.takes_text or shown.above_prompt:
+        if (
+            shown is None
+            or shown.above_prompt
+            or not shown_is_dialog(shown)
+            or shown.login
+            or shown.takes_text
+            or shown.kind == PANEL
+        ):
             return False
         if session.pending and (session.pending.login or session.pending.takes_text):
             return False
@@ -929,15 +942,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                 if dismissed:
                     self.local.clear_question_hook(session_id, before=dismissed_at)
                 return dismissed, False, after
-        steps = runtime.config.deny.send
+        steps = runtime.deny_keys(shown.rule)
         if not steps:
             return False, False, shown
         record = self.local.record(session_id)
-        for step in steps:
-            if step.text is not None:
-                self.local.tmux.send_text(record.pane, step.text)
-            elif step.key is not None:
-                self.local.tmux.send_key(record.pane, step.key)
+        send_steps(self.local.tmux, record.pane, steps)
         self.terminal.monitor.wake()
         dismissed, after = self._wait_question_dismissed(session_id, runtime, shown)
         if dismissed:
@@ -953,10 +962,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """
         body = self._with_steer_default(body)
         with self._input_lock(session_id):
-            prefer_pane = False
             shown: Classification | None = None
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)
+            prefer_pane = False
             if body.text is not None:
                 session = self.get(session_id)
                 if session.archived_at:
@@ -1043,13 +1052,22 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
 
     def _send_or_hold_linked(self, session_id: str, body: SendInput) -> bool:
         """A linked pane's message (under its input lock): sent while its session is idle and nothing waits
-        before it; else held, and sent by itself at its next idle (`_deliver_session_input`). OpenCode would take a
+        before it; else held, and sent by itself at its next idle (`_deliver_session_input`). If the linked
+        session is waiting on an agent question, the question is dismissed first. OpenCode would take a
         message while it works too; holding it here keeps what it does then out of the question."""
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
         if body.dialog_rule is not None:
             raise Conflict("that text dialog is no longer open")
+        if self._is_dismissible_source_question(session) and (linker := self._linker(session_id)) is not None:
+            try:
+                linker.deny(session_id)
+            except Conflict:
+                pass
+            else:
+                self.terminal.monitor.sessions_changed()
+                session = self.get(session_id)
         with self._held_lock:
             waiting = self._held.get(session_id, {})
             held = session.state != AgentState.IDLE or bool(waiting) or not self._takes_message(session_id)

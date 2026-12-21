@@ -6,7 +6,7 @@ import { facetsOf } from '@/features/sessions/model/counts'
 import { inProjectOrder } from '@/features/sessions/model/project-order'
 import type { InboxDirectory } from '@/features/inbox/model/item'
 
-/** What the Inbox needs to know of the sessions, composed here from the sessions feature: the projects an item
+/** What Todo needs to know of the sessions, composed here from the sessions feature: the projects an item
  *  can be for (those with sessions, in the owner's order, then the others the hub has a colour for, by
  *  name), each with its colour; and a session's name by its id. */
 export function useInboxDirectory(): InboxDirectory {

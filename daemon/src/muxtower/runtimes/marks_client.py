@@ -1,85 +1,27 @@
-"""Download only the small, static subset of SVG used for vendor marks."""
+"""Download pinned marks. Keep the static subset for validating legacy files."""
 
 import asyncio
 import re
-from urllib.parse import urlsplit
 from xml.parsers import expat
 
 import httpx
 
+from muxtower.runtimes import vendor_sources
 from muxtower.runtimes.icons import MAX_BYTES, Icon, checked_icon
 
 TOTAL_SECONDS = 10
-_ELEMENTS = frozenset(
-    {
-        "svg",
-        "title",
-        "defs",
-        "g",
-        "circle",
-        "path",
-        "rect",
-        "linearGradient",
-        "radialGradient",
-        "stop",
-        "mask",
-        "clipPath",
-        "filter",
-        "feFlood",
-        "feBlend",
-        "feGaussianBlur",
-    }
-)
-_GEOMETRY = frozenset(
-    {
-        "viewBox",
-        "cx",
-        "cy",
-        "r",
-        "x",
-        "y",
-        "rx",
-        "ry",
-        "x1",
-        "y1",
-        "x2",
-        "y2",
-        "offset",
-        "flood-opacity",
-        "stdDeviation",
-    }
-)
-_DIMENSIONS = frozenset({"width", "height"})
-_FRAGMENT_REFS = frozenset({"mask", "filter", "clip-path"})
-_IDENTIFIERS = frozenset({"id", "in", "in2", "result"})
-_UNITS = frozenset({"gradientUnits", "maskUnits", "filterUnits"})
+_ELEMENTS = frozenset({"svg", "title", "g", "circle", "path", "rect"})
+_GEOMETRY = frozenset({"width", "height", "viewBox", "cx", "cy", "r", "x", "y", "rx", "ry"})
 _NS = "http://www.w3.org/2000/svg "
-_LOCAL_URL = re.compile(r"url\(#[A-Za-z0-9_-]+\)")
-_ALLOWED_HOST = "cdn.jsdelivr.net"
-_ALLOWED_PATH_PREFIX = "/npm/@lobehub/icons-static-svg/"
 
 
 def _allowed(key: str, value: str) -> bool:
     if key in _GEOMETRY:
         return bool(re.fullmatch(r"[0-9., +Ee-]+", value))
-    if key in _DIMENSIONS:
-        return bool(re.fullmatch(r"[0-9., +Ee-]+(?:em)?", value))
-    if key in {"fill", "stop-color"}:
-        return bool(re.fullmatch(r"#[0-9A-Fa-f]{3,8}|none|currentColor", value) or _LOCAL_URL.fullmatch(value))
-    if key in _FRAGMENT_REFS:
-        return bool(_LOCAL_URL.fullmatch(value))
-    if key in _IDENTIFIERS:
-        return bool(re.fullmatch(r"[A-Za-z0-9_-]+", value))
-    if key in {"fill-rule", "clip-rule"}:
+    if key == "fill":
+        return bool(re.fullmatch(r"#[0-9A-Fa-f]{3,8}|none", value))
+    if key == "fill-rule":
         return value in {"evenodd", "nonzero"}
-    if key in _UNITS:
-        return value in {"userSpaceOnUse", "objectBoundingBox"}
-    if key == "color-interpolation-filters":
-        return value in {"sRGB", "linearRGB"}
-    if key == "style":
-        # Allow only the inert flex/line-height layout reset shipped on Lobe Icons SVGs.
-        parts = [part.strip() for part in value.split(";") if part.strip()]
-        return bool(parts) and all(part in {"flex:none", "line-height:1"} for part in parts)
     if key == "d":
         return bool(re.fullmatch(r"[MmZzLlHhVvCcSsQqTtAaEe0-9., +\r\n\t-]+", value))
     if key == "transform":
@@ -118,18 +60,18 @@ def static_icon(data: bytes) -> Icon:
 
 
 def download(url: str) -> Icon:
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != _ALLOWED_HOST or not parsed.path.startswith(_ALLOWED_PATH_PREFIX):
+    source = next((item for item in vendor_sources.SOURCES.values() if item.url == url), None)
+    if source is None:
         raise ValueError("unknown source")
     # CLI and synchronous routes both run outside the event loop. Bound the entire
     # exchange, including headers and a body that keeps trickling past read timeouts.
     try:
-        return asyncio.run(_download(url))
+        return source.verified(asyncio.run(_download(source.url)))
     except (TimeoutError, httpx.HTTPError) as exc:
         raise ValueError("download failed") from exc
 
 
-async def _download(url: str) -> Icon:
+async def _download(url: str) -> bytes:
     async with (
         asyncio.timeout(TOTAL_SECONDS),
         httpx.AsyncClient(timeout=4, follow_redirects=False, trust_env=False) as client,
@@ -146,4 +88,4 @@ async def _download(url: str) -> Icon:
             if len(data) + len(chunk) > MAX_BYTES:
                 raise ValueError("too large")
             data.extend(chunk)
-        return static_icon(bytes(data))
+        return bytes(data)

@@ -267,7 +267,12 @@ def test_node_create_omits_default_create_cwd_and_forwards_true(
         sent.append(params["request"])
         return report(id="worker")
 
-    monkeypatch.setattr(source, "call", call)
+    async def unused(_: Any) -> None:
+        raise AssertionError("the fake call handles this request")
+
+    link = NodeLink(name, unused, unused)
+    monkeypatch.setattr(hub, "link_of", lambda _: link)
+    monkeypatch.setattr(source, "_call_link", call)
     source.create(name, CreateSession(runtime="claude-code", cwd="/srv/new"))
     source.create(name, CreateSession(runtime="claude-code", cwd="/srv/new", create_cwd=True))
     assert "create_cwd" not in sent[0]
@@ -406,3 +411,18 @@ def test_a_session_resumed_on_its_node_is_listed_live_before_the_node_reports(
     monkeypatch.setattr(source, "call", lambda *_: report(id="a1", machine="mac"))
     source.resume_archived(name, "a1", None)
     assert source.get("mac~a1").archived_at is None  # a task to it now goes, not undeliverable
+
+
+def test_session_goal_and_timer_follow_node_reports(tmp_path: Path) -> None:
+    hub, source, _ = nodes(tmp_path)
+    name, _ = hub.claim("build-box")
+    timer = "[10:05:45] 16m timer running"
+    hub.on_event(name, "sessions", [report(id="live", goal="检查“构建”", background_tasks=[timer])])
+    (current,) = source.views()
+    assert current.goal == "检查“构建”" and current.background_tasks == [timer]
+    legacy = report(id="live")
+    legacy.pop("goal", None)
+    legacy.pop("background_tasks", None)
+    hub.on_event(name, "sessions", [legacy])
+    (updated,) = source.views()
+    assert updated.goal is None and updated.background_tasks == []

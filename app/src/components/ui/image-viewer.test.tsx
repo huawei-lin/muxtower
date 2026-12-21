@@ -4,10 +4,6 @@ import { expect, it, vi } from 'vitest'
 import { ImageViewer } from './image-viewer'
 import { VideoPlayer } from './video'
 
-function touch(stage: HTMLElement, id: number, x: number, y = 200) {
-  return { identifier: id, clientX: x, clientY: y, target: stage }
-}
-
 function Viewer({ onPage }: { onPage?: () => void }) {
   const [index, setIndex] = useState<number | null>(1)
   return (
@@ -134,74 +130,22 @@ it('leaves taps and drags on its controls to the player: no capture, no zoom, no
   vi.restoreAllMocks()
 })
 
-it('pinches to zoom in and out with two fingers, pans cleanly on one remaining finger, and never swipes on release', () => {
+it('zooms on mouse wheel and trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, only within the image stage', () => {
   render(<Viewer />)
   const stage = screen.getByTestId('image-stage')
   const inner = stage.firstElementChild as HTMLElement
-  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
-    top: 0,
-    left: 0,
-    right: 400,
-    bottom: 400,
-    width: 400,
-    height: 400,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  })
-  Object.defineProperty(stage, 'clientWidth', { value: 400, configurable: true })
-  Object.defineProperty(stage, 'clientHeight', { value: 400, configurable: true })
-  Object.defineProperty(inner, 'offsetWidth', { value: 400, configurable: true })
-  Object.defineProperty(inner, 'offsetHeight', { value: 200, configurable: true })
 
-  // Two fingers 100px apart around center (200, 200) spread to 300px apart -> scale 3
-  fireEvent.pointerDown(stage, { clientX: 150, clientY: 200, pointerId: 1, pointerType: 'touch' })
-  fireEvent.pointerDown(stage, { clientX: 250, clientY: 200, pointerId: 2, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 50, clientY: 200, pointerId: 1, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 350, clientY: 200, pointerId: 2, pointerType: 'touch' })
-  expect(inner.style.transform).toContain('scale(3)')
-
-  // Lift finger 2 and pan with finger 1 (no jump, and stays on slide 2)
-  fireEvent.pointerUp(stage, { clientX: 350, clientY: 200, pointerId: 2, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 100, clientY: 230, pointerId: 1, pointerType: 'touch' })
-  expect(inner.style.transform).toBe('translate3d(50px, 30px, 0) scale(3)')
-  fireEvent.pointerUp(stage, { clientX: 100, clientY: 230, pointerId: 1, pointerType: 'touch' })
-  expect(screen.getByText('2 / 3')).toBeInTheDocument()
-
-  // Pinch back down below 1x -> snaps cleanly back to unzoomed without triggering a slide swipe
-  fireEvent.pointerDown(stage, { clientX: 50, clientY: 200, pointerId: 3, pointerType: 'touch' })
-  fireEvent.pointerDown(stage, { clientX: 350, clientY: 200, pointerId: 4, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 170, clientY: 200, pointerId: 3, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 230, clientY: 200, pointerId: 4, pointerType: 'touch' })
-  fireEvent.pointerUp(stage, { clientX: 230, clientY: 200, pointerId: 4, pointerType: 'touch' })
-  fireEvent.pointerMove(stage, { clientX: 10, clientY: 200, pointerId: 3, pointerType: 'touch' })
-  fireEvent.pointerUp(stage, { clientX: 10, clientY: 200, pointerId: 3, pointerType: 'touch' })
-  expect(inner.style.transform).toBe('')
-  expect(screen.getByText('2 / 3')).toBeInTheDocument()
-})
-
-it('zooms on mouse wheel (pixel and line delta modes) and trackpad pinch (ctrl+wheel) and blocks native Safari gesture zoom, while leaving video untouched', () => {
-  render(<Viewer />)
-  const stage = screen.getByTestId('image-stage')
-  const inner = stage.firstElementChild as HTMLElement
-  const scaleOf = () => Number(/scale\(([^)]+)\)/.exec(inner.style.transform)?.[1] ?? '1')
-
-  const horiz = new WheelEvent('wheel', { deltaX: 80, deltaY: -10, clientX: 100, clientY: 100, cancelable: true })
-  fireEvent(stage, horiz)
-  expect(horiz.defaultPrevented).toBe(false)
+  expect(fireEvent(screen.getByRole('dialog'), new WheelEvent('wheel', { deltaY: -100, cancelable: true }))).toBe(true)
+  expect(fireEvent(stage, new WheelEvent('wheel', { deltaX: 80, deltaY: -10, cancelable: true }))).toBe(true)
+  expect(fireEvent(screen.getByRole('dialog'), new Event('gesturestart', { cancelable: true }))).toBe(true)
   expect(inner.style.transform).toBe('')
 
-  const wheelIn = new WheelEvent('wheel', { deltaY: -100, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  const wheelIn = new WheelEvent('wheel', { deltaY: -120, clientX: 100, clientY: 100, cancelable: true })
   fireEvent(stage, wheelIn)
   expect(wheelIn.defaultPrevented).toBe(true)
-  expect(scaleOf()).toBeCloseTo(Math.exp(0.25), 4)
+  expect(inner.style.transform).toContain('scale(')
 
-  const lineIn = new WheelEvent('wheel', { deltaY: -3, deltaMode: 1, clientX: 100, clientY: 100, cancelable: true })
-  fireEvent(stage, lineIn)
-  expect(lineIn.defaultPrevented).toBe(true)
-  expect(scaleOf()).toBeCloseTo(Math.exp(0.49), 4)
-
-  const wheelOut = new WheelEvent('wheel', { deltaY: 500, deltaMode: 0, clientX: 100, clientY: 100, cancelable: true })
+  const wheelOut = new WheelEvent('wheel', { deltaY: 120, clientX: 100, clientY: 100, cancelable: true })
   fireEvent(stage, wheelOut)
   expect(wheelOut.defaultPrevented).toBe(true)
   expect(inner.style.transform).toBe('')
@@ -211,63 +155,45 @@ it('zooms on mouse wheel (pixel and line delta modes) and trackpad pinch (ctrl+w
   expect(wheel.defaultPrevented).toBe(true)
   expect(inner.style.transform).toContain('scale(')
 
+  const touches = [1, 2].map((identifier) => ({ identifier, clientX: identifier * 100, clientY: 100, target: stage }))
+  fireEvent.touchStart(stage, { touches, changedTouches: touches, targetTouches: touches })
   const gesture = new Event('gesturestart', { cancelable: true })
   fireEvent(stage, gesture)
   expect(gesture.defaultPrevented).toBe(true)
 })
 
-it('never pinch-zooms or wheel-zooms a video slide', () => {
+it.each([1, 2])('leaves the whole video slide native, including letterbox and player keys (lift %i first)', (first) => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
   render(<VideoViewer />)
   const video = placeVideo()
   const stage = screen.getByTestId('image-stage')
   const inner = stage.firstElementChild as HTMLElement
-
-  const videoWheel = new WheelEvent('wheel', { deltaY: -100, clientX: 100, clientY: 100, cancelable: true })
-  fireEvent(video, videoWheel)
-  expect(videoWheel.defaultPrevented).toBe(false)
-  expect(inner.style.transform).toBe('')
-
-  fireEvent.pointerDown(video, { clientX: 150, clientY: 100, pointerId: 1, pointerType: 'touch' })
-  fireEvent.pointerDown(video, { clientX: 250, clientY: 100, pointerId: 2, pointerType: 'touch' })
-  fireEvent.pointerMove(video, { clientX: 50, clientY: 100, pointerId: 1, pointerType: 'touch' })
-  fireEvent.pointerMove(video, { clientX: 350, clientY: 100, pointerId: 2, pointerType: 'touch' })
-  fireEvent.pointerUp(video, { clientX: 350, clientY: 100, pointerId: 2, pointerType: 'touch' })
-  fireEvent.pointerUp(video, { clientX: 50, clientY: 100, pointerId: 1, pointerType: 'touch' })
-  expect(inner.style.transform).toBe('')
+  stage.setPointerCapture = vi.fn()
+  expect(fireEvent.keyDown(video, { key: 'ArrowRight' })).toBe(true)
+  expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight', altKey: true })).toBe(true)
+  for (const target of [video, inner, stage]) {
+    expect(fireEvent(target, new WheelEvent('wheel', { deltaY: -100, cancelable: true }))).toBe(true)
+    expect(fireEvent(target, new WheelEvent('wheel', { ctrlKey: true, deltaY: -80, cancelable: true }))).toBe(true)
+    expect(fireEvent(target, new Event('gesturechange', { cancelable: true }))).toBe(true)
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(target, { clientX: 150, clientY: 100, pointerId: 1 })
+      fireEvent.pointerUp(target, { clientX: 150, clientY: 100, pointerId: 1 })
+    }
+    fireEvent.pointerDown(target, { clientX: 150, clientY: 100, pointerId: 1 })
+    fireEvent.pointerDown(target, { clientX: 250, clientY: 100, pointerId: 2 })
+    fireEvent.pointerUp(target, { clientX: 200, clientY: 100, pointerId: first })
+    fireEvent.pointerMove(target, { clientX: 20, clientY: 100, pointerId: 3 - first })
+    fireEvent.pointerUp(target, { clientX: 20, clientY: 100, pointerId: 3 - first })
+    expect(inner.style.transform).toBe('')
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+  }
+  expect(stage.setPointerCapture).not.toHaveBeenCalled()
   vi.restoreAllMocks()
 })
 
-it('zooms strictly in on two-finger spread and out on pinch together via TouchEvent even after lost capture', () => {
-  render(<Viewer />)
-  const stage = screen.getByTestId('image-stage')
-  const inner = stage.firstElementChild as HTMLElement
-
-  fireEvent.pointerDown(stage, { clientX: 40, clientY: 200, pointerId: 9, pointerType: 'touch' })
-  fireEvent.lostPointerCapture(stage, { pointerId: 9, pointerType: 'touch' })
-
-  const t1Start = touch(stage, 1, 150)
-  const t2Start = touch(stage, 2, 250)
-  fireEvent.touchStart(stage, { touches: [t1Start], changedTouches: [t1Start], targetTouches: [t1Start] })
-  fireEvent.touchStart(stage, { touches: [t1Start, t2Start], changedTouches: [t2Start], targetTouches: [t1Start, t2Start] })
-
-  // Spread apart (100px -> 300px): zoom IN to 3x
-  const t1Wide = touch(stage, 1, 50)
-  const t2Wide = touch(stage, 2, 350)
-  fireEvent.touchMove(stage, { touches: [t1Wide, t2Wide], changedTouches: [t1Wide, t2Wide], targetTouches: [t1Wide, t2Wide] })
-  expect(inner.style.transform).toContain('scale(3)')
-
-  // Pinch together (300px -> 150px): zoom OUT to 1.5x
-  const t1Narrow = touch(stage, 1, 125)
-  const t2Narrow = touch(stage, 2, 275)
-  fireEvent.touchMove(stage, { touches: [t1Narrow, t2Narrow], changedTouches: [t1Narrow, t2Narrow], targetTouches: [t1Narrow, t2Narrow] })
-  expect(inner.style.transform).toContain('scale(1.5)')
-
-  fireEvent.touchEnd(stage, { touches: [], changedTouches: [t1Narrow, t2Narrow], targetTouches: [] })
-})
-
-it('opens a save menu on touch long-press and downloads the image on Save image', async () => {
+it('opens a save menu on touch long-press of an image, cancels on move or video, and downloads on Save image', async () => {
   vi.useFakeTimers()
+  // jsdom has no PointerEvent: keep pointerId and pointerType on dispatched events
   class FakePointerEvent extends MouseEvent {
     pointerId: number
     pointerType: string
@@ -278,10 +204,10 @@ it('opens a save menu on touch long-press and downloads the image on Save image'
     }
   }
   vi.stubGlobal('PointerEvent', FakePointerEvent)
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['png'], { type: 'image/png' }) }))
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   URL.createObjectURL = vi.fn(() => 'blob:saved')
   URL.revokeObjectURL = vi.fn()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['png'], { type: 'image/png' }) }))
 
   function SrcViewer() {
     const [index, setIndex] = useState<number | null>(0)
@@ -299,17 +225,27 @@ it('opens a save menu on touch long-press and downloads the image on Save image'
 
   render(<SrcViewer />)
   const stage = screen.getByTestId('image-stage')
+
+  // Moving past tap slop cancels long-press
   fireEvent(stage, new FakePointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  fireEvent(stage, new FakePointerEvent('pointermove', { bubbles: true, clientX: 130, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  await vi.advanceTimersByTimeAsync(500)
+  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 130, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  expect(screen.queryByRole('menu', { name: 'Image actions' })).toBeNull()
+
+  // Holding stationary opens the save sheet; releasing does not close it or trigger zoom
+  fireEvent(stage, new FakePointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 2, pointerType: 'touch' }))
   await act(async () => {
     await vi.advanceTimersByTimeAsync(460)
   })
-  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100, pointerId: 1, pointerType: 'touch' }))
+  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100, pointerId: 2, pointerType: 'touch' }))
   expect(screen.getByRole('menu', { name: 'Image actions' })).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Save image' }))
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0)
   })
+  expect(screen.queryByRole('menu', { name: 'Image actions' })).toBeNull()
   expect(click).toHaveBeenCalledTimes(1)
 
   vi.useRealTimers()

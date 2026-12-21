@@ -19,7 +19,7 @@ export function SideChatButton({
   const open = useSideChatStore((s) => Boolean(s.openByKey[sessionKey]))
   const localPending = useSideChatStore((s) => s.pendingByKey[sessionKey]?.payload ?? null)
   const toggle = useSideChatStore((s) => s.toggle)
-  const thread = useSideChat(daemonId, sessionId, true, sessionKey)
+  const thread = useSideChat(daemonId, sessionId, open, sessionKey)
   const hasActivity = (thread.data?.messages.length ?? 0) > 0 || Boolean(localPending ?? thread.data?.pending)
 
   return (

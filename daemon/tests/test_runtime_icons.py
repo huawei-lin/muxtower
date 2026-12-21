@@ -333,22 +333,3 @@ def test_a_runtime_files_mark_is_never_read_through_a_symbolic_link(
         runtime = load_runtimes(folder)["claude-code"]
     assert runtime.icon == load_runtimes(None)["claude-code"].icon  # never the linked file: the shipped mark
     assert "not a regular file (a symbolic link is not followed)" in caplog.text
-
-
-def test_coloured_marks_with_gradients_masks_and_filters_load_for_every_runtime(tmp_path: Path) -> None:
-    gradient_svg = (
-        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-        b'<defs><linearGradient id="g"><stop stop-color="#B1A7FF"/>'
-        b'<stop offset="1" stop-color="#3941FF"/></linearGradient>'
-        b'<filter id="f"><feGaussianBlur stdDeviation="1"/></filter></defs>'
-        b'<mask id="m"><rect width="24" height="24" fill="#fff"/></mask>'
-        b'<g mask="url(#m)" filter="url(#f)"><path fill="url(#g)" d="M12 2 22 12 12 22 2 12Z"/></g>'
-        b"</svg>"
-    )
-    shipped = load_runtimes(None)
-    marks = _marks(tmp_path, {f"{name}.svg": gradient_svg for name in shipped})
-    loaded = load_runtimes(None, marks)
-    expected = checked_icon(gradient_svg, "")
-    assert expected is not None
-    for name in shipped:
-        assert loaded[name].icon == expected

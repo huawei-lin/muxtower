@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_MS, TIP_HOVER_MS } from '@/components/ui/press'
 import type { Session } from '@/lib/api/types'
@@ -70,13 +70,17 @@ describe('SessionRow', () => {
     const third = line('said')
     expect(third.children[0]).toHaveTextContent('Bash: npm test')
     expect(third.children[1]?.tagName).toBe('TIME')
+    expect(document.querySelector('[data-avatar] svg')?.parentElement).toHaveClass('size-4')
     // The state is on the avatar's corner, named.
     expect(screen.getByRole('img', { name: 'Needs approval' })).toBeInTheDocument()
   })
 
   it('the keyboard’s card lists one item a line, icon and words, the machine among them', async () => {
     await renderRow()
-    const items = [...line('name').querySelectorAll('[data-mark-card] [data-mark-item]')]
+    expect(document.querySelector('[data-mark-card]')).toBeNull()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    act(() => screen.getByRole('link').focus())
+    const items = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')]
     expect(items.map((item) => item.textContent)).toEqual([
       'Notifications: Only when it needs me',
       'Mark read automatically',
@@ -84,7 +88,9 @@ describe('SessionRow', () => {
       'Started by muxtower',
     ])
     for (const item of items) expect(item.querySelector('svg')).not.toBeNull() // an icon, then its words
-    expect(line('name').querySelector('[data-mark-card]')!.className).toContain('flex-col') // one a line
+    expect(document.querySelector('[data-mark-card]')!.className).toContain('flex-col') // one a line
+    act(() => screen.getByRole('link').blur())
+    expect(document.querySelector('[data-mark-card]')).toBeNull()
   })
 
   it('the concierge without a role says "concierge" there, faint; with one, its role', async () => {
@@ -92,6 +98,22 @@ describe('SessionRow', () => {
     const said = line('place').children[0]!
     expect(said).toHaveTextContent(/^concierge$/)
     for (const c of ink.faint.split(' ')) expect(said.className).toContain(c) // faint, as "No role"
+  })
+
+  it('the folder gives way before the role: it shrinks to its icon and a letter, the role is only capped', async () => {
+    await renderRow({ ...base, cwd: '/home/dev/code/acme-launch-plan-with-a-very-long-worktree-name' } as Session)
+    const role = line('place').querySelector<HTMLElement>('[data-field="role"]')!
+    const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
+    expect(folder.className).toContain('shrink-1000')
+    expect(folder.style.minWidth).toBe('2rem')
+    expect(role.className).toContain('shrink-0')
+    expect(role.style.maxWidth).toBe('calc(100% - 2.5rem)')
+  })
+
+  it('without a folder the role has the line', async () => {
+    await renderRow({ ...base, cwd: null } as unknown as Session)
+    expect(line('place').querySelector('[data-field="folder"]')).toBeNull()
+    expect(line('place').querySelector<HTMLElement>('[data-field="role"]')!.style.maxWidth).toBe('100%')
   })
 
   it('says "No role" when it has none', async () => {
@@ -179,6 +201,21 @@ describe('SessionRow', () => {
       await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s1'))
     })
 
+    it('a swipe or cancelled touch on the avatar never opens its tip', async () => {
+      await renderRow({ ...base, context: near } as Session)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const start = { pointerType: 'touch', clientX: 60, clientY: 5 }
+      fireEvent.pointerDown(avatar(), start)
+      fireEvent.pointerMove(avatar(), { ...start, clientX: 10 })
+      act(() => vi.advanceTimersByTime(HOLD_MS))
+      expect(tipOf()).toBeNull()
+      fireEvent.pointerUp(avatar(), start)
+      fireEvent.pointerDown(avatar(), start)
+      fireEvent.pointerCancel(avatar(), start)
+      act(() => vi.advanceTimersByTime(HOLD_MS))
+      expect(tipOf()).toBeNull()
+    })
+
     it('with the bar, a held finger opens no usage either', async () => {
       pin()
       await renderRow({ ...base, context: { ...near, cache: cache(13) } } as Session)
@@ -194,7 +231,9 @@ describe('SessionRow', () => {
     it('the keyboard’s card says the same two lines, one item each, after the marks', async () => {
       pin()
       await renderRow({ ...base, context: near } as Session)
-      const items = [...line('name').querySelectorAll('[data-mark-card] [data-mark-item]')].map((i) => i.textContent)
+      fireEvent.keyDown(document, { key: 'Tab' })
+      act(() => screen.getByRole('link').focus())
+      const items = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')].map((i) => i.textContent)
       expect(items.slice(-2)).toEqual(['Context 344k of 400k · 86%', 'Cache: unknown'])
     })
 

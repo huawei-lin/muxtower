@@ -76,3 +76,22 @@ def test_the_shipped_migrations_cut_as_the_plain_split_did() -> None:
 
 def _comments_only(piece: str) -> bool:
     return all(not line.strip() or line.strip().startswith("--") for line in piece.splitlines())
+
+
+def test_upgrade_from_session_scoped_side_chats(tmp_path: Path) -> None:
+    db = Database(tmp_path / "legacy.db")
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY)")
+        conn.execute("INSERT INTO schema_migrations VALUES ('049_side_chat')")
+        conn.execute(
+            "CREATE TABLE side_chat_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, "
+            "content TEXT NOT NULL, quote TEXT, created_at TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO side_chat_messages VALUES ('m', 's', 'user', 'old question', NULL, '2026-01-01')")
+    db.migrate()
+    db.migrate()
+    with db.connect() as conn:
+        assert conn.execute("SELECT thread FROM side_chat_messages WHERE id = 'm'").fetchone()[0] == ""
+        assert conn.execute("SELECT count(*) FROM side_chat_messages WHERE thread = 'new'").fetchone()[0] == 0
+        assert conn.execute("SELECT content FROM side_chat_messages WHERE id = 'm'").fetchone()[0] == "old question"
+    db.close()

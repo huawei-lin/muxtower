@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PendingAction } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -97,6 +97,62 @@ it('a trust prompt muxtower left to the owner says why, with the choices as on s
   )
   expect(screen.getByText('Not trusted for you: .claude/settings.json differs from the team folder’s')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Yes, I trust this folder/ })).toBeInTheDocument()
+})
+
+describe('a usage limit the agent shows', () => {
+  const NOW = Date.parse('2026-12-20T20:11:00Z')
+  const quota: PendingAction = {
+    state: 'needs_answer',
+    kind: 'dialog',
+    detail: 'Quota limit reached  (Example Starter Quota)',
+    tool_name: null,
+    recommended: null,
+    questions: [],
+    options: [
+      { key: '1', label: 'Upgrade your plan · Higher rate limits and faster quota refreshes' },
+      { key: '2', label: 'Switch model · Continue with another available model (/model)' },
+      { key: '3', label: 'Not now · Wait until quota resets Dec 21 at 10:11 PM' },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  function show(pending: PendingAction) {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} agent="Antigravity CLI" />
+      </Wrapper>,
+    )
+  }
+
+  it('says when it resets, under its three choices, none recommended', () => {
+    show({ ...quota, resets_at: new Date(NOW + 2 * 3_600_000).toISOString() })
+    expect(screen.getByText(/^Resets in 2h 00m · /)).toBeInTheDocument()
+    for (const label of ['Upgrade your plan', 'Switch model', 'Not now'])
+      expect(screen.getByRole('button', { name: new RegExp(`^${label} · `) })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Upgrade/ })?.querySelector('svg')).toBeNull()
+  })
+
+  it('the banner alone (an error, no choices): its message and when it resets', () => {
+    const banner = "You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM."
+    show({ ...quota, state: 'error', kind: null, options: [], detail: banner, resets_at: new Date(NOW + 90 * 60_000).toISOString() })
+    expect(screen.getByText(banner)).toBeInTheDocument()
+    expect(screen.getByText(/^Resets in 1h 30m · /)).toBeInTheDocument()
+  })
+
+  it('says nothing when the reset is not said, from an older daemon, or has passed', () => {
+    show(quota)
+    show({ ...quota, resets_at: null })
+    show({ ...quota, resets_at: new Date(NOW - 60_000).toISOString() })
+    show({ ...quota, resets_at: 'not a time' })
+    expect(screen.queryByText(/^Resets in/)).toBeNull()
+  })
 })
 
 it('a free-text async question with a note does not show the waiting-for-choices fallback', () => {

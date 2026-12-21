@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest'
 import type { ConversationItem, SharedFile } from '@/lib/api/types'
-import { conversationMedia, isExpired, itemMedia, sharedWhen, withoutKeys } from './gallery'
+import { conversationRows } from './rows'
+import { conversationMedia as gallery, isExpired, itemMedia, sharedWhen, withoutKeys } from './gallery'
 
+const conversationMedia = (items: ConversationItem[], now: number) => gallery(conversationRows(items), now)
 const NOW = Date.parse('2026-11-26T08:00:00Z')
 const file = (id: string, name: string, media_type: string, expires_at = '2026-12-03T08:00:00Z'): SharedFile => ({
   id,
@@ -74,21 +76,38 @@ it("falls back to an old daemon's images when an item has no media, and lists ea
   expect(conversationMedia(twice, NOW).map((m) => m.key)).toEqual(['file:a.png'])
 })
 
-it('deduplicates relative and absolute paths to the same file and skips tool inline copies shown by the next reply', () => {
-  const items = [
+it('keeps distinct roots and inline snapshots, collapsing only safe leading dot aliases', () => {
+  const paths = ['docs/a.png', '/other/docs/a.png', '~/docs/a.png', './~/docs/a.png', './/other/docs/a.png', '././docs/a.png']
+  const items: ConversationItem[] = [
     {
       seq: 1,
       kind: 'tool',
-      tool_name: 'Read',
-      text: '/home/dev/proj/docs/slide_01.png',
-      media: [{ source: 'inline', kind: 'image', index: 0, media_type: 'image/png' }],
-    } as unknown as ConversationItem,
-    withMedia(2, [
-      { source: 'file', kind: 'image', path: 'docs/slide_01.png' },
-      { source: 'file', kind: 'image', path: '/home/dev/proj/docs/slide_01.png' },
-      { source: 'file', kind: 'image', path: './docs/slide_02.png' },
-      { source: 'file', kind: 'image', path: 'docs/slide_02.png' },
-    ]),
+      text: '/other/docs/a.png',
+      media: [
+        { source: 'inline', kind: 'image', index: 0 },
+        { source: 'inline', kind: 'image', index: 1 },
+      ],
+    },
+    withMedia(
+      2,
+      paths.map((path) => ({ source: 'file', kind: 'image', path })),
+    ),
   ]
-  expect(conversationMedia(items, NOW).map((m) => m.key)).toEqual(['file:/home/dev/proj/docs/slide_01.png', 'file:./docs/slide_02.png'])
+  expect(conversationMedia(items, NOW).map((m) => m.key)).toEqual([
+    'inline:1:0',
+    'inline:1:1',
+    ...paths.slice(0, -1).map((path) => `file:${path}`),
+  ])
+})
+
+it('keeps legacy image requests separate and stops at the edge of a folded group', () => {
+  const path = '/work/chart.png'
+  const items: ConversationItem[] = [
+    { seq: 1, kind: 'tool', images: [path] },
+    withMedia(2, [{ source: 'file', kind: 'image', path }]),
+    { seq: 3, kind: 'prompt', team: { name: 'Review', kind: 'teammate', via: 'task', body_at: 0 } },
+    { seq: 4, kind: 'tool', media: [{ source: 'file', kind: 'image', path: 'out/a.png' }] },
+    withMedia(5, [{ source: 'file', kind: 'image', path: './out/a.png' }]),
+  ]
+  expect(conversationMedia(items, NOW).map((m) => m.key)).toEqual([path, `file:${path}`, 'file:out/a.png', 'file:./out/a.png'])
 })

@@ -46,7 +46,7 @@ def _screen(app: FastAPI, tmux: FakeTmux, sid: str, screen: str) -> None:
     app.state.monitor.tick()
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "antigravity"])
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
 def test_mcp_instructions_and_start_unwatch_read_reminders(
     make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, runtime: str
 ) -> None:
@@ -127,7 +127,7 @@ def test_watch_finished_event_adds_archive_hint_only_for_starter(
     assert len(peer_events) == 1 and "archive_session" not in peer_events[0].line
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "antigravity"])
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
 def test_archiving_master_cascades_to_unpinned_subagents_recursively(
     make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, runtime: str
 ) -> None:

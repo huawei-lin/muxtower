@@ -69,6 +69,11 @@ class PendingAction(BaseModel):
         description="why muxtower did not answer it for the owner, where it could have (team trust: a folder of the "
         "team's own repository, `teamtrust/`)",
     )
+    resets_at: datetime | None = Field(
+        default=None,
+        description="a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local "
+        "time); null: not said",
+    )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
     request_id: str | None = Field(
@@ -163,6 +168,11 @@ class Capabilities(BaseModel):
         description="what its prompt runs as a shell command when input starts with it (`!`): muxtower refuses "
         "such text from anyone but the owner",
     )
+    submit_checked: bool = Field(
+        default=False,
+        description="a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter "
+        "was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does",
+    )
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )
@@ -203,9 +213,9 @@ class Capabilities(BaseModel):
         description="a Remote Control session only (the Claude app's, claude.ai's) that can be continued in a "
         "muxtower terminal on its machine (POST /continue); when not now, `Session.continue_blocked` says why",
     )
-    side_chat: bool = Field(
-        default=False,
-        description="out-of-band side chat is available alongside this session (/side-chat)",
+    side_chat: str | None = Field(
+        default=None,
+        description="Opaque current thread key for /side-chat, absent if unavailable",
     )
     fork: bool = Field(
         default=False,
@@ -323,6 +333,7 @@ class Session(BaseModel):
         "POST …/send-now; `draft` first needs the terminal's input box cleared (it would be sent too); always "
         "`none` for an agent without such keys",
     )
+    goal: str | None = Field(default=None, description="current session goal or its visible status, for display only")
     background_tasks: list[str] = Field(
         default_factory=list,
         description="running background tasks, timers, shells, or subagents currently shown in the terminal's "
@@ -634,6 +645,10 @@ class MediaRef(BaseModel):
         default=None,
         description="file: as the conversation wrote it (absolute, ~/…, or relative to the session's folder); "
         "sent back as is",
+    )
+    inline_id: str | None = Field(
+        default=None,
+        description="When present, use the identified inline media route with this opaque ID, never the index alone.",
     )
     index: int | None = Field(default=None, description="inline: its place among the item's inline images, from 0")
     media_type: str | None = Field(default=None, description="inline: as the content says, e.g. image/png")

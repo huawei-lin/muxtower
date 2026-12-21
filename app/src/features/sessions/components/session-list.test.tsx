@@ -3,17 +3,19 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from '../model/facets'
-import type { Group } from '../model/query'
+import { filterEntries } from '../model/filter'
+import { groupEntries, type Group } from '../model/query'
 import { useListPrefs, useNewSessionRequest } from '../store'
+import type { RowContext } from './session-row'
 import { SessionList } from './session-list'
 import { wrapper } from '@/test/render'
 
 const drawn = vi.hoisted(() => ({ rows: [] as string[] }))
 vi.mock('./session-list-row', () => ({
-  SessionListRow: ({ entry }: { entry: SessionEntry }) => {
+  SessionListRow: ({ entry, context }: { entry: SessionEntry; context: RowContext }) => {
     drawn.rows.push(entry.session.name)
     return (
-      <a href={`#${entry.key}`} data-row-link>
+      <a href={`#${entry.key}`} data-row-link data-project-tag={context.projectTag || undefined}>
         {entry.session.name}
       </a>
     )
@@ -179,4 +181,25 @@ it('a folder group says it is a folder, so one named like a project is never tak
   const [project, folder] = screen.getAllByRole('heading', { level: 3 })
   expect(project!.textContent).not.toMatch(/folder/)
   expect(folder!.textContent).toMatch(/^acme\/folder/)
+})
+
+it('only a role group adds project tags, even with a mixed role chip or role search', () => {
+  const entries = [
+    entry('Review', { project: 'acme/shop', team_role: 'reviewer' }),
+    entry('Plan', { project: 'acme/web', team_role: 'PM', pinned: true }),
+    entry('Report', { project: 'acme/api', team_role: 'PM' }),
+    entry('Build', { project: 'acme/jobs', team_role: 'worker' }),
+  ]
+  const chip = { projects: ['acme/shop'], roles: ['pm'], sessions: ['Build'] }
+  const mixed = filterEntries(entries, { view: 'all', group: 'project', chip })
+  const { rerender } = render(<SessionList groups={groupEntries(mixed, 'project')} />, { wrapper: wrapper() })
+  for (const row of entries) expect(screen.getByText(row.session.name)).not.toHaveAttribute('data-project-tag')
+
+  const found = filterEntries(entries, { view: 'all', group: 'status', q: 'role:pm' })
+  rerender(<SessionList groups={groupEntries(found, 'status')} />)
+  for (const name of ['Plan', 'Report']) expect(screen.getByText(name)).not.toHaveAttribute('data-project-tag')
+
+  rerender(<SessionList groups={groupEntries(found, 'role')} />)
+  expect(screen.getByText('Report')).toHaveAttribute('data-project-tag')
+  expect(screen.getByText('Plan')).not.toHaveAttribute('data-project-tag')
 })

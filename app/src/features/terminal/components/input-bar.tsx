@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
@@ -10,12 +10,12 @@ import type { Track } from '@/lib/use-outbox'
 import { MAC, SEND_KEYS } from '@/lib/send-keys'
 import { setSuggestionTaker } from '@/lib/suggestion-key'
 import { useAcceptSuggestion, useSendInput } from '../api/use-terminal'
-import { useAttachments } from '../hooks/use-attachments'
+import { takeAttachments, useAttachments } from '../hooks/use-attachments'
 import { useFiles } from '../hooks/use-files'
 import { useComposerPanel, usePanelSwipe } from '../hooks/use-composer-panel'
 import { useGuardedKeys } from '../hooks/use-guarded-keys'
 import { useComposerKeys } from '../hooks/use-composer-keys'
-import { base64, imagesIn } from '../images'
+import { imagesIn } from '../images'
 import { withQuotes, type Quote } from '../quotes'
 import { draftKey as keyOf, useDrafts } from '../store'
 import { ImageCards } from './image-cards'
@@ -33,6 +33,43 @@ import { look } from '@/components/ui/intents'
 import { Fold } from '@/components/ui/fold'
 import { keepFocus } from '@/components/ui/gesture'
 import { useAttachPickers } from '@/lib/attach-picker'
+
+/** Send outside the component so the pending promise never holds the render's files or previews.
+ * Per-call mutation callbacks are lost on navigation, but the promise still settles. */
+async function submitAttached(
+  key: string,
+  { text, quotes, message }: { text: string; quotes: Quote[]; message: string },
+  send: ReturnType<typeof useSendInput>['mutateAsync'],
+  track?: Track,
+) {
+  const taken = takeAttachments(key)
+  if (!taken) return
+  const { setDraft, setQuotes } = useDrafts.getState()
+  setDraft(key, '')
+  setQuotes(key, [])
+  const tracked = track?.(message, taken.summary)
+  try {
+    const encoded = await taken.encode()
+    if (!encoded || !taken.valid()) {
+      tracked?.failed(new Error('Could not read that picture.'))
+      return
+    }
+    const result = await send({ text: message, enter: true, ...encoded })
+    tracked?.sent(result)
+    taken.finish(true)
+  } catch (error) {
+    if (tracked) {
+      tracked.failed(error instanceof Error ? error : new Error('Could not send that message.'))
+      taken.finish(true)
+      return
+    }
+    if (!taken.valid()) return
+    const now = useDrafts.getState()
+    setDraft(key, [text, now.drafts[key] ?? ''].filter(Boolean).join('\n'))
+    setQuotes(key, [...quotes, ...(now.quotes[key] ?? [])])
+    taken.finish(false)
+  }
+}
 
 const NO_QUOTES: Quote[] = []
 /** While the key pad shows and the box is empty, a computer's keys that drive its keys (`padKeyOf`). Not
@@ -68,7 +105,12 @@ export function padKeyOf(e: { key: string; shiftKey: boolean; ctrlKey: boolean; 
  *  `useAttachments`), shown above the words. Any other file (every file, where it takes no pictures) is
  *  uploaded as it is added and goes with the message by id (`useFiles`); Send waits for uploads on their way. Other features add to it: `extra` beside Send (the microphone), and `cover`, shown
  *  instead of the row while it is there (speaking). */
-export function InputBar({
+export function InputBar(props: ComponentProps<typeof Composer>) {
+  // A pending Send and its mutation observer belong only to the box that requested it.
+  return <Composer key={JSON.stringify([props.daemonId, props.sessionId, props.textDialog?.rule])} {...props} />
+}
+
+function Composer({
   daemonId,
   sessionId,
   keys = [],
@@ -128,8 +170,8 @@ export function InputBar({
   const setQuotes = useDrafts((s) => s.setQuotes)
   const message = withQuotes(quotes, draft)
   const touch = useMediaQuery(TOUCH_QUERY) // a phone: its keyboard covers half the screen, its return key is a new line
-  const pictures = useAttachments(draftKey)
-  const files = useFiles(daemonId, sessionId)
+  const pictures = useAttachments(draftKey, !textDialog)
+  const files = useFiles(daemonId, sessionId, !textDialog)
   /** Files added (picked, pasted, dropped): pictures as pictures where the session takes them, the rest
    *  uploaded. */
   const attach = (list: FileList | File[] | null | undefined) => {
@@ -191,44 +233,8 @@ export function InputBar({
     return { text: nowText, quotes: nowQuotes, message: withQuotes(nowQuotes, nowText) }
   }
 
-  /** With pictures or files: they and the words leave the textarea together, and come back to it if not
-   *  sent. */
-  const submitAttached = async () => {
-    const { text, quotes, message } = now()
-    const [sentText, sentQuotes, taken, takenFiles] = [text, quotes, pictures.take(), files.take()]
-    setText('')
-    setQuotes(draftKey, [])
-    const back = () => {
-      const now = useDrafts.getState()
-      setText([sentText, now.drafts[draftKey] ?? ''].filter(Boolean).join('\n'))
-      setQuotes(draftKey, [...sentQuotes, ...(now.quotes[draftKey] ?? [])])
-      pictures.restore(taken)
-      files.restore(takenFiles)
-    }
-    const ids = takenFiles.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
-    const tracked = track?.(message, {
-      ...(taken.length ? { images: taken.map(({ id, blob, type }) => ({ id, blob, type })) } : {}),
-      ...(takenFiles.length ? { files: takenFiles.map((f) => f.file.name) } : {}),
-      ...(ids.length ? { attachments: ids } : {}),
-    })
-    try {
-      const encoded = await Promise.all(taken.map(async (a) => ({ media_type: a.type, data: await base64(a.blob) })))
-      if (tracked) {
-        sendTracked.mutate(
-          { text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) },
-          { onSuccess: tracked.sent, onError: tracked.failed },
-        )
-        return
-      }
-      send.mutate({ text: message, enter: true, images: encoded, ...(ids.length ? { attachments: ids } : {}) }, { onError: back })
-    } catch (error) {
-      if (tracked) tracked.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
-      else back()
-    }
-  }
-
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
-  const [waiting, setWaiting] = useState(false)
+  const [waiting, setWaiting] = useState<AbortSignal>()
   const submit = () => {
     if (textDialog) {
       if (dialogDraft.trim() && !send.isPending)
@@ -239,9 +245,9 @@ export function InputBar({
       return
     }
     if (pictures.pending) return // a picture is still being made small: Send waits for it
-    if (files.uploading) return setWaiting(true)
-    setWaiting(false)
-    if (attached) return void submitAttached()
+    if (files.uploading) return setWaiting(files.signal)
+    setWaiting(undefined)
+    if (attached) return void submitAttached(draftKey, now(), (track ? sendTracked : send).mutateAsync, track)
     const { text, quotes, message } = now()
     if (!message) return
     const [sentText, sentQuotes] = [text, quotes]
@@ -306,8 +312,8 @@ export function InputBar({
   const submitLater = useRef(submit)
   submitLater.current = submit
   useEffect(() => {
-    if (waiting && !files.uploading) submitLater.current()
-  }, [waiting, files.uploading])
+    if (waiting && !waiting.aborted && !files.uploading && !pictures.pending) submitLater.current()
+  }, [waiting, files.uploading, pictures.pending])
 
   // Nothing in the box (no words, quotes or pictures): ⌘↵ sends the agent's suggestion, if one shows.
   const empty = !draft.trim() && !quotes.length && !pictures.items.length && !files.items.length
@@ -569,7 +575,7 @@ export function InputBar({
               <SendButton
                 offered={offered}
                 uploading={files.uploading > 0}
-                waiting={waiting}
+                waiting={Boolean(waiting && !waiting.aborted)}
                 narrow={narrow}
                 disabled={offered ? accept.isPending : send.isPending || pictures.pending > 0 || (!message && !attached)}
               />

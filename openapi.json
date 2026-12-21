@@ -250,6 +250,11 @@
       "AskSideChat": {
         "description": "One question sent to a session's side chat, optionally anchored to selected text.",
         "properties": {
+          "excerpt": {
+            "default": false,
+            "title": "Excerpt",
+            "type": "boolean"
+          },
           "question": {
             "maxLength": 8000,
             "minLength": 1,
@@ -634,9 +639,21 @@
             "type": "array"
           },
           "side_chat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque current thread key for /side-chat, absent if unavailable",
+            "title": "Side Chat"
+          },
+          "submit_checked": {
             "default": false,
-            "description": "out-of-band side chat is available alongside this session (/side-chat)",
-            "title": "Side Chat",
+            "description": "a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does",
+            "title": "Submit Checked",
             "type": "boolean"
           },
           "terminate": {
@@ -3229,6 +3246,16 @@
             "title": "Icon",
             "type": "string"
           },
+          "presentation": {
+            "default": "legacy",
+            "enum": [
+              "legacy",
+              "color",
+              "mask"
+            ],
+            "title": "Presentation",
+            "type": "string"
+          },
           "shape": {
             "title": "Shape",
             "type": "string"
@@ -3614,6 +3641,18 @@
             ],
             "description": "inline: its place among the item's inline images, from 0",
             "title": "Index"
+          },
+          "inline_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When present, use the identified inline media route with this opaque ID, never the index alone.",
+            "title": "Inline Id"
           },
           "kind": {
             "$ref": "#/components/schemas/MediaKind",
@@ -4218,6 +4257,19 @@
             ],
             "description": "the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
             "title": "Request Id"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local time); null: not said",
+            "title": "Resets At"
           },
           "sender": {
             "anyOf": [
@@ -5779,6 +5831,18 @@
               }
             ],
             "description": "its folder's repository; null outside one, or elsewhere"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "current session goal or its visible status, for display only",
+            "title": "Goal"
           },
           "held_inputs": {
             "description": "the owner's messages held for a dialog",
@@ -9151,7 +9215,7 @@
                 "type": "null"
               }
             ],
-            "description": "weekly_scoped: the model it counts",
+            "description": "the model or model group for a scoped window",
             "title": "Model"
           },
           "percent": {
@@ -10992,7 +11056,7 @@
     },
     "/v1/plan-usage": {
       "get": {
-        "description": "The Claude and Codex plans the machines here are signed into, each with how much is used and which\nmachines use it; read every five minutes while the setting is on. Asking costs nothing.",
+        "description": "Plan usage by account and machine, checked every five minutes while enabled.\nNative CLI checks also require a local opt-in. This request reads only the latest reports.",
         "operationId": "plan_usage_v1_plan_usage_get",
         "responses": {
           "200": {
@@ -13291,6 +13355,99 @@
         ]
       }
     },
+    "/v1/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}": {
+      "get": {
+        "description": "Read a specific inline image. Never fall back to a sequence-only lookup on failure.",
+        "operationId": "get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "inline_id",
+            "required": true,
+            "schema": {
+              "title": "Inline Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/avif": {},
+              "image/gif": {},
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {},
+              "video/mp4": {},
+              "video/webm": {}
+            },
+            "description": "the image, typed by its content"
+          },
+          "206": {
+            "description": "the part a single `Range: bytes=\u2026` asked for"
+          },
+          "404": {
+            "description": "the conversation shows no such image or video"
+          },
+          "409": {
+            "description": "the session's machine cannot be reached now (a node whose link is down)"
+          },
+          "410": {
+            "description": "it was there and is no longer (deleted since): show it as gone, quietly"
+          },
+          "413": {
+            "description": "larger than 25 MB"
+          },
+          "415": {
+            "description": "not an image or a video by its content (whatever its name says), or not a regular file"
+          },
+          "416": {
+            "description": "a range outside the image"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identified Media",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/v1/sessions/{session_id}/media": {
       "get": {
         "description": "A file the session's conversation names (`MediaRef.path`, sent back as the conversation wrote it), from the\nmachine it runs on. Typed by its content: PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, nothing else (no SVG).\nAlways `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`. Takes a\nsingle `Range`.",
@@ -13972,6 +14129,15 @@
               "title": "Session Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "title": "Thread",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14004,6 +14170,15 @@
             "required": true,
             "schema": {
               "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "title": "Thread",
               "type": "string"
             }
           }
@@ -14045,6 +14220,15 @@
             "required": true,
             "schema": {
               "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "title": "Thread",
               "type": "string"
             }
           }

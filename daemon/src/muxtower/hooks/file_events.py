@@ -1,12 +1,15 @@
-"""Local file hooks are separate from the authenticated HTTP harnesses."""
+"""Local hook events and replay of validated transcript metadata from the HTTP harness."""
 
 import json
 import logging
+import os
 import shlex
+import stat
+import time
 from pathlib import Path
 
 from muxtower.agents.agy import transcript
-from muxtower.hooks import agy_event
+from muxtower.hooks import agy_event, agy_settings
 from muxtower.hooks.events import HookEvent
 from muxtower.hooks.relay import write_private
 from muxtower.updates import install
@@ -19,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def _path() -> Path:
-    return Path.home() / ".gemini/config/hooks.json"
+    return agy_settings.path_for("hooks.json")
 
 
 def _entry(copy: Path) -> dict[str, object]:
@@ -33,7 +36,7 @@ def _entry(copy: Path) -> dict[str, object]:
 
 def installed_note() -> str:
     try:
-        data = json.loads(_path().read_bytes())
+        data = agy_settings.parse(agy_settings.read(_path()))
     except (OSError, ValueError):
         return ""
     if isinstance(data, dict) and TAG in data:
@@ -43,12 +46,17 @@ def installed_note() -> str:
 
 def configure(remove: bool, state_dir: Path) -> None:
     path = _path()
-    if path.is_symlink():
-        raise ValueError("unsupported hooks file")
-    original = path.read_bytes().decode() if path.exists() else None
-    data = json.loads(original) if original is not None else {}
-    if not isinstance(data, dict):
-        raise ValueError("unsupported hooks file")
+    if remove and not path.parent.exists():
+        return
+    with agy_settings.locked(path, remove):
+        _update(path, remove, state_dir)
+
+
+def _update(path: Path, remove: bool, state_dir: Path) -> None:
+    initial = original = agy_settings.read(path)
+    data = agy_settings.parse(original)
+    if not remove and agy_settings.HTTP_TAG in data:
+        raise ValueError("remove the HTTP hook first")
     copy = state_dir.absolute() / "hooks" / EVENT_COPY
     # Remove our previous definition first, preserving whitespace when we appended it.
     if TAG in data and original is not None:
@@ -68,6 +76,7 @@ def configure(remove: bool, state_dir: Path) -> None:
 
     if remove:
         if original is None:
+            agy_settings.unchanged(path, initial)
             path.unlink()
             return
         updated = original
@@ -83,6 +92,7 @@ def configure(remove: bool, state_dir: Path) -> None:
         raise ValueError("unexpected change to hooks file")
     if not remove:
         write_private(copy, Path(agy_event.__file__).read_text(encoding="utf-8"))
+    agy_settings.unchanged(path, initial)
     write_private(path, updated)
 
 
@@ -90,7 +100,48 @@ FILE_HOOKS = {"agy-events": configure}
 HOOK_NOTES = {"agy-events": installed_note}
 
 
-def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:
+TRANSCRIPT = "Transcript"
+
+
+class LocalReport(HookEvent):
+    """Untrusted until the session and the harness have been authenticated."""
+
+    harness: str
+    hint: tuple[str, str] | None = None
+
+    def remember(self, path: Path, previous: str | None) -> str | None:
+        """Append only a changed public path to this launch's existing private event file."""
+        if self.hint is None:
+            return previous
+        cid, reported = self.hint
+        public = transcript(cid, reported)
+        if not public or public == previous:
+            return previous
+        line = json.dumps(dict(event=TRANSCRIPT, conversationId=cid, transcriptPath=public)) + "\n"
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "ab", buffering=0) as stream:
+                info = os.fstat(fd)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077
+                    or info.st_nlink != 1
+                ):
+                    return previous
+                stream.write(line.encode())
+        except OSError:
+            logger.warning("Cannot save local transcript metadata")
+            return previous
+        return public
+
+
+class FileEvent(HookEvent):
+    # The file is replayed from the start on restart. Only its writer knows the original time.
+    written: float | None = None
+
+
+def read_events(path: Path, offset: int, *, metadata: bool = True) -> tuple[int, list[FileEvent]]:
     events = []
     try:
         with path.open("rb") as stream:
@@ -118,9 +169,14 @@ def read_events(path: Path, offset: int) -> tuple[int, list[HookEvent]]:
                     name = row["event"]
                 except (ValueError, TypeError, KeyError, RecursionError):
                     continue
-                if name in agy_event.EVENTS:
+                if name == TRANSCRIPT and metadata:
+                    public = transcript(row.get("conversationId"), row.get("transcriptPath"))
+                    events.append(FileEvent(hook_event_name=TRANSCRIPT, transcript_path=public))
+                elif name in agy_event.EVENTS:
                     path_hint = transcript(row.get("conversationId"), row.get("transcriptPath"))
-                    events.append(HookEvent(hook_event_name=name, transcript_path=path_hint))
+                    ts = row.get("ts")
+                    written = ts if type(ts) in (int, float) and 0 < ts <= time.time() else None
+                    events.append(FileEvent(hook_event_name=name, transcript_path=path_hint, written=written))
     except FileNotFoundError:
         return offset, events
     except OSError:

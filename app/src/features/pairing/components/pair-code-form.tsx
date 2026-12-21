@@ -1,36 +1,10 @@
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import type { PairTarget } from '../pair-link'
 import { PairClaim } from './pair-claim'
+import { PairEntry } from './pair-entry'
 
-import { ink } from '@/components/ui/intents'
-
-/** Type the code `muxtower pair` printed, for a daemon whose address is already known (e.g. the one
- *  serving this page). */
-export function PairCodeForm({ url, onDone }: { url: string; onDone?: () => void }) {
-  const [code, setCode] = useState('')
-  const [targets, setTargets] = useState<PairTarget[] | null>(null)
-  if (targets) return <PairClaim targets={targets} onDone={() => onDone?.()} />
-  return (
-    <form
-      className="flex w-full max-w-xs flex-col gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setTargets([{ url, code: code.trim() }])
-      }}
-    >
-      <Input
-        required
-        placeholder="K7QM-3XPA"
-        autoCapitalize="characters"
-        autoComplete="one-time-code"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        aria-label="Pairing code"
-        className={`${ink.readout} text-center`}
-      />
-      <Button type="submit">Pair</Button>
-    </form>
-  )
+export function PairCodeForm({ url }: { url: string }) {
+  const [target, setTarget] = useState<PairTarget>()
+  if (target) return <PairClaim targets={[target]} onDone={() => setTarget(undefined)} />
+  return <PairEntry initialUrl={url} onNext={setTarget} />
 }

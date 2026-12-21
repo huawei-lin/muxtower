@@ -55,9 +55,9 @@ class NodeApi:
         self, directory: SessionDirectory, launcher: Launcher, archiver: Archiver, placements: Placements,
         audit: AuditLog, processes: ClaudeProcessPort,
     ) -> None:  # fmt: skip
+        self.side_chat: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None
         self.processes = processes
         self.account_logins: AccountLogins | None = None
-        self.side_chat_ask: Callable[[str, str, str, str, str | None], str] | None = None
         self.usage_now: Callable[[], MachineUsage] | None = None  # set once the usage sampler runs
         self.plans: PlanReader | None = None  # this machine's plans (`subscriptions/`), sent to the hub
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
@@ -208,6 +208,10 @@ class NodeApi:
                 if not isinstance(changes, dict):
                     raise Invalid("values: a table of settings")
                 return [_json(s) for s in self.settings.change(changes, f"hub ({params.get('actor') or 'owner'})")]
+            case "side_chat":
+                if self.side_chat is None:
+                    raise Invalid("side chat is unavailable")
+                return self.side_chat(sid, params)
             case "default_folder":
                 return self.settings.settings.sessions.folder() if self.settings else None
             case "session_usage":  # protocol 7
@@ -271,19 +275,6 @@ class NodeApi:
                 self.audit.record("hub", "account_login_input", detail=f"text chars={len(code)}")  # never the code
                 runtime, account = str(params.get("runtime", "")), str(params.get("account", ""))
                 self._logins().send(runtime, account, str(params.get("attempt_id", "")), code)
-            case "side_chat_ask":
-                if self.side_chat_ask is None:
-                    raise Invalid("side chat is not set up here")
-                self.audit.record("hub", "side_chat:ask", sid or None)
-                fork_payload = params.get("fork_payload")
-                reply = self.side_chat_ask(
-                    sid,
-                    str(params.get("runtime", "")),
-                    str(params.get("instructions", "")),
-                    str(params.get("payload", "")),
-                    fork_payload if isinstance(fork_payload, str) else None,
-                )
-                return {"reply": reply}
             case _:
                 raise Invalid(f"unknown method {method}")
         return None

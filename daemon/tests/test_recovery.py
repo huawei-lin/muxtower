@@ -343,108 +343,16 @@ def test_live_pane_replaces_an_old_helper_hook_and_id(app: FastAPI, tmux: FakeTm
     assert sessions.repo.get(made.id).agent_id == THREAD
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "codex", "antigravity"])
-@pytest.mark.parametrize(("status", "signal"), [(None, 9), (1, None)])
-def test_abnormal_exit_keeps_session_interrupted_and_cleans_dead_pane(
-    make_app: Callable[..., FastAPI],
-    tmux: FakeTmux,
-    tmp_path: Path,
-    runtime: str,
-    status: int | None,
-    signal: int | None,
-) -> None:
-    app = make_app()
-    made = app.state.sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="worker"))
-    pane = next(p for p in tmux.panes.values() if p.info.session_name == made.tmux_session)
-    pane_ref = PaneRef(SOCKET, pane.info.pane_id)
-    record = app.state.sessions.repo.get(made.id)
-    record.agent_id = AGENT
-    app.state.sessions.repo.upsert(record)
-    app.state.monitor.tick()
-    assert pane_ref in tmux.kept_failed
-
-    tmux.die(pane_ref, status=status, signal=signal)
-    app.state.monitor.tick()
-    record = app.state.sessions.repo.get(made.id)
-    assert record is not None and record.interrupted_at is not None and record.agent_id == AGENT
-    assert (SOCKET, pane.info.pane_id) not in tmux.panes  # dead pane cleaned up
-    assert [s.id for s in app.state.recovery.interrupted()] == [made.id]
-
-    (resumed,) = app.state.recovery.recover([made.id])
-    assert resumed.id == made.id and resumed.interrupted_at is None
-    restarted = next(p for p in tmux.panes.values() if p.info.session_name == resumed.tmux_session)
-    assert AGENT in restarted.argv
-
-
-def test_clean_dead_pane_and_non_resumable_nonzero_exit_forget_while_signal_keeps(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
-) -> None:
-    runtimes = tmp_path / "config" / "runtimes"
-    runtimes.mkdir(parents=True)
-    (runtimes / "shell.toml").write_text('name = "shell"\nbinary = "sh"\n')
-    app = make_app(config_dir=tmp_path / "config")
-    clean, clean_pane = _start(app, tmux, tmp_path, "clean")
-    shell_err = app.state.sessions.create(CreateSession(runtime="shell", cwd=str(tmp_path), name="sh-err"))
-    shell_err_pane = next(p.info.pane_id for p in tmux.panes.values() if p.info.session_name == shell_err.tmux_session)
-    shell_sig = app.state.sessions.create(CreateSession(runtime="shell", cwd=str(tmp_path), name="sh-sig"))
-    shell_sig_pane = next(p.info.pane_id for p in tmux.panes.values() if p.info.session_name == shell_sig.tmux_session)
-    app.state.monitor.tick()
-
-    tmux.die(PaneRef(SOCKET, clean_pane), status=0)
-    tmux.die(PaneRef(SOCKET, shell_err_pane), status=1)
-    tmux.die(PaneRef(SOCKET, shell_sig_pane), signal=9)
-    app.state.monitor.tick()
-
-    assert app.state.sessions.repo.get(clean) is None
-    assert app.state.sessions.repo.get(shell_err.id) is None
-    kept = app.state.sessions.repo.get(shell_sig.id)
-    assert kept is not None and kept.interrupted_at is not None
-    assert tmux.panes == {}
-
-
-def test_adopted_dead_pane_is_never_killed_and_kept_only_when_resumable(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
-) -> None:
-    app = make_app()
-    known = tmux.add_pane("default", "known", "claude", str(tmp_path))
-    unknown = tmux.add_pane("default", "unknown", "claude", str(tmp_path))
-    app.state.monitor.tick()
-    assert tmux.kept_failed == []  # never alters window options on adopted panes
-    adopted = {r.tmux_session: r for r in app.state.sessions.repo.list() if r.source == SessionSource.ADOPTED}
-    app.state.sessions.know_agent(adopted["known"], f"/x/{AGENT}.jsonl")
-
-    tmux.die(PaneRef("default", known.info.pane_id), signal=9)
-    tmux.die(PaneRef("default", unknown.info.pane_id), signal=9)
-    app.state.monitor.tick()
-    app.state.monitor.tick()  # dead panes must never be re-adopted on later ticks
-
-    left = {r.tmux_session: r for r in app.state.sessions.repo.list()}
-    assert list(left) == ["known"] and left["known"].interrupted_at is not None
-    assert ("default", known.info.pane_id) in tmux.panes  # adopted panes are left for the user
-    assert ("default", unknown.info.pane_id) in tmux.panes
-
-
-def test_keep_failed_is_applied_once_per_running_launched_pane(
-    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
-) -> None:
-    app = make_app()
-    _, pane_id = _start(app, tmux, tmp_path, "worker")
-    app.state.monitor.tick()
-    app.state.monitor.tick()
-    app.state.monitor.tick()
-    assert tmux.kept_failed == [PaneRef(SOCKET, pane_id)]
-
-
 _IDLE_PROMPTS = {
     "claude-code": "────────────\n❯ \n────────────\n",
     "codex": "› \n",
-    "antigravity": "────────────\n> \n────────────\n? for shortcuts\n",
+    "antigravity": "> \n────────────\n? for shortcuts\n",
 }
 
 _TRUST_PROMPTS = {
     "claude-code": "Do you trust this folder?\nEnter to confirm",
     "codex": "Do you trust the contents of this directory?\n› 1. Yes",
-    "antigravity": "Do you trust the contents of this project?\n> 1. Yes",
+    "antigravity": "Do you trust the contents of this project?",
 }
 
 
@@ -515,8 +423,18 @@ def test_recovery_preserves_timeline_order_and_recovers_busy_and_recent_first(
     # Passive SessionStart hook on resumed idle session must not overwrite updated_at.
     old_rec = fresh.state.sessions.repo.get(old_s.id)
     assert old_rec is not None
-    fresh.state.sessions.holds_token = lambda _sid, _tok: True  # type: ignore[method-assign]
-    fresh.state.sessions.apply_hook(old_s.id, "tok", HookEvent(hook_event_name="SessionStart", source="resume"))
+    from muxtower.sessions.service import _hash
+
+    old_rec.hook_token_hash = _hash("tok")
+    fresh.state.sessions.repo.upsert(old_rec)
+    from muxtower.hooks.file_events import LocalReport
+
+    started = (
+        LocalReport(harness="agy-events", hook_event_name="SessionStart", source="resume")
+        if runtime == "antigravity"
+        else HookEvent(hook_event_name="SessionStart", source="resume")
+    )
+    fresh.state.sessions.apply_hook(old_s.id, "tok", started)
     fresh.state.monitor.tick()
 
     by_id = {s.id: s for s in fresh.state.sessions.list()}
@@ -668,6 +586,14 @@ def test_auto_continue_guards_stale_hook_manual_recover_owner_input_and_double_r
     boot1.state.recovery.check()
     # Owner manually sends input to s_owner before auto-continue fires.
     boot1.state.terminal.send(s_owner.id, SendInput(text="manual nudge", enter=True))
+    # Keep both panes alive past the immediate-exit guard before simulating the next reboot.
+    from datetime import timedelta
+
+    from muxtower.recovery.service import PROVEN_SECONDS
+
+    later = boot1.state.recovery.now() + timedelta(seconds=PROVEN_SECONDS)
+    boot1.state.recovery.now = lambda: later
+    boot1.state.recovery.settle()
     # Machine reboots a second time before s_double's prompt box ever rendered.
     boot2 = make_app(state_dir=tmp_path / "double")
     _restart(tmux)

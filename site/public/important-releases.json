@@ -6,6 +6,9 @@
     "0.1.281": "security",
     "0.1.298": "data loss",
     "0.1.309": "security",
-    "0.1.310": "security"
+    "0.1.310": "security",
+    "0.1.355": "data loss",
+    "0.1.356": "security",
+    "0.1.362": "security"
   }
 }

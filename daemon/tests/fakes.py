@@ -94,7 +94,20 @@ class FakeTmux:
         return binary not in self.missing
 
     def list_panes(self, socket: str) -> list[PaneInfo]:
-        return [p.info for (s, _), p in self.panes.items() if s == socket and p.info.pane_id not in self.unlisted]
+        return [
+            self._info(p) for (s, _), p in self.panes.items() if s == socket and p.info.pane_id not in self.unlisted
+        ]
+
+    def _info(self, found: FakePane) -> PaneInfo:
+        return replace(
+            found.info,
+            server_id=self.server_id(found.info.socket) or "",
+            session_id=found.tmux_env.get("MUXTOWER_SESSION_ID", ""),
+        )
+
+    def pane_info(self, pane: PaneRef) -> PaneInfo | None:
+        found = self.panes.get((pane.socket, pane.pane_id))
+        return self._info(found) if found else None
 
     def launch_marks(self, pane: PaneRef) -> LaunchMarks | None:
         found = self.panes.get((pane.socket, pane.pane_id))
@@ -130,8 +143,13 @@ class FakeTmux:
     def release_size(self, pane: PaneRef) -> None:
         self.pane(pane).sent.append(("release", ""))
 
-    def keep_failed(self, pane: PaneRef) -> None:
-        self.kept_failed.append(pane)
+    def keep_failed(self, pane: PaneInfo) -> None:
+        self.kept_failed.append(PaneRef(pane.socket, pane.pane_id))
+
+    def discard_dead(self, pane: PaneInfo) -> None:
+        ref = PaneRef(pane.socket, pane.pane_id)
+        if pane.dead and self.pane_info(ref) == pane:
+            self.kill_pane(ref)
 
     def die(self, pane: PaneRef, *, status: int | None = None, signal: int | None = None) -> None:
         """Mark a pane dead with the given exit status or signal (what `remain-on-exit failed` leaves behind)."""

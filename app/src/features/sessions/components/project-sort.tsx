@@ -173,7 +173,7 @@ export function SortableGroup({
 }
 
 /** A project header's "⋯": Move up and Move down, the way to put it in order without dragging (off where it
- *  has nowhere to go), its default hand-off role (whom its Inbox items go to), its team trust (muxtower trusts
+ *  has nowhere to go), its default hand-off role (whom its Todo items go to), its team trust (muxtower trusts
  *  the project's own repository for the owner; read when the menu opens) and its colour (`ProjectHuePicker`),
  *  kept on the hub and shown everywhere at once. */
 export function ProjectMenu({ label, sort }: { label: string; sort?: HeaderSort }) {

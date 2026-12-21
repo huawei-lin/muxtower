@@ -2,7 +2,7 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from muxtower.hooks.events import SESSION_HEADER
+from muxtower.hooks.events import SESSION_HEADER, HookResult
 from muxtower.hooks.harnesses import harness
 
 router = APIRouter(prefix="/v1/hooks", include_in_schema=False)
@@ -25,14 +25,19 @@ async def receive_hook(name: str, request: Request) -> Response:
         raise HTTPException(status_code=422, detail="not a hook event") from exc
     app = request.app.state
 
-    def apply() -> bool:  # the database (and its lock): never on the event loop
-        entered = app.sessions.apply_hook(session_id, token, event)
+    def apply() -> HookResult | None:  # the database (and its lock): never on the event loop
+        result: HookResult | None = app.sessions.apply_hook(session_id, token, event)
+        if result is None or result is HookResult.GUARD_CHANGED:
+            return result
         if event.hook_event_name == "PostToolUse" and (record := app.sessions.repo.get(session_id)):
             cwd = getattr(event, "cwd", None) or record.cwd  # where its tools run, for a relative path
             app.writes.record(session_id, event.tool_name, event.tool_input, str(cwd))
-        return bool(entered)
+        return result
 
-    if await asyncio.to_thread(apply):
+    result = await asyncio.to_thread(apply)
+    if result is None:
+        return Response(status_code=200)
+    if result is HookResult.ATTENTION:
         app.bus.publish(f"attention:{session_id}", None)
     app.bus.publish("sessions", None)
     app.monitor.wake()  # its state changed: its screen most likely too

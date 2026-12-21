@@ -103,10 +103,6 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         if offered:
             update["capabilities"] = _caps(update, session).model_copy(update={"continue_terminal": True})
             update["continue_blocked"] = why
-    if d.side_chat_available and (session.node is None or session.archived_at) and not session.offline:
-        caps = update.get("capabilities", session.capabilities)
-        if isinstance(caps, Capabilities) and not caps.side_chat and d.side_chat_available(session):
-            update["capabilities"] = caps.model_copy(update={"side_chat": True})
     return session.model_copy(update=update) if update else session
 
 

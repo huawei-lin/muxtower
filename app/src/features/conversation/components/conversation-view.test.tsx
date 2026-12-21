@@ -188,10 +188,10 @@ it('keeps thinking and tool work collapsed while busy unless clicked, and never 
 it('shows running background tasks from the terminal status area at the bottom of the conversation', () => {
   const items = [{ seq: 1, kind: 'reply' as const, text: 'Started the checks.' }]
   const { rerender } = render(
-    <ConversationView items={items} backgroundTasks={['[10:08:47] for host in lightsail... running', '[10:05:45] 16m timer running']} />,
+    <ConversationView items={items} backgroundTasks={['[10:08:47] for host in workers... running', '[10:05:45] 16m timer running']} />,
   )
   const status = screen.getByRole('status', { name: 'Running in background' })
-  expect(status.textContent).toContain('[10:08:47] for host in lightsail... running')
+  expect(status.textContent).toContain('[10:08:47] for host in workers... running')
   expect(status.textContent).toContain('[10:05:45] 16m timer running')
   rerender(<ConversationView items={items} backgroundTasks={[]} />)
   expect(screen.queryByRole('status', { name: 'Running in background' })).toBeNull()
@@ -213,4 +213,20 @@ it('shows pending thumbnails for image-only and image+text outgoing messages whi
   expect(screen.getAllByRole('img', { name: 'Picture 1' })).toHaveLength(2)
   expect(screen.getByText('check this')).toBeInTheDocument()
   expect(screen.getAllByText(/Queued · goes in after/)).toHaveLength(2)
+})
+
+it('aligns goal and timer text without icons and clears both when the session changes', () => {
+  const items = [{ seq: 1, kind: 'reply' as const, text: 'Started.' }]
+  const timer = '[10:05:45] 16m timer running'
+  const { rerender } = render(<ConversationView items={items} goal="检查“构建” 🛠️" backgroundTasks={[timer, '1 cron job']} />)
+  const strip = screen.getByRole('status', { name: 'Running in background' })
+  expect(strip.textContent).toContain('Goal · 检查“构建” 🛠️')
+  expect(strip.textContent).toContain(timer)
+  expect(strip.querySelector('svg')).toBeNull()
+  rerender(<ConversationView items={items} backgroundTasks={['1 shell', '2 timers running']} />)
+  expect(strip.querySelectorAll('svg')).toHaveLength(1)
+  rerender(<ConversationView items={items} goal="Paused" />)
+  expect(strip.textContent).toBe('Goal · Paused')
+  rerender(<ConversationView items={items} />)
+  expect(screen.queryByRole('status', { name: 'Running in background' })).toBeNull()
 })

@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
 import { DIALOG_KIND, dialogReason } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
+import { clockAt, timeLeft } from '@/lib/time'
+import { useNow } from '@/lib/use-now'
 import { useAnswer, useApprove, useDeny } from '../api/use-approval'
 import { QuestionForm } from './question-form'
 
@@ -49,6 +51,7 @@ export function PendingActionCard({
           ) : null}
         </div>
       ) : null}
+      <ResetsLine at={pending.resets_at} />
       {pending.note ? <p className={ink.hint}>{pending.note}</p> : null}
       {pending.takes_text ? (
         <p className={ink.hint}>
@@ -81,6 +84,19 @@ export function PendingActionCard({
       </Button>
       {error ? <Banner tone="error">{error.message}</Banner> : null}
     </div>
+  )
+}
+
+/** When a usage limit the agent shows lifts (`resets_at`): "Resets in 2h 00m · tomorrow 22:11". Nothing while
+ *  it is not said (an older daemon never says it) or has passed. */
+function ResetsLine({ at }: { at?: string | null }) {
+  const now = useNow()
+  const until = at ? Date.parse(at) : NaN
+  if (!(until > now)) return null
+  return (
+    <p className={ink.hint}>
+      Resets in {timeLeft(until, now, true)} · {clockAt(until, now)}
+    </p>
   )
 }
 

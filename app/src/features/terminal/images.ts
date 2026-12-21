@@ -7,12 +7,7 @@ const KEEP_BYTES = 1_500_000 // smaller than this and small enough: sent as it i
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 export type ImageType = (typeof TYPES)[number]
 
-export interface Attachment {
-  id: string
-  blob: Blob
-  type: ImageType
-  preview: string // an object URL: revoke it when the attachment goes
-}
+export type { Picture as Attachment } from '@/lib/attachment-drafts'
 
 const isType = (type: string): type is ImageType => (TYPES as readonly string[]).includes(type)
 
@@ -40,12 +35,17 @@ export async function shrink(file: Blob): Promise<{ blob: Blob; type: ImageType 
 }
 
 /** The bytes as base64, for the message body. */
-export const base64 = (blob: Blob) =>
+export const base64 = (blob: Blob, signal: AbortSignal) =>
   new Promise<string>((resolve, reject) => {
+    signal.throwIfAborted()
     const reader = new FileReader()
+    const abort = () => reader.abort()
+    reader.onabort = () => reject(signal.reason)
+    reader.onloadend = () => signal.removeEventListener('abort', abort)
     reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '')
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
+    signal.addEventListener('abort', abort, { once: true })
   })
 
 /** The pictures among pasted or dropped files. */

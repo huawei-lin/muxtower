@@ -4,7 +4,7 @@ import type { SlashCommand } from '@/lib/api/types'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
 
-/** The daemon that keeps them: the first one this device talks to (the hub), as for the Inbox, whichever
+/** The daemon that keeps them: the first one this device talks to (the hub), as for Todo, whichever
  *  machine the session runs on. */
 function useKeeper() {
   return usePairedDaemons()[0] ?? null

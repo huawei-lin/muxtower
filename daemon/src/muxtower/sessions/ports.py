@@ -60,6 +60,8 @@ class SessionRecord:
     # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
     conversed_at: datetime | None = None
     fork_of: str | None = None  # parent muxtower session id when created via Fork (`sessions/fork.py`)
+    # Seeded on insert, then advanced only by observed activity, never by an upsert of stale metadata.
+    activity_at: datetime | None = None
 
 
 class SessionRepository(Protocol):
@@ -67,7 +69,8 @@ class SessionRepository(Protocol):
     def get(self, session_id: str) -> SessionRecord | None: ...
     def upsert(self, record: SessionRecord) -> None: ...
     def delete(self, session_id: str) -> None: ...
-    def save_hook_state(self, session_id: str, state: str | None) -> None: ...
+    def save_hook_state(self, session_id: str, state: str | None, at: datetime | None = None) -> None: ...
+    def screen_activity(self, session_id: str, at: datetime) -> None: ...
     def load_hook_state(self, session_id: str) -> str | None: ...
     def note_remote_ids(self, session_id: str, remote_ids: Iterable[str]) -> None: ...
     def remote_ids(self) -> dict[str, str]: ...
@@ -124,6 +127,22 @@ class ClaudeProcessPort(Protocol):
 
 
 @runtime_checkable
+class PaneThreads(Protocol):
+    """Standalone transcripts open in the pane and whether an attachment is open too."""
+
+    def main_hint(self, home: str, path: str) -> str | None:
+        """Check a hook path against its launch home and the file version read for the pane."""
+        ...
+
+    def open_threads(self, pane_pid: int) -> tuple[tuple[str, ...], bool]: ...
+
+    def only_root(self, pane_pid: int, thread: str) -> bool | None:
+        """True: `thread`'s complete rollout is open and no other transcript file of the account. False: it is, beside
+        other complete standalone rollouts only. None: not open, or beside a file that is incomplete or not a root."""
+        ...
+
+
+@runtime_checkable
 class PaneAgentLookup(Protocol):
     """More about the agent in a pane, from an agent plugin that knows it (Claude Code's)."""
 
@@ -141,10 +160,27 @@ class PaneAgentLookup(Protocol):
 
 
 @runtime_checkable
+class GoalLookup(Protocol):
+    def goal_for(self, transcript: str) -> str | None: ...
+
+
+@runtime_checkable
 class TranscriptLookup(Protocol):
     """A transcript found by conversation id, including agents without remote bridges."""
 
     def transcript_for(self, agent_id: str) -> str | None: ...
+
+
+@runtime_checkable
+class ScopedProcesses(ClaudeProcessPort, TranscriptLookup, Protocol):
+    """Only consulted for the declaring runtime, never for a global id or pane lookup."""
+
+    runtime: str
+
+    def matches_home(self, launch_home: str | None) -> bool: ...
+    def accepts_hint(self, pane_pid: int) -> bool | None:
+        """True accepts a valid hook, False supersedes it, None defers until a complete sample."""
+        ...
 
 
 @runtime_checkable
@@ -177,9 +213,7 @@ class HeadlessStarter(Protocol):
     runtime: str
     headless: bool
 
-    def start(
-        self, cwd: str, name: str | None, *, model: str | None = None, effort: str | None = None
-    ) -> Session: ...
+    def start(self, cwd: str, name: str | None, *, model: str | None = None, effort: str | None = None) -> Session: ...
 
 
 class SessionSourcePort(Protocol):

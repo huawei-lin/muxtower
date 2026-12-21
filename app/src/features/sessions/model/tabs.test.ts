@@ -118,7 +118,7 @@ describe('useSessionTabs store', () => {
   })
 
   it('parses session routes across root, subpath, full URLs, and encoded IDs, rejecting non-session URLs', () => {
-    expect(parseSessionRoute('/d/hub/s/agent-vm~5a6b')).toEqual({ daemonId: 'hub', sessionId: 'agent-vm~5a6b' })
+    expect(parseSessionRoute('/d/hub/s/build-node~5a6b')).toEqual({ daemonId: 'hub', sessionId: 'build-node~5a6b' })
     expect(parseSessionRoute('/d/hub/s/s1/')).toEqual({ daemonId: 'hub', sessionId: 's1' })
     expect(parseSessionRoute('/d/hub%201/s/my%20session?view=all#top')).toEqual({ daemonId: 'hub 1', sessionId: 'my session' })
     expect(parseSessionRoute('/app/d/hub/s/codex~1', '/app/')).toEqual({ daemonId: 'hub', sessionId: 'codex~1' })

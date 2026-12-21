@@ -77,7 +77,7 @@ function ScopeLink({
   const openSole = useContext(SoleOpener)
   const replace = useContext(Replace)
   const target = scopeSearch(search, scope)
-  // The Inbox is what is open. A boolean (`select`), not the whole match: every link would draw again at each
+  // Todo is what is open. A boolean (`select`), not the whole match: every link would draw again at each
   // navigation otherwise (0.1.218's switch speed).
   const elsewhere = useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }) === true
   return (

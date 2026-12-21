@@ -32,7 +32,6 @@ async def _wait_for(predicate: Any, timeout: float = 2.0) -> None:
     [
         ("claude-code", screens.PERMISSION, screens.IDLE, 2),
         ("codex", screens.CODEX_COMMAND, screens.CODEX_IDLE, 2),
-        ("antigravity", screens.ANTIGRAVITY_FILE_EDIT, "─" * 60 + "\n> \n" + "─" * 60 + "\n? for shortcuts\n", 2),
     ],
 )
 async def test_auto_approve_retries_when_first_keypress_is_swallowed(

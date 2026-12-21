@@ -176,32 +176,6 @@ def test_codex_rollout_transcript_linked_file_is_served(tmp_path: Path, where: t
     assert got.content == b"# Codex Plan\n"
 
 
-def test_antigravity_transcript_linked_artifact_and_thinking_link_are_served(
-    tmp_path: Path, where: tuple[Path, Path]
-) -> None:
-    home, work = where
-    (work / "docs" / "artifact.md").write_text("# Antigravity Artifact\n", encoding="utf-8")
-    (work / "docs" / "scratch.md").write_text("thinking note\n", encoding="utf-8")
-    transcript = (
-        json.dumps(
-            {
-                "type": "PLANNER_RESPONSE",
-                "created_at": "2026-01-01T00:00:00Z",
-                "thinking": f"Checking [scratch.md](file://{work}/docs/scratch.md).",
-                "content": f"Created [artifact.md](file://{work}/docs/artifact.md#L1-L3).",
-            }
-        )
-        + "\n"
-    )
-    _, client, sid = _served(tmp_path, home, work, transcript, name="transcript", command="agy")
-    got = client.get(f"/v1/sessions/{sid}/file", params={"path": f"{work}/docs/artifact.md"})
-    assert got.status_code == 200
-    assert got.content == b"# Antigravity Artifact\n"
-    got_thinking = client.get(f"/v1/sessions/{sid}/file", params={"path": f"{work}/docs/scratch.md"})
-    assert got_thinking.status_code == 200
-    assert got_thinking.content == b"thinking note\n"
-
-
 def test_a_file_linked_earlier_in_transcript_is_still_served(
     tmp_path: Path, where: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

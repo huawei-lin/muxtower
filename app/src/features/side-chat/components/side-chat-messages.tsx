@@ -15,10 +15,12 @@ export function SideChatMessages({
   pending,
   error,
   onRetry,
+  onExcerpt,
 }: {
   messages: SideChatMessage[]
   pending: AskSideChat | null
   error: string | null
+  onExcerpt?: () => void
   onRetry?: () => void
 }) {
   const endRef = useRef<HTMLDivElement>(null)
@@ -31,7 +33,8 @@ export function SideChatMessages({
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <EmptyState icon={<MessageSquareText />} title="Ask on the side">
-          Select text in the session or ask a question here. Your main session stays untouched.
+          Each question starts a separate fork of the latest main thread with recent side chat history. Only the last 20 pairs are kept.
+          Closing this panel lets a pending answer finish.
         </EmptyState>
       </div>
     )
@@ -72,8 +75,13 @@ export function SideChatMessages({
 
       {error ? (
         <Banner tone="error">
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 break-words">{error}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-full wrap-anywhere">{error}</span>
+            {onExcerpt ? (
+              <Button size="xs" variant="outline" onClick={onExcerpt}>
+                Ask with recent excerpt instead
+              </Button>
+            ) : null}
             {onRetry ? (
               <Button size="xs" variant="outline" onClick={onRetry}>
                 Retry

@@ -111,3 +111,86 @@ it('clears the pending bubble when an agent strips zero-width characters from a 
   act(() => vi.advanceTimersByTime(GRACE_MS * 2))
   expect(result.current.pending).toEqual([])
 })
+
+it.each([true, false])('reserves the exact echo across rerenders (strut sent first: %s)', (first) => {
+  const strut = '> x\n> \u200b\n> y'
+  const clean = '> x\n> \n> y'
+  let items: ConversationItem[] = [{ seq: 1, kind: 'prompt', text: clean }]
+  const { result, rerender } = renderHook(() => useOutgoing('d', 's', items))
+  act(() => {
+    for (const text of first ? [strut, clean] : [clean, strut]) result.current.track!(text).sent()
+  })
+  expect(result.current.pending).toHaveLength(2)
+  items = [...items, { seq: 2, kind: 'prompt', text: clean }]
+  rerender()
+  expect(result.current.pending.map((m) => m.text)).toEqual([strut])
+  items = [...items, { seq: 3, kind: 'reply', text: 'ok' }]
+  rerender()
+  expect(result.current.pending.map((m) => m.text)).toEqual([strut])
+  items = [...items, { seq: 4, kind: 'prompt', text: clean }]
+  rerender()
+  expect(result.current.pending).toEqual([])
+})
+
+it('lets a delivered command the conversation never records go, where the session confirms its Enter', () => {
+  // `submit_checked`: an Enter not taken would be the session's own `unsent`. A local command is recorded as no prompt (Claude Code's `local_command` event; Codex writes none).
+  const items: ConversationItem[] = [{ seq: 1, kind: 'reply', text: 'done' }]
+  let working = false
+  const { result, rerender } = renderHook(() => useOutgoing('nas', 's1', items, working, false, ['!'], true))
+  let command!: { sent: () => void }
+  act(() => void (command = result.current.track!('/model opus')))
+  expect(result.current.pending.map((m) => m.state)).toEqual(['sending']) // on its way: shown as such
+  act(() => command.sent())
+  expect(result.current.pending).toEqual([])
+  expect(useOutbox.getState().sent['nas/s1']).toBeUndefined()
+  act(() => vi.advanceTimersByTime(GRACE_MS + CONFIRM_MS))
+  expect(result.current.pending).toEqual([]) // never "not sent" later
+  expect(items).toHaveLength(1) // and nothing added to the conversation
+
+  // A line its prompt runs in its shell (a declared shell prefix) likewise.
+  act(() => result.current.track!('  !git status').sent())
+  expect(result.current.pending).toEqual([])
+
+  // Sent while the agent works: it waits in its queue until the agent stops, then it ran.
+  working = true
+  rerender()
+  act(() => result.current.track!('/compact').sent())
+  expect(result.current.pending.map((m) => [m.text, m.state])).toEqual([['/compact', 'queued']])
+  working = false
+  rerender()
+  expect(result.current.pending).toEqual([])
+  expect(useOutbox.getState().sent['nas/s1']).toBeUndefined()
+})
+
+it('keeps a command whose request failed, said not sent with its reason', () => {
+  const { result } = renderHook(() => useOutgoing('nas', 's1', [], false))
+  act(() => result.current.track!('/compact').failed(new Error('Its input box holds text')))
+  expect(result.current.pending.map((m) => [m.text, m.state, m.failed])).toEqual([['/compact', 'failed', 'Its input box holds text']])
+  act(() => vi.advanceTimersByTime(GRACE_MS + CONFIRM_MS))
+  expect(result.current.pending.map((m) => m.state)).toEqual(['failed'])
+})
+
+it('still waits for an echoed message: a path or a prefix the runtime does not declare is a prompt', () => {
+  const { result } = renderHook(() => useOutgoing('nas', 's1', [], false, false, ['!'], true))
+  act(() => result.current.track!('/tmp/notes.md has the plan').sent())
+  act(() => result.current.track!('$ not a shell line here').sent())
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting', 'waiting'])
+  act(() => vi.advanceTimersByTime(GRACE_MS))
+  expect(result.current.pending.map((m) => m.state)).toEqual(['undelivered', 'undelivered']) // not gone in: said so
+})
+
+it.each([
+  ['a session that does not confirm its Enter', false],
+  ['an older daemon (no submit_checked)', undefined],
+])('waits for a command as for any message on %s: not echoed, it is said not delivered', (_, checked) => {
+  // Nothing tells its Enter was taken (OpenCode, Antigravity: no submit check), so only the conversation can.
+  const { result } = renderHook(() => useOutgoing('nas', 's1', [], false, false, ['!'], checked))
+  act(() => result.current.track!('/compact').sent())
+  act(() => result.current.track!('!ls').sent())
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting', 'waiting'])
+  act(() => vi.advanceTimersByTime(GRACE_MS))
+  expect(result.current.pending.map((m) => [m.text, m.state])).toEqual([
+    ['/compact', 'undelivered'],
+    ['!ls', 'undelivered'],
+  ])
+})

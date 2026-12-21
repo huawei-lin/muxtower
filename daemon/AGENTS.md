@@ -79,6 +79,9 @@ src/muxtower/
               `POST …/input` alone (a device's send, never an agent's or a team's), only the word and an argument
               of 100 characters kept, that argument offered only once the same full text was sent twice (until then
               an HMAC of it under the hub's key, never the text); suggested from the second use; kept on the hub (a node asks it, HUB_METHODS)
+              `slash/syntax.py`: the one rule for what is a slash command (the text's start, after whitespace), used by the
+              owner's memory, send_message's head, the guard on others' text (`sessions/shell_prefix.py`) and
+              `claude_conversation.py`
   inbox/      the owner's Inbox, kept on the hub (a node asks it, HUB_METHODS): items with a version (a stale
               edit is a 409), handed as one team task, due dates acted on by the hub's own loop (schedule.py,
               firing.py: claimed in the same transaction, so exactly once), the weekly nudge to the concierge

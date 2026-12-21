@@ -30,6 +30,7 @@ def merged(local: Session, remote: Session, named: bool = False) -> Session:
     return local.model_copy(
         update={
             "pending": with_detail(local, remote),
+            "goal": remote.goal or local.goal,
             "name": local.name if named else remote.name,
             "agent_name": remote.name,
             "origin": remote.origin,

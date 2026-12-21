@@ -18,16 +18,17 @@ import { openSessionTabForUrl } from '@/features/sessions/tabs-store'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
+import { forgetEndedAttachments } from '@/lib/attachment-drafts'
 import { useAppViewport } from '@/lib/use-app-viewport'
 import { useColorScheme } from '@/lib/use-color-scheme'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
-import { ResizeHandle } from '@/components/ui/resize-handle'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
+import { ResizeHandle } from '@/components/ui/resize-handle'
 import {
-  SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
-  sidebarDrawerWidthCss,
-  sidebarWidthCss,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_RESERVE,
+  paneStyle,
   useLayoutPrefs,
   useLayoutShortcut,
   usePanes,
@@ -45,6 +46,9 @@ export const Route = createRootRoute({ component: RootLayout })
 function SettledNotifications() {
   const daemons = useAllSessions()
   const received = useSessionsReceived()
+  useEffect(() => {
+    for (const { daemon, sessions } of daemons) forgetEndedAttachments(daemon.id, sessions)
+  }, [daemons])
   useCloseSettledNotifications((daemonId, sessionId, since) => {
     const known = daemons.find((d) => d.daemon.id === daemonId)
     return settledIn(known && { updatedAt: received[daemonId] ?? 0, sessions: known.sessions }, sessionId, since, isSettled)
@@ -99,10 +103,10 @@ function RootLayout() {
   const sidebarOver = panes.listInDrawer && !panes.split
   // The drawer is the list's (in `_sessions`, the sidebar beside the list from `md`) or the sidebar's alone.
   useDrawerHistory(panes.listInDrawer || panes.sidebarAlone)
-  const content = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
   const sidebarWidth = useLayoutPrefs((s) => s.sidebarWidth)
   const setSidebarWidth = useLayoutPrefs((s) => s.setSidebarWidth)
+  const content = useRef<HTMLDivElement>(null)
   const pushed = open && (panes.sidebarAlone || (sidebarOver && sidebarOpen))
   // Another drawer, or none (docked again: a wider layout, the window widened; a phone back on its list):
   // what was open is gone, and is not open when it next comes back.
@@ -110,16 +114,6 @@ function RootLayout() {
   useEffect(() => {
     if (useLayoutDrawer.getState().open) setOpen(false)
   }, [kind, setOpen])
-
-  const sidebarDrawerResize = {
-    value: sidebarWidth,
-    min: SIDEBAR_WIDTH_MIN,
-    max: SIDEBAR_WIDTH_MAX,
-    widthCss: sidebarDrawerWidthCss,
-    maxWidth: () => Math.min(SIDEBAR_WIDTH_MAX, Math.floor(window.innerWidth * 0.88)),
-    onCommit: setSidebarWidth,
-    onReset: () => setSidebarWidth(null),
-  }
 
   return (
     <div className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] overflow-hidden pt-[env(safe-area-inset-top)]">
@@ -131,8 +125,8 @@ function RootLayout() {
       {panes.sidebarDocked ? (
         <aside
           ref={sidebarRef}
+          style={paneStyle(sidebarWidth, SIDEBAR_RESERVE)}
           className={`${look.bar.side} relative flex w-56 shrink-0 flex-col xl:w-64`}
-          style={sidebarWidth !== null ? { width: sidebarWidthCss(sidebarWidth) } : undefined}
           aria-label="Navigation"
           data-component="sidebar"
         >
@@ -140,16 +134,16 @@ function RootLayout() {
           <ResizeHandle
             target={sidebarRef}
             label="Resize navigation sidebar"
-            value={sidebarWidth}
             min={SIDEBAR_WIDTH_MIN}
             max={SIDEBAR_WIDTH_MAX}
-            maxWidth={() => Math.min(SIDEBAR_WIDTH_MAX, Math.floor(window.innerWidth * 0.35))}
+            reserve={SIDEBAR_RESERVE}
+            value={sidebarWidth}
             onCommit={setSidebarWidth}
             onReset={() => setSidebarWidth(null)}
           />
         </aside>
       ) : panes.sidebarAlone ? (
-        <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content} resize={sidebarDrawerResize}>
+        <Drawer drawer open={open} onOpenChange={setOpen} onPull={setPull} label="Navigation" push={content}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
             <DrawerContent>
               <Sidebar inDrawer />
@@ -157,15 +151,7 @@ function RootLayout() {
           </div>
         </Drawer>
       ) : sidebarOver ? (
-        <Drawer
-          drawer
-          open={open && sidebarOpen}
-          onOpenChange={setSidebarOpen}
-          onPull={setSidebarPull}
-          label="Navigation"
-          push={content}
-          resize={sidebarDrawerResize}
-        >
+        <Drawer drawer open={open && sidebarOpen} onOpenChange={setSidebarOpen} onPull={setSidebarPull} label="Navigation" push={content}>
           <div className={`${look.surface} flex w-full flex-col pt-[env(safe-area-inset-top)]`}>
             <DrawerContent>
               <Sidebar inDrawer />

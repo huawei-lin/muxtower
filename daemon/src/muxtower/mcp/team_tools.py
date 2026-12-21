@@ -42,9 +42,8 @@ muxtower runs the owner's coding agent sessions, on this machine and others, and
 - Forking a session? Always use muxtower's fork_session (not a client-local fork_thread) so the new branch
   appears in muxtower.
 - Starting a teammate? It joins your project unless you give another (its exact name, as list_sessions shows it).
-- Clean up sessions you start: once a sub-agent you started with start_session finishes its task, always
-  archive it with archive_session (do not stop at unwatch_session; archived sessions stay readable and can
-  be resumed with start_session(resume=<id>)).
+- Clean up sub-agents you start: archive them with archive_session when done (do not stop at unwatch_session;
+  archived sessions stay readable and resumable).
 - Wrong project? Move a session with set_project, or rename yours for all its sessions (rename=true).
 - Messages that start with "[muxtower task from …]" are work a teammate sent you; "[muxtower message from …]"
   is a teammate (or a device) writing to you, not the owner. Relaying the owner's words? Say so in the text.

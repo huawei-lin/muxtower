@@ -26,10 +26,7 @@ def test_a_scope_only_for_a_user_service(
 ) -> None:
     monkeypatch.setattr(tmux.shutil, "which", lambda *_, **__: "/usr/bin/systemd-run")
     (tmp_path / "cgroup").write_text(group + "\n")
-    cmd = own_scope(tmp_path / "cgroup")
-    assert bool(cmd) is scoped
-    if scoped:
-        assert "--property=OOMPolicy=continue" in cmd
+    assert bool(own_scope(tmp_path / "cgroup")) is scoped
     assert own_scope(tmp_path / "none") == []  # macOS
     monkeypatch.setattr(tmux.shutil, "which", lambda *_, **__: None)
     assert own_scope(tmp_path / "cgroup") == []

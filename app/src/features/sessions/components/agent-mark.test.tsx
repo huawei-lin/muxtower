@@ -76,41 +76,58 @@ it('asks an older hub only once as new marks scroll into view', async () => {
   expect(requests).toBe(1)
 })
 
-it('renders a coloured custom SVG mark as an inert image without a vendor background circle', async () => {
-  const daemon = addDaemon()
-  const coloredSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#D97757" d="M12 2 22 12 12 22 2 12Z"/></svg>'
-  server.use(
-    http.get(
-      `${DAEMON_URL}/v1/runtimes/icons/color1`,
-      () => new HttpResponse(coloredSvg, { headers: { 'Content-Type': 'image/svg+xml' } }),
-    ),
-  )
-  const { container } = render(<AgentMark agent="Claude Code" mark={{ daemonId: daemon.id, id: 'color1', runtime: 'claude-code' }} />, {
-    wrapper: wrapper(),
-  })
-  await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
-  const img = container.querySelector('img')!
-  expect(img).toHaveAttribute('src', 'blob:http://app.example/mark')
-  expect(img).toHaveClass('size-full', 'object-contain')
-  expect(img).not.toHaveClass('bg-logo')
-  expect(container.querySelector('[data-mask-icon]')).toBeNull()
-})
-
-it('renders a currentColor-only vendor logo via CSS mask so it follows the theme', async () => {
-  const daemon = addDaemon()
-  const monoVendorSvg = '<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'
+it.each(['color', 'mask', 'legacy', undefined] as const)('draws a %s vendor logo at tile and compact sizes', async (presentation) => {
+  const { id: daemonId } = addDaemon()
+  const mark = { daemonId, id: 'base', runtime: 'sample' }
+  const asked: string[] = []
   server.use(
     http.get(DAEMON_URL + '/v1/runtimes/marks', () =>
-      HttpResponse.json({ enabled: true, logos: { opencode: { shape: 'base', icon: 'mono-vendor' } }, unavailable: [], error: null }),
+      HttpResponse.json({ enabled: true, logos: { sample: { shape: 'base', icon: 'brand', presentation } } }),
     ),
-    http.get(
-      `${DAEMON_URL}/v1/runtimes/icons/:id`,
-      () => new HttpResponse(monoVendorSvg, { headers: { 'Content-Type': 'image/svg+xml' } }),
-    ),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', ({ params }) => {
+      asked.push(String(params.id))
+      return new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })
+    }),
   )
-  const { container } = render(<AgentMark agent="OpenCode" mark={{ daemonId: daemon.id, id: 'base', runtime: 'opencode' }} />, {
-    wrapper: wrapper(),
-  })
-  await waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
-  expect(container.querySelector('img')).toBeNull()
+  render(
+    <>
+      <AgentMark agent="Tile" mark={mark} tile />
+      <AgentMark agent="Details" mark={mark} />
+      <AgentMark agent="Sidebar" mark={mark} className="size-4" />
+    </>,
+    { wrapper: wrapper() },
+  )
+  const tile = screen.getByRole('img', { name: 'Tile' })
+  await waitFor(() => expect(tile).toHaveClass('size-5'))
+  const details = screen.getByRole('img', { name: 'Details' })
+  const sidebar = screen.getByRole('img', { name: 'Sidebar' })
+  expect(details).toHaveClass('size-3.5')
+  expect(sidebar).toHaveClass('size-4')
+  for (const box of [tile, details, sidebar]) {
+    expect(box.querySelector('svg')).toBeNull()
+    if (presentation === 'mask') {
+      expect(box.querySelector('img')).toBeNull()
+      expect(box.querySelector('[data-mask-icon]')).toHaveClass('bg-current')
+    } else {
+      const image = box.querySelector('img')
+      expect(image).toHaveClass('size-full', 'object-contain')
+      if (presentation === 'color') expect(image).not.toHaveClass('bg-logo')
+      else expect(image).toHaveClass('bg-logo')
+    }
+  }
+  expect(asked.filter((id) => id === 'brand')).toHaveLength(1)
+})
+
+it('keeps a custom shape small when another shape has a vendor logo', async () => {
+  const { id: daemonId } = addDaemon()
+  server.use(
+    http.get(DAEMON_URL + '/v1/runtimes/marks', () =>
+      HttpResponse.json({ enabled: true, logos: { sample: { shape: 'base', icon: 'brand', presentation: 'color' } } }),
+    ),
+    http.get(DAEMON_URL + '/v1/runtimes/icons/:id', () => new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })),
+  )
+  render(<AgentMark agent="Custom" mark={{ daemonId, id: 'custom', runtime: 'sample' }} tile />, { wrapper: wrapper() })
+  const box = screen.getByRole('img', { name: 'Custom' })
+  await waitFor(() => expect(box.querySelector('[data-mask-icon]')).not.toBeNull())
+  expect(box).toHaveClass('size-4')
 })
