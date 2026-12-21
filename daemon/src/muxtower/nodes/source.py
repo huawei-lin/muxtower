@@ -31,6 +31,7 @@ from muxtower.sessions.models import (
     ForkSession,
     FreshStartMessage,
     InterruptResult,
+    ReconfigureSession,
     Session,
     UpdateSession,
 )
@@ -129,6 +130,10 @@ class NodeSource(PaneInputSource):
             cap_updates["side_chat"] = None
         if view.capabilities.fork and (node.link is None or not supports(node.link.protocol_version, "fork")):
             cap_updates["fork"] = False
+        if view.capabilities.reconfigure and (
+            node.link is None or not supports(node.link.protocol_version, "reconfigure")
+        ):
+            cap_updates["reconfigure"] = False
         if cap_updates:
             return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=cap_updates)})
         return view
@@ -399,6 +404,15 @@ class NodeSource(PaneInputSource):
         node = self.nodes.node(name)
         self.nodes.remember(node, created)
         return self.view(node, created)
+
+    def reconfigure(self, name: str, session_id: str, request: ReconfigureSession) -> Session:
+        """Applies new launch options to a session on node `name`, restarting it in place if live."""
+        params = {"session_id": session_id, "request": request.model_dump(mode="json", exclude_none=True)}
+        result = self.call(name, "reconfigure", params, CREATE_SECONDS)
+        updated = Session.model_validate(result)
+        node = self.nodes.node(name)
+        self.nodes.remember(node, updated)
+        return self.view(node, updated)
 
     def claude_conversation(
         self, name: str, remote_id: str | None, agent_id: str | None, cwd: str | None = None

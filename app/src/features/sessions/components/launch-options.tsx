@@ -16,6 +16,7 @@ const CUSTOM_MODEL = '__custom__'
 export function LaunchOptions({
   runtime,
   headless = false,
+  advancedOpen = false,
   mode,
   onMode,
   model = null,
@@ -27,6 +28,7 @@ export function LaunchOptions({
 }: {
   runtime: RuntimeInfo | undefined
   headless?: boolean
+  advancedOpen?: boolean
   mode: string | null
   onMode: (mode: string | null) => void
   model?: string | null
@@ -83,7 +85,7 @@ export function LaunchOptions({
         </Banner>
       ) : null}
       {showAdvanced ? (
-        <details className={ink.body}>
+        <details className={ink.body} open={advancedOpen || undefined}>
           <summary className={ink.quiet}>Advanced</summary>
           <div className="mt-2 flex flex-col gap-3">
             {supportsModel || efforts.length ? (

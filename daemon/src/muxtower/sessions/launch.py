@@ -165,6 +165,79 @@ def mode_of(args: list[str] | None, config: RuntimeConfig) -> str | None:
     return None
 
 
+def strip_permission_modes(args: Sequence[str], config: RuntimeConfig) -> list[str]:
+    """Removes any permission-mode flag sequences from `args` (longest match first)."""
+    tokens = list(args)
+    for mode in sorted(config.permission_modes, key=lambda m: len(m.args), reverse=True):
+        seq = mode.args
+        n = len(seq)
+        if not n:
+            continue
+        out: list[str] = []
+        i = 0
+        while i < len(tokens):
+            if tokens[i : i + n] == seq:
+                i += n
+            else:
+                out.append(tokens[i])
+                i += 1
+        tokens = out
+    return tokens
+
+
+def option_value_of(args: Sequence[str] | None, options: Sequence[str]) -> str | None:
+    """Reads back the last explicit value given for any flag or `-c key=val` entry in `options`."""
+    if not args or not options:
+        return None
+    found: str | None = None
+    i = 0
+    while i < len(args):
+        token = args[i]
+        matched = 0
+        for opt in options:
+            if opt.startswith("-"):
+                if token == opt and i + 1 < len(args):
+                    found, matched = args[i + 1], 2
+                    break
+                if token.startswith(f"{opt}="):
+                    found, matched = token.split("=", 1)[1], 1
+                    break
+            else:
+                if token in _CONFIG_FLAGS and i + 1 < len(args):
+                    key, sep, val = args[i + 1].partition("=")
+                    if sep and key.strip() == opt:
+                        found, matched = val.strip().strip('"').strip("'"), 2
+                        break
+                for flag in _CONFIG_FLAGS:
+                    if token.startswith(f"{flag}="):
+                        key, sep, val = token.split("=", 1)[1].partition("=")
+                        if sep and key.strip() == opt:
+                            found, matched = val.strip().strip('"').strip("'"), 1
+                            break
+                if matched:
+                    break
+        i += matched or 1
+    return found or None
+
+
+def model_of(args: Sequence[str] | None, config: RuntimeConfig) -> str | None:
+    """The explicit model a session was started with, read back from its stored launch arguments."""
+    return option_value_of(args, config.model_options)
+
+
+def effort_of(args: Sequence[str] | None, config: RuntimeConfig) -> str | None:
+    """The explicit reasoning effort a session was started with, read back from its stored launch arguments."""
+    return option_value_of(args, config.effort_options)
+
+
+def extra_args_of(args: Sequence[str] | None, config: RuntimeConfig) -> list[str]:
+    """Remaining extra CLI arguments after stripping permission mode, model, and effort options."""
+    cleaned = strip_permission_modes(args or [], config)
+    cleaned = strip_option(cleaned, config.model_options)
+    cleaned = strip_option(cleaned, config.effort_options)
+    return cleaned
+
+
 def _rank(config: RuntimeConfig, mode: str | None) -> int:
     ids = [m.id for m in config.permission_modes]
     if mode and mode != AGENTS_OWN and mode in ids:

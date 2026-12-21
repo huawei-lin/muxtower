@@ -25,7 +25,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.folders import complete_folders
 from muxtower.sessions.former_bridges import carrying
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import ForkSession, InterruptResult, Session, UpdateSession
+from muxtower.sessions.models import ForkSession, InterruptResult, ReconfigureSession, Session, UpdateSession
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
@@ -43,7 +43,7 @@ def _json(value: Any) -> Any:
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "fork", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
-    "interrupt", "fresh_start",
+    "interrupt", "fresh_start", "reconfigure",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
 CHANGES_LIST = MUTATING | {"mark_read", "set_settings"}
@@ -63,6 +63,7 @@ class NodeApi:
         self.recover: Callable[[list[str]], list[Session]] | None = None  # set by the recovery service
         self.resume_archived: Callable[[str, str | None], Session] | None = None  # likewise
         self.fork: Callable[[str, ForkSession], Session] | None = None  # set by the fork service
+        self.reconfigure: Callable[[str, ReconfigureSession], Session] | None = None  # set by reconfigure service
         self.search: Callable[[str, int], list[dict[str, Any]]] | None = None  # full-text, set by the app
         self.search_status: Callable[[], dict[str, Any]] | None = None
         self.settings: SettingsService | None = None  # its feature settings, which the hub may change
@@ -190,6 +191,14 @@ class NodeApi:
                 except ValidationError as exc:
                     raise Invalid("invalid fork request") from exc
                 return _json(self.fork(sid, req))
+            case "reconfigure":  # protocol 11
+                if self.reconfigure is None:
+                    raise Invalid("this node cannot reconfigure sessions")
+                try:
+                    reconfig = ReconfigureSession.model_validate(params.get("request") or {})
+                except ValidationError as exc:
+                    raise Invalid("invalid reconfigure request") from exc
+                return _json(self.reconfigure(sid, reconfig))
             case "mint_token" | "revoke_token":
                 name = str(params.get("name", ""))
                 if self.tokens is None or not name.startswith(TOKEN_PREFIX):
