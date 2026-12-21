@@ -62,6 +62,7 @@ interrupt = [{ key = "Escape" }]
 option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
+  "--remote", "--remote-auth-token-env", "--env",
 ]
 model_args = ["--model", "{model}"]
 model_options = ["-m", "--model"]

@@ -17,7 +17,11 @@ transcript = "agy-jsonl"
 processes = "agy"
 hooks = "agy-events"
 plan = "antigravity"
-option_values = ["--mode", "--model", "--effort"]
+option_values = [
+  "--add-dir", "--agent", "--conversation", "-r", "--resume", "--effort", "--hub-port", "-i",
+  "--prompt-interactive", "--input-format", "--json-schema", "--log-file", "--mode", "--model",
+  "--output-format", "--print-timeout", "--project", "--settings",
+]
 model_args = ["--model", "{model}"]
 model_options = ["--model"]
 model_discovery = "cli-table"
@@ -208,6 +212,11 @@ args = ["--mode", "accept-edits"]
 id = "auto"
 label = "Auto"
 args = ["--mode", "auto"]
+
+[[permission_modes]]
+id = "bypass"
+label = "Bypass permissions"
+args = ["--dangerously-skip-permissions"]
 dangerous = true
 
 [[effort_levels]]
