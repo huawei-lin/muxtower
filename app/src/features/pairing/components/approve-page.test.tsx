@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -176,4 +178,41 @@ it('a daemon that cannot answer is named, when none holds it', async () => {
   )
   render(<ApprovePage ticket={ticket} onDone={vi.fn()} />, { wrapper: wrapper() })
   await waitFor(() => expect(screen.getByText(/lab-pi could not look: too many lookups/)).toBeVisible())
+})
+
+/** A query client the test can look into. */
+function withClient() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const Wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const finds = () => client.getQueryCache().findAll({ predicate: (q) => q.queryKey[2] === 'pair-request-find' }).length
+  return { client, Wrapper, finds }
+}
+
+it.each(['Allow', 'Deny'])('%s: what every daemon answered for that request is forgotten, and no daemon is asked again', async (action) => {
+  const calls = daemons()
+  const { Wrapper, finds } = withClient()
+  render(<ApprovePage ticket={ticket} onDone={vi.fn()} />, { wrapper: Wrapper })
+  await screen.findByRole('heading', { name: 'Allow “Car Chrome” to pair?' })
+  expect(finds()).toBe(2)
+  fireEvent.click(screen.getByRole('button', { name: action }))
+  expect(await screen.findByRole('heading', { name: action === 'Allow' ? 'Allowed' : 'Denied' })).toBeVisible()
+  expect(finds()).toBe(0)
+  await new Promise((r) => setTimeout(r, 50))
+  expect(calls.filter(([, call]) => call.startsWith('/v1/pair/requests/find'))).toHaveLength(2)
+  expect(screen.getByRole('heading', { name: action === 'Allow' ? 'Allowed' : 'Denied' })).toBeVisible()
+})
+
+it('a QR opened where this phone holds no daemon (another address of the app): says where to scan it instead', () => {
+  useDaemonsStore.setState({ daemons: [] })
+  render(<ApprovePage ticket={ticket} onDone={vi.fn()} />, { wrapper: wrapper() })
+  expect(screen.getByText('This device is not paired here')).toBeVisible()
+  expect(
+    screen.getByText(/Open muxtower where this phone is paired, then Approve a device › Scan a QR instead, or type the short code/),
+  ).toBeVisible()
+})
+
+it('Approve a device opened with no daemon and no QR: only a paired device can let another in', () => {
+  useDaemonsStore.setState({ daemons: [] })
+  render(<ApprovePage ticket={null} onDone={vi.fn()} />, { wrapper: wrapper() })
+  expect(screen.getByText('Only a paired device can let another one in.')).toBeVisible()
 })

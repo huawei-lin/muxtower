@@ -20,6 +20,9 @@ import { PairCodeForm } from './pair-code-form'
 /** Where a paired phone approves a device: said on the waiting page, so the owner finds it. */
 const WHERE = 'muxtower › List options › Approve a device (or Settings › Machines › Phones and browsers)'
 
+/** A daemon that takes no requests: 409 says so; 404 or 405, one from before pairing by request. */
+const NO_REQUESTS = [404, 405, 409]
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 const waitWords = (error: unknown) => `${retryAfterOf(error)} s`
@@ -29,7 +32,8 @@ const waitWords = (error: unknown) => `${retryAfterOf(error)} s`
  * request made at once, its short code first and large (a car's screen: nothing to type there), "check the phone
  * shows 4827", and a QR beside it for a phone's camera. It waits for the answer (`useRequestAnswer`), and once
  * allowed claims each code, so the session list takes its place. Denied or expired: a new code on a tap. A
- * daemon that cannot take requests (409: none paired yet, or turned off) gets `fallback`, the pairing code form.
+ * daemon that cannot take requests gets `fallback`, the pairing code form: 409 (none paired yet, or turned off),
+ * or 404/405 (a daemon older than pairing by request).
  */
 export function WaitingPage({ daemon, fallback }: { daemon: Daemon; fallback: ReactNode }) {
   const [round, setRound] = useState(0)
@@ -37,7 +41,7 @@ export function WaitingPage({ daemon, fallback }: { daemon: Daemon; fallback: Re
   const request = useWaitingRequest(daemon, round, deviceName)
   const again = () => setRound((r) => r + 1)
 
-  if (request.error instanceof ApiError && request.error.status === 409) return <>{fallback}</>
+  if (request.error instanceof ApiError && NO_REQUESTS.includes(request.error.status)) return <>{fallback}</>
   return (
     <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4 md:p-8" data-component="pair waiting">
       <div className="flex h-fit w-full max-w-5xl min-w-0 flex-col gap-4 wrap-anywhere md:my-auto">

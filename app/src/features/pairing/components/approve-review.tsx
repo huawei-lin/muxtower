@@ -21,7 +21,16 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  * every daemon Allow pairs it with. Deny and Allow stay at the bottom. From the internet, the phone hides the
  * digits and asks for them typed from the other screen: Allow waits until they match.
  */
-export function ApproveReview({ found, onDone }: { found: FoundRequest; onDone: () => void }) {
+export function ApproveReview({
+  found,
+  onDecided,
+  onDone,
+}: {
+  found: FoundRequest
+  /** Allowed (with what it paired) or denied: the page shows `Decided` and forgets the lookup. */
+  onDecided: (decision: Decision) => void
+  onDone: () => void
+}) {
   const { host, view } = found
   const daemons = useOwnPairedDaemons()
   const allow = useAllowRequest()
@@ -33,9 +42,6 @@ export function ApproveReview({ found, onDone }: { found: FoundRequest; onDone: 
   const left = Date.parse(view.expires_at) - now
   const busy = allow.isPending || deny.isPending
   const matches = !typed || digits === view.match_code
-
-  if (allow.data) return <Decided onDone={onDone} allowed={allow.data} name={view.device_name} />
-  if (deny.data) return <Decided onDone={onDone} name={view.device_name} />
 
   const others = daemons.filter((d) => d.id !== host.id)
   return (
@@ -115,7 +121,13 @@ export function ApproveReview({ found, onDone }: { found: FoundRequest; onDone: 
       </div>
       <div className={`${look.bar.top} flex justify-center px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
         <div className="flex w-full max-w-md gap-2">
-          <Button variant="outline" size="lg" className="flex-1" disabled={busy} onClick={() => deny.mutate({ host, id: view.id })}>
+          <Button
+            variant="outline"
+            size="lg"
+            className="flex-1"
+            disabled={busy}
+            onClick={() => deny.mutate({ host, id: view.id }, { onSuccess: () => onDecided({ name: view.device_name }) })}
+          >
             <X /> Deny
           </Button>
           <Button
@@ -123,7 +135,7 @@ export function ApproveReview({ found, onDone }: { found: FoundRequest; onDone: 
             size="lg"
             className="flex-1"
             disabled={busy || !matches || left <= 0}
-            onClick={() => allow.mutate({ host, id: view.id })}
+            onClick={() => allow.mutate({ host, id: view.id }, { onSuccess: (allowed) => onDecided({ name: view.device_name, allowed }) })}
           >
             <Check /> {allow.isPending ? 'Allowing…' : 'Allow'}
           </Button>
@@ -133,7 +145,14 @@ export function ApproveReview({ found, onDone }: { found: FoundRequest; onDone: 
   )
 }
 
-function Decided({ name, allowed, onDone }: { name: string; allowed?: Allowed; onDone: () => void }) {
+export interface Decision {
+  name: string
+  /** Set when allowed; none when denied. */
+  allowed?: Allowed
+}
+
+/** What the phone shows once it decided. */
+export function Decided({ name, allowed, onDone }: Decision & { onDone: () => void }) {
   return (
     <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4 sm:p-6">
       <div className="flex h-fit w-full max-w-md flex-col gap-3 wrap-anywhere">

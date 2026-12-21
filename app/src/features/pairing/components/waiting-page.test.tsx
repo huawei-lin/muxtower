@@ -161,6 +161,19 @@ it('409 (no paired device here, or requests off): the pairing code form instead'
   expect(await screen.findByText('pair with a code')).toBeVisible()
 })
 
+it.each([404, 405])('%i (a daemon from before pairing by request): the pairing code form at once', async (code) => {
+  let creates = 0
+  server.use(
+    http.post(`${DAEMON_URL}/v1/pair/requests`, () => {
+      creates += 1
+      return HttpResponse.json({ detail: 'Not Found' }, { status: code })
+    }),
+  )
+  show()
+  expect(await screen.findByText('pair with a code')).toBeVisible()
+  expect(creates).toBe(1)
+})
+
 it('429: says when it asks again (Retry-After), then asks again', async () => {
   let creates = 0
   server.use(

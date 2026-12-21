@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueries } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQueries, type QueryClient } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { issuedCode } from '@/lib/api/pair-code'
 import type { PairRequestTarget, PairRequestView } from '@/lib/api/types'
@@ -39,6 +39,13 @@ export const findRequestOptions = (daemon: Daemon, lookup: RequestLookup) =>
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+
+/** Drops what every daemon answered for `lookup` (once it is decided): a later look-up asks again, never shows the
+ *  request as it was. */
+export function forgetFind(client: QueryClient, lookup: RequestLookup) {
+  const wanted = JSON.stringify(['pair-request-find', ...lookupKey(lookup)])
+  client.removeQueries({ predicate: (q) => q.queryKey[0] === 'daemon' && JSON.stringify(q.queryKey.slice(2)) === wanted })
+}
 
 export interface FoundRequest {
   host: Daemon

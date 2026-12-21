@@ -1,4 +1,5 @@
 import { ChevronRight, MonitorSmartphone, ScanLine, SearchX } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
@@ -10,10 +11,10 @@ import { ink, look } from '@/components/ui/intents'
 import { codeInk } from '@/components/ui/pair-code'
 import { Loading } from '@/components/ui/skeleton'
 import { useNow } from '@/lib/use-now'
-import { useFindRequest, useOwnPairedDaemons, type FindResult, type FoundRequest } from '../api/use-approve-request'
+import { forgetFind, useFindRequest, useOwnPairedDaemons, type FindResult, type FoundRequest } from '../api/use-approve-request'
 import { formatShortCode, isWholeShortCode, parseApproveLink, type RequestLookup, type RequestTicket } from '../model/request-link'
 import { askedAgo, needsDigits, sourceWords } from '../model/source'
-import { ApproveReview } from './approve-review'
+import { ApproveReview, Decided, type Decision } from './approve-review'
 import { CloseButton } from './close-button'
 import { QrScanner } from './qr-scanner'
 
@@ -26,17 +27,27 @@ import { QrScanner } from './qr-scanner'
 export function ApprovePage({ ticket, onDone }: { ticket: RequestTicket | null; onDone: () => void }) {
   const [lookup, setLookup] = useState<RequestLookup | null>(ticket ? { ticket } : null)
   const [reviewing, setReviewing] = useState(!!ticket)
+  const [decided, setDecided] = useState<Decision | null>(null)
   const result = useFindRequest(lookup)
   const daemons = useOwnPairedDaemons()
+  const queryClient = useQueryClient()
 
-  if (!daemons.length)
-    return (
-      <Centered>
-        <EmptyState title="This device is not paired">Only a paired device can let another one in.</EmptyState>
-      </Centered>
-    )
+  if (decided) return <Decided {...decided} onDone={onDone} />
+  if (!daemons.length) return <NotPairedHere scanned={!!ticket} />
   if (reviewing && lookup) {
-    if (result.found) return <ApproveReview key={result.found.view.id} found={result.found} onDone={onDone} />
+    if (result.found)
+      return (
+        <ApproveReview
+          key={result.found.view.id}
+          found={result.found}
+          onDone={onDone}
+          onDecided={(decision) => {
+            setDecided(decision)
+            setLookup(null)
+            forgetFind(queryClient, lookup)
+          }}
+        />
+      )
     if (result.pending) return <Loading />
     return (
       <Centered>
@@ -73,6 +84,20 @@ function Centered({ children }: { children: ReactNode }) {
     <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4 sm:p-6">
       <div className="flex h-fit w-full max-w-md flex-col gap-3 wrap-anywhere">{children}</div>
     </div>
+  )
+}
+
+/** No daemon here: this phone's app at another address (an installed app at the public address, a tailnet name
+ *  rather than a LAN address) opened the QR. Its daemons are where it is paired. */
+function NotPairedHere({ scanned }: { scanned: boolean }) {
+  return (
+    <Centered>
+      <EmptyState title="This device is not paired here">
+        {scanned
+          ? 'Open muxtower where this phone is paired, then Approve a device › Scan a QR instead, or type the short code the other screen shows beside its QR.'
+          : 'Only a paired device can let another one in.'}
+      </EmptyState>
+    </Centered>
   )
 }
 
