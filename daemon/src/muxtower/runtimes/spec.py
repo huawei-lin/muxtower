@@ -10,6 +10,7 @@ import logging
 import re
 import time
 import tomllib
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,6 +33,7 @@ from muxtower.runtimes.concierge_config import (
 from muxtower.runtimes.faint import is_faint
 from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
+from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
@@ -660,6 +662,9 @@ class RuntimeConfig(BaseModel):
     approve: Annotated[ApproveConfig, MERGE_TABLE] = Field(default_factory=ApproveConfig)
     deny: Annotated[DenyConfig, MERGE_TABLE] = Field(default_factory=DenyConfig)
     panel: Annotated[PanelConfig, MERGE_TABLE] = Field(default_factory=PanelConfig)
+    # A live interaction area at the bottom (`runtimes/interaction.py`): a footer of key hints, or a cursor on a list
+    # of choices, is the agent waiting on the owner even where no rule knows the dialog. Its own table, not `[menu]`.
+    interaction: Annotated[InteractionConfig, MERGE_TABLE] = Field(default_factory=InteractionConfig)
     # The permission modes it can be started in, least to most permissive (`sessions/launch.py`).
     permission_modes: Annotated[list[PermissionMode], MERGE_ORDERED_KEYED("id")] = Field(default_factory=list)
 
@@ -668,6 +673,7 @@ class RuntimeConfig(BaseModel):
 class Menu:
     options: list[Option]
     cursor: int  # index of the highlighted option
+    end: int = -1  # the block's last line, in the lines it was read from (-1: not said)
 
 
 @dataclass
@@ -690,6 +696,9 @@ class Classification:
     box_missing: bool = False
     # When the limit it shows lifts, read off the screen by the rule's `resets`: None when not said.
     resets_at: datetime | None = None
+    # The input box shows at the bottom (True), does not (False), or the runtime names none (None): what tells the
+    # merge with hooks that a prompt they reported is over (`sessions/live.py`).
+    box_shown: bool | None = None
 
     @property
     def options(self) -> list[Option]:
@@ -697,6 +706,22 @@ class Classification:
 
 
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
+_NUMBER_HEAD = re.compile(r"\d+\.[ \t]+")
+
+
+_RULE_LINE = re.compile(r"^[ \t]*─{8,}[ \t]*$")
+
+
+def _cells(text: str) -> int:
+    """How many terminal cells `text` takes: a wide (East Asian) character two."""
+    return sum(2 if _wide(c) else 1 for c in text)
+
+
+def _wide(*chars: str) -> bool:
+    """Every one of `chars` is a wide (East Asian) character."""
+    return all(len(c) == 1 and unicodedata.east_asian_width(c) in ("W", "F") for c in chars)
+
+
 _BOX_TOP = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭]─")
 _BOX_BOTTOM = re.compile(r"(?:^|(?<!\s)\s{2,})[└╰]─")
 _BOX_EDGE = re.compile(r"(?:^|(?<!\s)\s{2,})[┌╭│└╰├]")
@@ -751,6 +776,7 @@ def _notes(lines: list[str], block: range, cursor: int, column: int, is_choice: 
     return {i for i, c in values.items() if c is None and i != cursor}
 
 
+INTERACTION_RULE = "interaction"  # `matched_rule` of a dialog told by its live interaction area (`[interaction]`)
 CHOSEN = "✔"  # marks the choice in effect (Claude Code's theme), next to the cursor or on its own
 
 
@@ -814,6 +840,14 @@ class Runtime:
         self.context_detail = each("context.detail", context.detail)
         self.not_choices = each("menu.not_choices", config.menu.not_choices)
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
+        self.interaction = Interaction(config.name, config.interaction)
+        # Kept here too, so whatever walks a runtime's patterns (their timing test) finds them.
+        self.interaction_patterns = [*self.interaction.hints, *self.interaction.not_footer, *self.interaction.chrome]
+        # Tried right after the last rule that asks something, before the rules for work and errors.
+        asking = [i for i, (r, _) in enumerate(self.rules) if r.state in APPROVABLE_STATES]
+        self.interaction_at = asking[-1] + 1 if asking else 0
+        # A footer under the box is a dialog's, so that is no box; not for a runtime whose dialogs show under it.
+        self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
 
     @property
     def name(self) -> str:
@@ -850,7 +884,10 @@ class Runtime:
         if found is None or found is TIMED_OUT:
             return found
         first = shown + found.string.count("\n", 0, found.start())
-        return first, first + found.group().count("\n")
+        last = first + found.group().count("\n")
+        if self.footer_guard and self.interaction.holds_footer(lines[last + 1 :]):
+            return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
+        return first, last
 
     def dialog_lines(
         self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False
@@ -884,6 +921,10 @@ class Runtime:
             return lines
         if prompt is TIMED_OUT:
             return None
+        if self.footer_guard:
+            end = prompt.string.count("\n", 0, prompt.end())
+            if self.interaction.holds_footer(lines[end + 1 :]):
+                return lines  # a cursor row between two rules of a dialog, the dialog's footer under it
         # Only consider a new block after separate flush-left output. A footer
         # below a draft must never make its quoted choices eligible again.
         menu = self.config.menu
@@ -910,6 +951,11 @@ class Runtime:
 
     def classify(self, screen: str, now: datetime | None = None) -> Classification:
         """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives."""
+        classification = self._classified(screen, now)
+        classification.box_shown = None if self.prompt is None else not classification.box_missing
+        return classification
+
+    def _classified(self, screen: str, now: datetime | None) -> Classification:
         lines = screen.rstrip().splitlines()
         span = self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
@@ -918,7 +964,9 @@ class Runtime:
         above = lines[:box] if isinstance(box, int) else lines
         missing = self.prompt is not None and not isinstance(box, int)
         slowest: tuple[str, float] | None = None
-        for rule, pattern in self.rules:
+        for index, (rule, pattern) in enumerate(self.rules):
+            if index == self.interaction_at and (live := self._interaction(screen, framed_dialog, missing)):
+                return live
             if rule.replaces_prompt and box is not None:
                 continue
             if rule.below_prompt:
@@ -960,6 +1008,7 @@ class Runtime:
                             kind=rule.kind or (DIALOG if rule.takes_text else None),
                             takes_text=rule.takes_text,
                             login=rule.login,
+                            box_missing=missing,
                         )
                     # A panel is read with the rule that frames it, as a dialog that took the whole screen is.
                     top = None if rule.below_prompt else self._panel_top(lines, box)
@@ -996,7 +1045,59 @@ class Runtime:
                     box_missing=missing,
                     resets_at=resets_at,
                 )
+        if self.interaction_at >= len(self.rules) and (live := self._interaction(screen, framed_dialog, missing)):
+            return live
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
+
+    def _interaction(self, screen: str, dialog: list[str] | None, missing: bool) -> Classification | None:
+        """A live interaction area where a dialog can be (`[interaction]`), tried after every rule that asks
+        something: a footer of key hints at the bottom, or the lowest cursor on a list of choices that ends at the
+        bottom. The agent waits on the owner then, whether or not its choices can all be read (`options` may be
+        empty: the app says so and offers the terminal)."""
+        if not self.interaction.declared or not dialog:
+            return None
+        shown = left_of_preview(dialog)
+        menu = self._live_menu(shown)
+        if menu is None and self.interaction.footer_line(shown) is None:
+            return None
+        if menu is None:
+            menu = self.parse_menu(screen)
+        return Classification(
+            AgentState.NEEDS_ANSWER,
+            INTERACTION_RULE,
+            menu,
+            detail=self._title(dialog),
+            kind=DIALOG,
+            box_missing=missing,
+        )
+
+    def _live_menu(self, lines: list[str]) -> Menu | None:
+        """The list under the lowest cursor, when its cursor line is a choice (numbered, or with a checkbox), it
+        has another choice in its column, and it ends at the bottom (`Interaction.ends_at_bottom`): a list quoted
+        in a reply or in tool output, with more output under it, is none."""
+        for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
+            at = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].lstrip().startswith(cursor)), None)
+            if at is None:
+                continue
+            text = lines[at].lstrip()[len(cursor) :].strip()
+            if not (_NUMBERED.match(text) or self._checkbox(text) is not None):
+                return None
+            menu = self._menu_at(lines, at, cursor)
+            if menu is None or len(menu.options) < 2 or not self.interaction.ends_at_bottom(lines, menu.end):
+                return None
+            return menu
+        return None
+
+    def _title(self, dialog: list[str]) -> str | None:
+        """A dialog's first line under its top rule (`panel_rule`), as the dialog rules say it."""
+        if self.panel_rule is None:
+            return None
+        for i, line in enumerate(dialog[:-1]):
+            found = self.panel_rule.match(line)
+            if found is not None and found is not TIMED_OUT:
+                title = next((rest.strip() for rest in dialog[i + 1 :] if rest.strip()), None)
+                return title[:200] if title else None
+        return None
 
     def _resets_at(self, rule: RuleConfig, text: str, now: datetime | None) -> datetime | None:
         """When the limit the rule's screen shows lifts (`resets`), from the text it matched."""
@@ -1074,7 +1175,12 @@ class Runtime:
     def _submit_match(self, lines: list[str]) -> Found:
         if self.config.submit is None or self.submit_box is None:
             return None
-        return self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
+        found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
+        if found is None or found is TIMED_OUT or not self.footer_guard:
+            return found
+        # What follows the box's closing rule: a dialog's footer there makes it a cursor row of the dialog.
+        after = found.string[found.end(1) :].split("\n")[2:] if found.re.groups else []
+        return None if self.interaction.holds_footer(after) else found
 
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
@@ -1235,6 +1341,8 @@ class Runtime:
             head, body = line[:column], line[column:]
             if not line.strip():
                 return "gap" if numbered_menu else None
+            if numbered_menu and _RULE_LINE.match(line):
+                return "rule"  # a rule between numbered choices ("Chat about this" under its own)
             if not body.strip() or head.replace(cursor, "").replace(CHOSEN, "").strip():
                 return None
             if self._not_a_choice(body.strip()):  # a scroll hint, a search field: the list ends there
@@ -1248,12 +1356,12 @@ class Runtime:
         first = at
         while first > 0 and kind(lines[first - 1]) is not None:
             first -= 1
-        while kind(lines[first]) in ("more", "gap"):  # a block cannot start with a continuation
+        while kind(lines[first]) in ("more", "gap", "rule"):  # a block cannot start with a continuation
             first += 1
         last = at
         while last + 1 < len(lines) and kind(lines[last + 1]) is not None:
             last += 1
-        while kind(lines[last]) == "gap":
+        while kind(lines[last]) in ("gap", "rule"):
             last -= 1
         spaced = any(kind(lines[i]) == "gap" for i in range(first, last + 1))
         block = range(first, last + 1)
@@ -1263,16 +1371,20 @@ class Runtime:
         # continuation joins without a space only after a full-width line that is one unbroken token. The
         # width comes from lines outside the menu: real screens have a full-width separator above it. In a
         # menu spaced by blank lines the deeper lines are each choice's description.
-        outside = [len(line.rstrip()) for j, line in enumerate(lines) if not first <= j <= last]
-        width = max(outside, default=0)
+        outside = [line.rstrip() for j, line in enumerate(lines) if not first <= j <= last]
+        width = max((len(line) for line in outside), default=0)
+        # A menu wraps its text short of the screen's edge (its indent, its frame): a line wrapped there is about as
+        # wide as the widest line of the block, and most of the screen.
+        cells = max((_cells(lines[j].rstrip()) for j in range(first, last + 1)), default=0)
+        screen_cells = max((_cells(line) for line in outside), default=0)
         labels: list[str] = []
         cursor_index = 0
         label_at: int | None = None  # where the label of the last choice starts, after its checkbox
         # A list's action row comes after all its checkbox rows: a shallower line above one is a wrapped label.
-        boxed = [i for i in range(first, last + 1) if i != action_at and self._checkbox(lines[i][column:]) is not None]
+        boxed = [i for i in range(first, last + 1) if i != action_at and self._boxed(lines[i][column:]) is not None]
         last_box = max(boxed, default=last + 1)
         for i in range(first, last + 1):
-            if kind(lines[i]) == "gap" or i in dropped:
+            if kind(lines[i]) in ("gap", "rule") or i in dropped:
                 continue
             text = lines[i][column:].strip()
             if i == action_at:
@@ -1291,12 +1403,16 @@ class Runtime:
             if kind(lines[i]) == "more" and labels:
                 previous = lines[i - 1]
                 one_token = " " not in previous.strip()
-                cut = one_token and abs(len(previous.rstrip()) - width) <= 1
+                # Wide (CJK) text wraps between any two characters, with no space to put back.
+                cut = (one_token and abs(len(previous.rstrip()) - width) <= 1) or (
+                    _wide(labels[-1][-1:], text[:1])
+                    and _cells(previous.rstrip()) >= max(cells - 2, screen_cells * 3 // 5)
+                )
                 labels[-1] += " · " + text if spaced and labels[-1].count(" · ") == 0 else ("" if cut else " ") + text
                 continue
             if i == at:
                 cursor_index = len(labels)
-            box = self._checkbox(lines[i][column:]) if i != action_at else None
+            box = self._boxed(lines[i][column:]) if i != action_at else None
             label_at = None if box is None else column + box
             labels.append(text)
         options = []
@@ -1304,7 +1420,15 @@ class Runtime:
             numbered = _NUMBERED.match(label)
             key, text = (numbered.group(1), numbered.group(2)) if numbered else (str(position), label)
             options.append(Option(key=key, label=text.strip()))
-        return Menu(options=options, cursor=cursor_index)
+        return Menu(options=options, cursor=cursor_index, end=last)
+
+    def _boxed(self, text: str) -> int | None:
+        """Where the label of a choice with a checkbox starts in `text` (after its number, "4. [ ] …"); None
+        without a checkbox. A deeper line under such a list that starts before that is the list's own row."""
+        numbered = _NUMBER_HEAD.match(text)
+        head = numbered.end() if numbered else 0
+        box = self._checkbox(text[head:])
+        return None if box is None else head + box
 
     def _checkbox(self, text: str) -> int | None:
         """The length of the checkbox `text` starts with (`MenuConfig.checkboxes`); None without one."""

@@ -85,8 +85,9 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
             return state(AgentState.NEEDS_ANSWER, detail=event.message)
         if kind == "idle_prompt":
             # Waiting for input for a while: news only after a prompt that went unreported. Already idle, it
-            # keeps when it became so, or it would read as newer than a dialog shown since (`live.py`).
-            if previous is not None and previous.state == AgentState.IDLE:
+            # keeps when it became so, or it would read as newer than a dialog shown since (`live.py`). A prompt
+            # the agent asked stays asked: it waits for that answer too (the screen tells when it is over).
+            if previous is not None and previous.state in (AgentState.IDLE, *asking_already):
                 return previous
             return state(AgentState.IDLE)
         return previous

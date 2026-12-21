@@ -73,3 +73,17 @@ def test_pending_marks_the_recommended_option(
     app.state.monitor.tick()
     pending = client.get(f"/v1/sessions/{sid}", headers=auth).json()["pending"]
     assert pending["recommended"] == "2"
+
+
+def test_a_dialog_whose_choices_cannot_be_read_is_never_answered_for_the_owner(app: FastAPI, tmux: FakeTmux) -> None:
+    """Told by its interaction area alone, with no choices read: even a runtime that auto-approves its state has
+    nothing to pick, so approve refuses (409) and nothing is typed."""
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.UNKNOWN_DIALOG_STATUS
+    app.state.monitor.tick()
+    record = app.state.sessions.repo.list()[0]
+    effective = app.state.sessions.effective(record)
+    assert effective.state.value == "needs_answer" and effective.pending.options == []
+    with pytest.raises(Conflict, match="cannot read the choices"):
+        app.state.approvals.approve(record.id, None, strict=True)
+    assert pane.sent == []

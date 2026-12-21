@@ -60,6 +60,11 @@ def find(menu: Menu, label: str) -> int | None:
     return exact if exact is not None else next((i for i, p in enumerate(plains) if p.startswith(f"{label} ")), None)
 
 
+def done_at(menu: Menu) -> int | None:
+    """Where a multi-select's own row (Next, or Submit) is: a choice of its own, or the end of the option above it."""
+    return next((i for i, o in enumerate(menu.options) if _plain(o.label).endswith(DONE)), None)
+
+
 class TerminalAnswers:
     def __init__(
         self, runtime: Runtime, read: Callable[[], str], send: Callable[[list[Step]], None],
@@ -101,11 +106,13 @@ class TerminalAnswers:
                 if menu is None:
                     raise stuck
                 self._press(menu, find(menu, label) or 0)
-            if question.multi_select:  # past the last option ("Type something"): Next, or Submit
-                menu = self._menu(lambda m: _plain(m.options[-1].label).endswith(DONE))
-                if menu is None:
+            if question.multi_select:  # the list's own row under its options: Next, or Submit
+                menu = self._menu(lambda m: done_at(m) is not None)
+                at = done_at(menu) if menu is not None else None
+                if menu is None or at is None:
                     raise stuck
-                self._press(menu, len(menu.options))
+                # A row read as its own choice; one joined to the option above it (an older reading) sits under it.
+                self._press(menu, at if _plain(menu.options[at].label) in DONE else at + 1)
         if len(questions) > 1 or questions[0].multi_select:  # a review; a single choice is done once picked
             menu = self._menu(lambda m: find(m, SUBMIT) is not None)
             if menu is None:

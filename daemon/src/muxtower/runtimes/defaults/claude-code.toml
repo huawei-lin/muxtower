@@ -432,6 +432,27 @@ send = [{ key = "Escape" }]
 # The keys that close its own panel the owner opened (/config, /status…: the rule with kind "panel"). Unset: [deny] send.
 close = [{ key = "Escape" }]
 
+# A live interaction area (`runtimes/interaction.py`): any dialog no rule above knows, told by its footer of key hints
+# or by a cursor on a list of choices at the bottom, needs the owner (state needs_answer, kind "dialog", matched rule
+# "interaction"), its choices read when they can be. 2.1.353 drops hints as the pane narrows, never wraps them
+# ("↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel" at 100 columns, "enter to select · esc to
+# cancel" at 45), and writes them in English whatever the language of the dialog.
+[interaction]
+# One hint, whole: a key (an arrow or two, a named key, ctrl+<letter>, a letter or "/") then "to" and what it does.
+hints = ['(?:[↑↓←→](?:/[↑↓←→])*|(?i:enter|esc|space|tab|backspace|tab/arrow keys|arrow keys|ctrl\+[a-z])|[a-z/])[ \t]+to[ \t]+\w[\w \t/-]{0,40}']
+# The status bar's hints, under its input box: never a footer, or the box would never be found.
+not_footer = [
+  '(?i)\besc\s+to\s+inter', '(?i)\bshift\+tab\b', '(?i)\bctrl\+t\s+to\s+(?:hide|show)\b', '(?i)\bctrl\+o\s+to\s+toggle\b',
+  '(?i)\bctrl\+b\s+to\s+run\s+in\s+background\b', '^↓\s+to\s+manage\b',
+]
+# What may sit under a dialog's footer: the status bar (its modes, background shells, "? for shortcuts"), a scroll hint.
+# The bare hints from the line's start: the spinner line says "esc to interrupt" too, and is work, not chrome.
+chrome = [
+  '^[⏵⏸]', '(?i)\(shift\+tab\s+to\s+cycle\)', '^\?\s+for\s+shortcuts\b', '(?i)^esc\s+to\s+inter',
+  '(?i)^ctrl\+t\s+to\s+(?:hide|show)\s+todos\b', '^[↑↓][ \t]*\d+[ \t]+more\b',
+]
+bottom_lines = 6
+
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).
 [[permission_modes]]

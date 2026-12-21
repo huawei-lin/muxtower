@@ -324,7 +324,14 @@ class Monitor(Reconciler):
                     result.screens[record.id] = ansi
                 if live.shared:
                     classification = Classification(AgentState.UNKNOWN, None)
-                live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                shown = classification.box_shown
+                box_since = None
+                if shown:
+                    kept = previous is not None and previous.classification.box_shown and previous.box_since is not None
+                    box_since = previous.box_since if kept and previous is not None else now
+                live.screen = ScreenState(
+                    classification, text, since, ansi, dialog_authoritative=local, box_since=box_since
+                )
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.

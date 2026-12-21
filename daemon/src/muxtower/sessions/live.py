@@ -1,8 +1,11 @@
 """Live (in-memory) state per session and the rule that merges hook events with screen rules.
 
 Hooks are precise but only say what happened; the screen says what is true now. A hook's attention
-state wins until the screen proves it is over: the agent is visibly busy again, or no dialog has been
-on screen for STALE_HOOK_SECONDS (e.g. the user answered at the keyboard and no later hook fired). A hook's
+state wins until a later hook, or the screen, proves it is over: the agent is visibly busy again, or its input box
+has been back at the bottom, with no dialog on screen, for STALE_HOOK_SECONDS (e.g. the user answered at the
+keyboard and no later hook fired). A screen whose rules see no dialog, but no input box either, proves nothing (a
+dialog the rules do not know): the prompt stands, for at most the runtime's `busy_stale_hidden_seconds`. For a
+runtime that names no input box, no dialog on screen for STALE_HOOK_SECONDS is enough, as before. A hook's
 "busy" is believed until the screen has shown nothing at work, and the agent's input box, for the runtime's
 `busy_stale_seconds`; without the box, for its longer `busy_stale_hidden_seconds`.
 
@@ -101,6 +104,9 @@ class ScreenState:
     ansi: str | None = None
     # File hooks can fire behind a blocking dialog and never report its dismissal.
     dialog_authoritative: bool = False
+    # Monotonic time the input box was first seen back at the bottom, in this run of screens showing it (None: it
+    # does not show, or the runtime names none). Unset where the caller did not track it: `since`.
+    box_since: float | None = None
 
 
 @dataclass
@@ -176,6 +182,25 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)
 
 
+def _box_back_since(hook: HookState, screen: ScreenState, now: float) -> bool:
+    """The hook's prompt is over by the screen: its input box back at the bottom (a runtime that names one) for
+    STALE_HOOK_SECONDS, since the hook and since the screen last changed state."""
+    shown = screen.classification.box_shown
+    if shown is False:
+        return False
+    since = max(hook.at, screen.since)
+    if shown:
+        since = max(since, screen.box_since if screen.box_since is not None else screen.since)
+    return now - since > STALE_HOOK_SECONDS
+
+
+def _hidden_too_long(hook: HookState, screen: ScreenState, now: float, hidden: float) -> bool:
+    """No input box (a runtime that names one) and no known dialog for the runtime's hidden wait since the hook."""
+    if screen.classification.box_shown is not False or not hidden:
+        return False
+    return now - max(hook.at, screen.since) > hidden
+
+
 def merge(
     hook: HookState | None,
     screen: ScreenState | None,
@@ -208,9 +233,14 @@ def merge(
         )
 
     if hook is not None and hook.state in ATTENTION_STATES:
+        no_dialog = screen is not None and screen_state not in APPROVABLE_STATES
+        if no_dialog and screen is not None and _hidden_too_long(hook, screen, now, busy_stale_hidden):
+            # No box for that long, and no dialog the rules know: the prompt is no longer believed. As a stale
+            # "working": no finished turn (`turns.py`).
+            return Effective(screen_state, StateSource.STALE_HOOK, None, None)
         cleared = screen is not None and (
             (screen_state == AgentState.BUSY and screen.since > hook.at)
-            or (screen_state not in APPROVABLE_STATES and now - max(hook.at, screen.since) > STALE_HOOK_SECONDS)
+            or (no_dialog and _box_back_since(hook, screen, now))
         )
         if not cleared:
             shown = screen if screen is not None and screen_state in APPROVABLE_STATES else None
