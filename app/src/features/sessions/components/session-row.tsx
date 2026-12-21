@@ -7,6 +7,7 @@ import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
 import {
   agentOf,
+  displayState,
   folderName,
   folderOf,
   isAssistant,
@@ -137,7 +138,7 @@ export function SessionRow({
         }}
       >
         <AvatarTile
-          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
+          corner={<StatusSquare state={displayState(session)} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards

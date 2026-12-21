@@ -54,6 +54,18 @@ const near = {
 const line = (name: string) => document.querySelector<HTMLElement>(`[data-row-line="${name}"]`)!
 
 describe('SessionRow', () => {
+  it('keeps a goal working between turns', async () => {
+    const session = { ...base, goal: 'Continue the experiment' }
+    await renderRow({ ...session, state: 'idle', needs_attention: false, pending: null })
+    expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
+  })
+
+  it('shows an approval over an active goal', async () => {
+    const session = { ...base, goal: 'active' }
+    await renderRow(session)
+    expect(screen.getByRole('img', { name: 'Needs approval' })).toBeInTheDocument()
+  })
+
   it('line 1: the name, its marks, the device, the source last; line 2: the role as stored and the folder; line 3: what it asks and when', async () => {
     await renderRow()
     const name = line('name')

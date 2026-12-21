@@ -32,10 +32,21 @@ export const STATUSES: { id: Status; label: string }[] = [
   { id: 'idle', label: 'Idle' },
 ]
 
+// A daemon with goals sends the active objective (or "active") and labels paused or limited goals.
+// Keep this projection in the UI. Turn completion, input and session actions rely on the real state.
+const inactiveGoal = /^(?:paused|blocked|usage limited|budget limited|completed)(?:$| · )/i
+
+export function displayState(session: Session & { goal?: string | null }): Session['state'] {
+  const { state } = session
+  if ((state !== 'idle' && state !== 'unknown') || !session.goal || standingOf(session) || needsYou(session)) return state
+  const goal = session.goal.trim()
+  return goal && !inactiveGoal.test(goal) ? 'busy' : state
+}
+
 export function statusOf(session: Session): Status {
   if (needsYou(session)) return 'needs'
   if (session.state === 'error') return 'error'
-  if (session.state === 'busy') return 'working'
+  if (displayState(session) === 'busy') return 'working'
   return session.unread ? 'unread' : 'idle'
 }
 
