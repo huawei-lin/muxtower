@@ -1,12 +1,17 @@
 name: setup
 description: >-
-  Python 3.12 with poetry and the daemon installed, and Node 24 with the named packages' npm ci, each from a cache
-  (poetry's and npm's download caches, keyed on their lockfiles); optionally Playwright's Chromium, its download
-  cached by the locked Playwright version.
+  Python (3.12, or python-version) with poetry and the daemon installed, and Node 24 with the named packages' npm ci,
+  each from a cache (poetry's and npm's download caches, keyed on their lockfiles); optionally Playwright's Chromium,
+  its download cached by the locked Playwright version.
 inputs:
   daemon:
     description: "\"true\": install Python, poetry and the daemon (poetry install)"
     default: "false"
+  python-version:
+    description: >-
+      The Python the daemon is installed on: 3.12 for every check; the workflows' `daemon` job runs the daemon's own
+      checks on the floor and the newest Python that requires-python allows
+    default: "3.12"
   node:
     description: "\"true\": set up Node and npm's cache even with no packages named (a step that runs npm ci itself)"
     default: "false"
@@ -34,12 +39,14 @@ runs:
     - if: inputs.daemon == 'true'
       uses: actions/setup-python@v5
       with:
-        python-version: "3.12"
+        python-version: ${{ inputs.python-version }}
         cache: poetry
         cache-dependency-path: daemon/poetry.lock
     - if: inputs.daemon == 'true'
       shell: bash
-      run: cd daemon && poetry env use python3.12 && poetry install
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+      run: cd daemon && poetry env use "python$PYTHON_VERSION" && poetry install
     - if: inputs.test-uv == 'true'
       shell: bash
       env:

@@ -423,6 +423,14 @@ give_up_after = 2.0
 # While working, Enter queues the message; ctrl+x ctrl+s sends queued messages in at once.
 steer = [{ key = "Enter" }, { key = "C-x", delay = 0.2 }, { key = "C-s" }]
 
+[submit.ghost]
+# Its placeholder and suggested prompt (2.1.353) are drawn faint with the terminal's cursor on their first cell (it
+# keeps the cursor at the caret, after what is typed); a long one is cut with "…", not wrapped. An inverse-video
+# cursor cell of its own (`\x1b[7m \x1b[0m`) may come first. Only what was seen is declared: a ghost in another
+# style (`colours`, `palette`, `rgb_grey`) still counts as typed until a capture shows it.
+faint = true
+cursor_at_start = true
+
 [menu]
 # The glyph that marks the highlighted choice. Change it if your theme draws something else.
 cursor = "❯"

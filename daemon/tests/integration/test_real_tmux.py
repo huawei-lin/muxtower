@@ -130,6 +130,27 @@ def test_a_narrowed_pane_shows_no_line_wider_than_itself() -> None:
         _drop(socket)
 
 
+def test_the_box_capture_says_where_the_cursor_is() -> None:
+    """A made-up input line: a faint ghost with the cursor put back on its first cell, as an agent draws one."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.terminal.ports import PaneRef
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        script = "printf 'done\\n\\n> \\033[2mtry this\\033[0m\\033[8D'; sleep 30"
+        pane = PaneRef(socket, tmux.new_session(socket, "ghost", "/", ["sh", "-c", script], {}, 40, 6).pane_id)
+        time.sleep(0.5)
+        captured = tmux.capture_box(pane)
+        assert captured is not None
+        shown, cursor = captured
+        # tmux leaves a line's closing reset off (it goes to the start of the next drawn cell)
+        assert shown.split("\n")[2].startswith("> \x1b[2mtry this") and cursor == (2, 2)
+        assert tmux.capture_box(PaneRef(socket, "%999")) is None
+    finally:
+        _drop(socket)
+
+
 def test_an_agent_is_not_launched_as_another_claude_session_s_child(tmp_path: Path) -> None:
     """A daemon started from inside a Claude Code session, on a tmux server started from one too."""
     from muxtower.infra.tmux import TmuxCli

@@ -22,7 +22,7 @@ against the installed CLI and its documented interfaces.
 3. **Start and control a turn.** Follow `runtimes/defaults/codex.toml` for
    `prompt_args` with a literal `{prompt}` slot, `resume` with the agent's conversation
    ID appended, and `interrupt` key steps. Verify prompts starting with a dash.
-   Declare every shell escape in `shell_prefixes`. Allow only read-only or conversation-local
+   Declare `[submit]` so a message is typed only into an empty box; if its empty box shows a placeholder or a suggested prompt, capture it with colours (`capture-pane -e`, and `#{cursor_x} #{cursor_y}`) next to typed text and declare how it is drawn in `[submit.ghost]` (as in `runtimes/defaults/claude-code.toml`), only the styles you saw: `faint`, or a grey by colour (`colours` for 16-colour codes, `palette` for 256-colour indexes, `rgb_grey` for truecolour), with `cursor_at_start`. A colour declared but never seen would let a draft in that colour, its cursor moved to its start, read as empty and go along with a message; an owner can add one in an overlay. Declare every shell escape in `shell_prefixes`. Allow only read-only or conversation-local
    commands in `agent_slash_commands`. Use `slash_via_terminal` for TUI commands as in OpenCode.
    Set `paste_is_one_prompt = true` only once you saw its prompt turn on bracketed paste (it writes `ESC[?2004h`
    at start: a throwaway tmux server started with `-v` logs what the pane writes): then only a text's start can be a

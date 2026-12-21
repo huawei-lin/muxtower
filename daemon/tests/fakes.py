@@ -19,6 +19,7 @@ class FakePane:
     process_env_readable: bool = True  # False: `agent_env` cannot read its process (no /proc)
     screen: str = ""
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
+    cursor: tuple[int, int] | None = None  # tmux's cursor (x, y), when a test gives one
     sent: list[tuple[str, str]] = field(default_factory=list)  # ("text"|"key", value)
     exits_with: str | None = None  # what it says as it exits at once (`FakeTmux.exits_with`)
 
@@ -127,6 +128,12 @@ class FakeTmux:
         if found is None:
             return None
         return found.ansi if ansi and found.ansi is not None else found.screen
+
+    def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
+        found = self.panes.get((pane.socket, pane.pane_id))
+        if found is None:
+            return None
+        return (found.ansi if found.ansi is not None else found.screen), found.cursor
 
     def send_text(self, pane: PaneRef, text: str) -> None:
         self.pane(pane).sent.append(("text", text))
