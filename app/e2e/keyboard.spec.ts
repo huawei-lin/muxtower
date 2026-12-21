@@ -3,13 +3,11 @@
 // height, as Chrome on Android resizes the page for it (`interactive-widget=resizes-content`). On the demo's
 // made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 const WIDTH = 360
 const KEYBOARD_UP = 520
 const KEYBOARD_DOWN = 860
-
-test.setTimeout(90_000) // a cold dev server
 
 /** The conversations played: a short one, every row in the page; and a long one (400 items), drawn only
  *  where it is seen (`VirtualRows`). */
@@ -20,10 +18,8 @@ const SCENES = [
 let scene = SCENES[0]!
 
 async function conversation(browser: Browser, height: number) {
-  const context = await browser.newContext({ viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
-  const page = await context.newPage()
-  await page.goto(`${DEMO}${scene.path}`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+  const page = await openDemo(browser, scene.path, { viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
   if (scene.pick) await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()
@@ -96,9 +92,8 @@ for (const played of SCENES)
 // The list from the keyboard: a row is one stop (its link; nothing inside it takes the focus, its marks open
 // with it), and the ⋯ that shows beside it with a mouse the only other.
 test('desktop: Tab stops once on each row link, never inside it', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
-  await page.goto(DEMO)
-  await expect(page.locator('a[data-row-link]').first()).toBeVisible({ timeout: 20_000 })
+  const page = await openDemo(browser, '', { viewport: { width: 1280, height: 900 } })
+  await expect(page.locator('a[data-row-link]').first()).toBeVisible()
   await page.locator('a[data-row-link]').first().focus()
   const stops: { row: string | null; link: boolean; inside: boolean }[] = []
   for (let i = 0; i < 24; i++) {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 // The list's Group by menu (`GROUP_OPTIONS` in model/query.ts): each grouping with its one line, Project for
 // anyone who has not chosen, each pick grouping the demo's list, and a value kept by an older app still
@@ -20,7 +20,7 @@ const menuButton = (page: Page) => page.getByRole('button', { name: 'List option
 const option = (page: Page, label: string) => page.getByRole('menuitemradio', { name: label, exact: true })
 
 async function openMenu(page: Page) {
-  await menuButton(page).click({ timeout: 20_000 })
+  await menuButton(page).click()
   await expect(page.getByRole('menu')).toBeVisible()
 }
 
@@ -28,7 +28,7 @@ for (const width of [368, 1280]) {
   test(`${width}: every grouping says what it does, Project is the default, and each pick groups the list`, async ({ page }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width, height: 900 })
-    await page.goto(DEMO)
+    await openDemo(page)
     await openMenu(page)
     const items = page.getByRole('menuitemradio')
     const labels: string[] = []
@@ -71,21 +71,21 @@ async function withSaved(page: Page, group: unknown) {
       Storage.prototype.removeItem = remove // kept through the reset's one clearing only
     }
   }, group)
-  await page.goto(DEMO)
+  await openDemo(page)
 }
 
 test('a grouping an older app saved still groups the list as it means: folder is now Machine', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await withSaved(page, 'folder')
-  await expect(page.getByRole('region', { name: 'build-box', exact: true }).first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('region', { name: 'build-box', exact: true }).first()).toBeVisible()
   await openMenu(page)
   await expect(option(page, 'Machine')).toHaveAttribute('aria-checked', 'true')
 })
 
 test('a link with an older grouping still opens it: ?group=folder is Machine', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${DEMO}#/?group=folder`)
-  await expect(page.getByRole('region', { name: 'build-box', exact: true }).first()).toBeVisible({ timeout: 20_000 })
+  await openDemo(page, '#/?group=folder')
+  await expect(page.getByRole('region', { name: 'build-box', exact: true }).first()).toBeVisible()
 })
 
 test('a device that kept the old default, status, stays on it; one that kept nothing known gets Project', async ({ browser }) => {
@@ -95,7 +95,7 @@ test('a device that kept the old default, status, stays on it; one that kept not
   ] as const) {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
     await withSaved(page, saved)
-    await expect(page.getByRole('region', { name: SHOWS[label], exact: true }).first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('region', { name: SHOWS[label], exact: true }).first()).toBeVisible()
     await openMenu(page)
     await expect(option(page, label)).toHaveAttribute('aria-checked', 'true')
     // Read, never rewritten.

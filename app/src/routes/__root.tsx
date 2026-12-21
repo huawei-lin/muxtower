@@ -19,6 +19,7 @@ import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
 import { forgetEndedAttachments } from '@/lib/attachment-drafts'
 import { useColorScheme } from '@/lib/use-color-scheme'
+import { useReadyMark } from '@/lib/use-ready-mark'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
 import { ResizeHandle } from '@/components/ui/resize-handle'
@@ -51,6 +52,14 @@ function SettledNotifications() {
     const known = daemons.find((d) => d.daemon.id === daemonId)
     return settledIn(known && { updatedAt: received[daemonId] ?? 0, sessions: known.sessions }, sessionId, since, isSettled)
   }, Object.values(received).join())
+  return null
+}
+
+/** Marks the page ready (`useReadyMark`) once the shell is drawn with every paired daemon's first sessions in:
+ *  on its own, so only it draws again as the lists come. */
+function ReadyMark() {
+  const daemons = useAllSessions()
+  useReadyMark(!daemons.some((d) => d.isPending))
   return null
 }
 
@@ -118,6 +127,7 @@ function RootLayout() {
       <PaletteHost />
       <QuickAdd />
       <SettledNotifications />
+      <ReadyMark />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
         <aside

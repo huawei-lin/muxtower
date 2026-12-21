@@ -23,6 +23,7 @@
   loaded runner; read a list's order with `expect.poll`, not once. A spec comparing counts across rounds
   counts the same view each time (the same session and view, not whatever the round left open), once
   painted (`e2e/long-session.spec.ts`: the pager's `data-current` page holding a line or a message).
+- Specs open the demo through `openDemo` (`e2e/demo.ts`), never a raw `goto` plus their own first-visibility timeout: it waits for the app's one readiness signal (`<html data-app-ready>`, `lib/use-ready-mark.ts`) with the cold load's timeout, and every assertion after it keeps the default; after a `page.reload()`, `demoReady`.
 - E2E on CI: a failed test is retried once (`CI` set: `playwright.config.ts`; local runs never retry), with a
   trace of the retry; more than one flaky test fails the run (`scripts/e2e-flaky.mjs` names each), and the results
   are uploaded then. A flaky test is still a bug to fix. Where it runs: a release is checked by

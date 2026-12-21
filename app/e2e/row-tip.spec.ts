@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 // A clipped card still has its full bounding box. Make it hit-testable just for this
 // measurement: the bottom line should paint above the next row, even across the swipe clip.
@@ -24,7 +24,7 @@ async function painted(card: Locator) {
 
 test('row tips paint over adjacent sessions, flip at the bottom and leave with their row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
-  await page.goto(`${DEMO}#/?group=status`) // the rows it was measured on: grouped by status, so web-app is near the top
+  await openDemo(page, '#/?group=status') // the rows it was measured on: grouped by status, so web-app is near the top
   const rows = page.locator('[data-swipe-row] a[data-row-link]')
   const row = rows.and(page.locator('[href*="/s/web-app?"]')).first()
   await expect(row).toBeVisible()

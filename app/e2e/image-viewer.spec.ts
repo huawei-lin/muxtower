@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 import { settled } from './settled'
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: 'reduce' })
 
 test('a pinch follows its midpoint, then the remaining finger pans without changing slides', async ({ page }) => {
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await page.getByRole('radio', { name: /^Conversation/ }).click({ timeout: 20_000 })
+  await openDemo(page, '#/d/demo/s/web-app')
+  await page.getByRole('radio', { name: /^Conversation/ }).click()
   await page.getByRole('img', { name: 'billing-vat.png' }).click()
   const picture = page.getByTestId('image-stage').getByRole('img', { name: 'billing-vat.png' })
   await picture.evaluate((img: HTMLImageElement) => img.decode())

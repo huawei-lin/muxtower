@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Step } from '../src/demo/world'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 const token = 'ABC123'.repeat(40)
 const message = [
@@ -60,10 +60,13 @@ async function check(body: Locator) {
 for (const width of [1568, 390]) {
   test(`long prompt stays inside the conversation from queue to delivery at ${width}px`, async ({ browser }) => {
     const mobile = width === 390
-    const page = await browser.newPage({ viewport: { width, height: 960 }, hasTouch: mobile, isMobile: mobile })
-    await page.goto(`${DEMO}?clip&queued=plan-launch#/d/demo/s/plan-launch`)
+    const page = await openDemo(browser, '?clip&queued=plan-launch#/d/demo/s/plan-launch', {
+      viewport: { width, height: 960 },
+      hasTouch: mobile,
+      isMobile: mobile,
+    })
     const composer = page.getByPlaceholder('Message the agent')
-    await expect(composer).toBeVisible({ timeout: 20000 })
+    await expect(composer).toBeVisible()
     await page.evaluate(() => (window as unknown as { muxtowerClip: Clip }).muxtowerClip.hold())
     if (!mobile) await page.getByRole('separator', { name: 'Resize session list' }).press('ArrowRight')
     await composer.focus()

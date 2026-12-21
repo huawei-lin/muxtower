@@ -3,7 +3,7 @@
 // fills its box to the clamp without being cut; Inter in, each line wraps and it needs 16, in a box that keeps its
 // height, so no ResizeObserver hears of it: it must still be cut then, with Show more.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 import { holdWebFont } from './fonts'
 
 const box = (page: Page) => page.getByPlaceholder('Message the agent')
@@ -15,8 +15,8 @@ test('1440 px, the web font late: a message at the clamp that grows past it gets
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await context.newPage()
   const font = await holdWebFont(page)
-  await page.goto(`${DEMO}#/d/demo/s/plan-launch`)
-  await expect(box(page)).toBeVisible({ timeout: 20_000 })
+  await openDemo(page, '#/d/demo/s/plan-launch')
+  await expect(box(page)).toBeVisible()
   await font.fallback()
   // A paragraph first, to learn how wide a message's text runs, and how wide a letter of the fallback is.
   await box(page).fill('A paragraph as wide as a message gets. '.repeat(30))

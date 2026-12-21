@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 for (const width of [320, 1440]) {
   test('side chat keeps the main draft separate at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 840 })
-    await page.goto(DEMO + '#/d/demo/s/docs')
+    await openDemo(page, '#/d/demo/s/docs')
     const open = page.getByRole('button', { name: 'Open side chat' })
-    await expect(open).toBeVisible({ timeout: 30000 })
+    await expect(open).toBeVisible()
     const main = page.locator('textarea:visible').first()
     await main.fill('Main draft')
     await open.click()

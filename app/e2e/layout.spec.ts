@@ -5,13 +5,12 @@
 // the page a push drawer moved put back) are vitest's: lib/layout-prefs, lib/layout-drawer, ui/push-drawer.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {
-  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch })).newPage()
   // A session open (the list leaves only beside one), by its URL: a name like "web-app" matches a project too.
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width, height }, hasTouch: touch })
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
   return page
 }
 
@@ -172,9 +171,8 @@ for (const [width, height] of [
   [880, 800],
 ] as const) {
   test(`touch ${width}: a session open, nothing overflows; the header's controls, ⋯ included, in their pane`, async ({ browser }) => {
-    const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true })).newPage()
-    await page.goto(`${DEMO}#/d/demo/s/web-app`)
-    await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+    const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width, height }, hasTouch: true, isMobile: true })
+    await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
     const pane = page.locator(LEFTMOST['Session only']!).first()
     const header = pane.locator('header').first()
     await expect(header.getByRole('button', { name: 'More actions' })).toBeVisible()
@@ -209,10 +207,9 @@ for (const [width, touch] of [
   test(`${touch ? 'phone' : 'mouse'} ${width}: a row with the context bar is as tall as one without; marks stay inside the row`, async ({
     browser,
   }) => {
-    const page = await (await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })).newPage()
-    await page.goto(DEMO)
+    const page = await openDemo(browser, '', { viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })
     const bar = page.getByRole('img', { name: /^Context \d+% of/ }).first()
-    await expect(bar).toBeVisible({ timeout: 20_000 }) // a cold dev server's first page
+    await expect(bar).toBeVisible()
     const rows = await page.locator('a[data-row-link]').evaluateAll((links) =>
       links
         .filter((row) => row.getBoundingClientRect().width > 0)
@@ -259,13 +256,12 @@ for (const [width, touch] of [
 // A mark opening (a mouse on it, or its row focused from the keyboard: all of the row's marks) grows over the
 // name line's start instead of in it: the name keeps its width, nothing under the marks moves.
 test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing in its line', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 844 } })).newPage()
-  await page.goto(`${DEMO}#/?group=status`) // the rows it was measured on: grouped by status
+  const page = await openDemo(browser, '#/?group=status', { viewport: { width: 1280, height: 844 } }) // the rows it was measured on: grouped by status
   const row = page
     .locator('a[data-row-link]')
     .filter({ has: page.getByRole('img', { name: 'Remote Control: desktop app' }) })
     .first()
-  await expect(row).toBeVisible({ timeout: 20_000 })
+  await expect(row).toBeVisible()
   const measure = () =>
     row.evaluate((link) => {
       const line = link.querySelector('[data-row-line="name"]')!
@@ -304,9 +300,9 @@ test('mouse 1280: a mark opening on hover or on the row’s focus moves nothing 
 test('phone 390: every settings row keeps its control whole, inside the row', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage()
   for (const category of ['notifications', 'sessions', 'voice', 'teams']) {
-    await page.goto(`${DEMO}#/settings/${category}`)
+    await openDemo(page, `#/settings/${category}`)
     const rows = page.locator('[data-setting]:not(section):has(fieldset)')
-    await expect(rows.first()).toBeVisible({ timeout: 20_000 })
+    await expect(rows.first()).toBeVisible()
     for (const row of await rows.all()) {
       if (!(await row.isVisible())) continue // under a shut More
       const box = (await row.boundingBox())!
@@ -357,9 +353,8 @@ for (const [where, hash, layout] of [
   for (const touch of [false, true]) {
     test(`plan usage: exactly one chip at every width, ${where}${touch ? ', a finger' : ''}`, async ({ browser }) => {
       test.setTimeout(60_000)
-      const page = await (await browser.newContext({ viewport: { width: 1440, height: 800 }, hasTouch: touch, isMobile: touch })).newPage()
-      await page.goto(`${DEMO}${hash}`)
-      await expect(usageChips(page).first()).toBeAttached({ timeout: 20_000 }) // a cold dev server's first page
+      const page = await openDemo(browser, hash, { viewport: { width: 1440, height: 800 }, hasTouch: touch, isMobile: touch })
+      await expect(usageChips(page).first()).toBeAttached()
       if (layout === 'Session only') await pick(page, layout) // the switch, docked at this width
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 800 })
@@ -382,10 +377,9 @@ for (const [where, hash, layout] of [
 }
 
 test('plan usage, 900: a resting mouse opens every account with the way to its settings; leaving closes it', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage()
-  await page.goto(`${DEMO}#/`)
+  const page = await openDemo(browser, '#/', { viewport: { width: 900, height: 800 } })
   const chip = page.locator('section[aria-label="Sessions"]').getByRole('button', { name: 'Plan usage' })
-  await expect(chip).toBeVisible({ timeout: 20_000 })
+  await expect(chip).toBeVisible()
   await chip.hover()
   const details = page.getByRole('dialog', { name: 'Plan usage' })
   await expect(details).toBeVisible()
@@ -399,10 +393,13 @@ test('plan usage, 900: a resting mouse opens every account with the way to its s
 // label; a row of choice buttons ("Sessions started by an agent") goes under its label, which keeps its words on a
 // line or two instead of one a line. The path is made long in the page itself: the demo's is short.
 test('phone 412: the hub machine page keeps each label clear of its control', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })).newPage()
-  await page.goto(`${DEMO}#/settings/machines/demo/build-box`)
+  const page = await openDemo(browser, '#/settings/machines/demo/build-box', {
+    viewport: { width: 412, height: 915 },
+    hasTouch: true,
+    isMobile: true,
+  })
   const folderRow = page.locator('div:has(> div > div > span:text-is("New sessions in"))').last()
-  await expect(folderRow).toBeVisible({ timeout: 20_000 })
+  await expect(folderRow).toBeVisible()
   await folderRow
     .locator('code')
     .evaluate((c) => (c.textContent = '/home/dev/projects/acme-web-app-experiments/worktrees/checkout-redesign'))
@@ -427,10 +424,10 @@ test('phone 412: the hub machine page keeps each label clear of its control', as
 
 test('a role row gives the name more room than a long project tag after its marks', async ({ page }) => {
   await page.setViewportSize({ width: 368, height: 844 })
-  await page.goto(`${DEMO}?clip`)
-  await page.getByRole('button', { name: 'List options' }).click({ timeout: 20_000 })
+  await openDemo(page, '?clip')
+  await page.getByRole('button', { name: 'List options' }).click()
   await page.getByRole('menuitemradio', { name: 'Role', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'PM', exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('region', { name: 'PM', exact: true })).toBeVisible()
   const project = 'acme/customer-tools'
   await page.evaluate((project) => {
     const clip = (window as unknown as { muxtowerClip: { add: (fields: Partial<Session>) => void } }).muxtowerClip
