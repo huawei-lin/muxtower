@@ -34,6 +34,14 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test starts this machine's muxtower service (`muxtower setup`'s, through systemctl or launchctl) or is
+    offered setup: a test that wants either fakes it (`tests/test_cli_setup_*.py`)."""
+    monkeypatch.setattr("muxtower.cli.client.start_installed_service", lambda: None)
+    monkeypatch.setenv("MUXTOWER_NO_SETUP", "1")
+
+
+@pytest.fixture(autouse=True)
 def signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
     """No agent is signed in on the machine a test runs on, whatever this machine's own logins are: the
     concierge's computed default is off and no runtime is usable for summaries, unless a test says otherwise

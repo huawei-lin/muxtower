@@ -7,6 +7,7 @@ muxtower pair            add a device with a one-time code (--join HUB: join a h
 muxtower expose lan       add a LAN address alongside loopback
 muxtower expose tailscale HTTPS on your tailnet (tailscale serve), set as public_url
 muxtower trigger NAME    fire one of your triggers from a script (--data FILE|-, --key KEY; --list)
+muxtower setup           set up this machine: checks, background service, phone connection, pairing
 muxtower serve           run the daemon in the foreground (for systemd, Docker)
 muxtower --version       this install's version, and the hub links it speaks
 """
@@ -24,6 +25,7 @@ from muxtower.cli.expose import add_expose_parser
 from muxtower.cli.pair import cmd_pair
 from muxtower.cli.recover import offer, sessions_of, start_again
 from muxtower.cli.serve import add_serve_parser
+from muxtower.cli.setup import add_setup_parser, offer_first
 from muxtower.cli.trigger import add_trigger_parser
 from muxtower.config import load_settings
 from muxtower.continuing.models import RestoredContinued
@@ -160,6 +162,13 @@ def cmd_restore_continued(args: argparse.Namespace, daemon: Daemon) -> int:
     return 0
 
 
+def _offers_setup(args: argparse.Namespace) -> bool:
+    """The commands a person starts muxtower with: `muxtower`, `run`, `pair` (not --join, --leave, --revoke)."""
+    if args.command == "pair":
+        return not (args.join or args.leave or args.revoke)
+    return args.command in (None, "run")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="muxtower", description="Approve and drive coding agents from your phone.")
     links = str(PROTOCOL) if OLDEST == PROTOCOL else f"{OLDEST}..{PROTOCOL}"
@@ -209,6 +218,8 @@ def main(argv: list[str] | None = None) -> None:
 
     add_serve_parser(sub)
 
+    add_setup_parser(sub)
+
     hook = sub.add_parser("local-hook", help="install or remove a local event hook or MCP bridge")
     hook.add_argument("plugin", choices=LOCAL_HOOKS)
     hook.add_argument("action", choices=("install", "remove"))
@@ -234,6 +245,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(args.func(args))
     daemon = LocalDaemon(load_settings())
     try:
+        if _offers_setup(args):
+            offer_first(daemon, with_pair=args.command != "pair")
         sys.exit(getattr(args, "func", cmd_status)(args, daemon))
     except DaemonError as exc:
         print(f"muxtower: {exc}", file=sys.stderr)

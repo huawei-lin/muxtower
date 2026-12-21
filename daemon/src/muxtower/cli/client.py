@@ -20,6 +20,17 @@ NOT_INSIDE_CLAUDE = (
 )
 
 
+def start_installed_service() -> str | None:
+    """Starts the service `muxtower setup` installed (and enabled), so `run` and `pair` never start a second,
+    unmanaged daemon beside it; the service manager's name, or None when there is none to start."""
+    from pathlib import Path
+
+    from muxtower.cli.setup.managed import start_installed
+    from muxtower.cli.setup.system import RealSystem
+
+    return start_installed(RealSystem(), sys.platform, os.environ, Path.home())
+
+
 class DaemonError(Exception):
     """The daemon refused (`status`: its HTTP status), or could not be reached (`status` None)."""
 
@@ -92,6 +103,13 @@ class LocalDaemon:
             return
         if STARTED_INSIDE_CLAUDE if inside is None else inside:
             raise DaemonError(NOT_INSIDE_CLAUDE)
+        if manager := start_installed_service():
+            for _ in range(50):
+                if self.running():
+                    print(f"started the muxtower service ({manager}, {self.url})", file=sys.stderr)
+                    return
+                time.sleep(0.2)
+            raise DaemonError(f"the muxtower service ({manager}) did not answer at {self.url} within 10 s")
         log = self.settings.state_dir / "daemon.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as out:
