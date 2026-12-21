@@ -2,13 +2,17 @@
 
 [README](../README.md) · [Install](install.md) · [Web app](web-app.md) · [More than one computer](multi-machine.md) · [Teams](teams.md) · [Agents](agents.md) · [Configuration](configuration.md) · [Security](security.md) · [Design](design.md)
 
-`~/.config/muxtower/config.toml`. Every key can also be set with an environment variable, and the common ones with `muxtower serve` flags.
+`~/.config/muxtower/config.toml`. Every key but LAN mode's (`lan`, `lan_networks`, `lan_name`: the file only, which a running daemon reads again when it changes) can also be set with an environment variable, and the common ones with `muxtower serve` flags.
 
 | key | env | default | |
 |---|---|---|---|
 | `name` | `MUXTOWER_NAME` | hostname | how the daemon appears in the app |
 | `host` / `port` | `MUXTOWER_HOST` / `MUXTOWER_PORT` | `127.0.0.1` / `8731` | listen address |
 | `public_url` | `MUXTOWER_PUBLIC_URL` | — | the HTTPS address devices use |
+| `lan` | file only | off | LAN mode (`muxtower expose lan`): `approved` (only `lan_networks`) or `private` (any private network); read again while the daemon runs |
+| `lan_networks` | file only | — | approved networks, `"<subnet> via <router> at <router's MAC>"` or `"<subnet> via none"` |
+| `lan_name` | file only | this machine's `.local` name | the name LAN pairing uses |
+| `extra_hosts` | — | — | fixed LAN listeners (private addresses, or `0.0.0.0`), bound at start |
 | `push_contact` | `MUXTOWER_PUSH_CONTACT` | `public_url` | who push services may contact about this daemon's notifications (`mailto:` or `https://`); iPhones get no notifications without one or an HTTPS `public_url` |
 | `cors.allowed_origins` | `MUXTOWER_CORS_ALLOWED_ORIGINS` | `["*"]` | restrict which app origins may call the API |
 | `adopt_sockets` | `MUXTOWER_ADOPT_SOCKETS` | `["default"]` | other tmux servers to scan for agents |

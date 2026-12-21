@@ -32,7 +32,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
 | `muxtower expose` | show the configured primary, LAN and public addresses |
-| `muxtower expose lan` | add a private address on this machine. Restart the daemon to apply it |
+| `muxtower expose lan` | serve the daemon on this machine's private LAN addresses, on networks you approve, following network changes (no restart) |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
@@ -87,13 +87,20 @@ It runs `tailscale serve` for you, which keeps serving across restarts. The firs
 
 ## On a trusted LAN
 
-**Plain HTTP sends tokens unencrypted.** Avoid shared Wi-Fi. The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
+**Plain HTTP sends tokens unencrypted.** The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
 
-1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. The menu skips common virtual interfaces. `--ip` accepts a private address on any interface. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
-2. Restart the daemon yourself. Run `muxtower pair`, open the LAN address directly in the phone's browser and enter the code. With Tailscale enabled, the QR code still points to HTTPS.
-3. Run `muxtower expose` to see the configuration. Repeat the LAN command to add addresses. To clear them, run `muxtower expose lan --off` and restart. This leaves Tailscale alone. Likewise, `muxtower expose tailscale --off` leaves LAN listeners alone.
+1. Run `muxtower expose lan` once. It asks which networks to serve: **only networks I approve** (the default; the network this machine is on now is approved at once) or **any private network** (cafés and hotels too). Without a terminal, or with `--approved`, it takes the first; `--any-private` takes the second.
+2. The running daemon picks it up within 5 seconds: no restart. From then on it listens on this machine's current private addresses on approved networks and follows changes (a new address, another network). It never listens on a public, link-local, CGNAT (Tailscale's), IPv6 or tunnel address, nor on 0.0.0.0.
+3. Run `muxtower pair`. Without a `public_url` its QR code opens the machine's `.local` name (`http://build-box.local:8731`), which stays the same when the network or the address changes, so the pairing survives a switch; with one, `muxtower pair --lan` shows it. If the phone cannot open the name, use the address printed under the code: that pairing breaks when the address changes.
 
-`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Run `muxtower expose lan` again to pick the new address. It removes addresses the machine no longer has. Restart to refresh the warning. To narrow `--all`, run `muxtower expose lan --off` before adding the addresses you want.
+On another network LAN stays off. Run `muxtower expose lan` there to approve it as well. A network is its private subnet, its router's address and its router's MAC address: a new router means approving again ("router changed or not identified"). Two networks with the same three count as one. A network without a router (a cable between two machines) is approved only when you say so (a yes at the prompt, or `--no-router-network 10.9.0.0/24`).
+
+- The `.local` name: macOS always has one. On Linux install avahi-daemon (or turn on mDNS in systemd-resolved); without either, set one with `muxtower expose lan --name build-box.local`.
+- `muxtower expose` shows LAN mode, its name, the networks here and whether each is approved, and the addresses it serves. `--forget` stops approving the networks this machine is on; `--off` turns LAN off, forgets every approved network and removes the fixed listeners below.
+- Your paired devices get a notice (Todo and a push) whenever the config file widens what LAN mode serves: LAN turned on, any private network, a network approved. Agents run as you and can edit that file; if you did not, run `muxtower expose lan --off`.
+- A phone that opens the LAN address on another network can be answered by whoever takes that name or address there, and lose its token: away from your networks, use Tailscale.
+
+**Fixed listeners (advanced).** `muxtower expose lan --ip 192.168.1.20` adds one fixed address (`extra_hosts`), bound only when the daemon starts, on any interface and with no Host check; `--all` opens **every IPv4 interface**, including public ones. Restart after either. A failed one shows in Settings › Machines. The first `muxtower expose lan` moves fixed addresses it would serve itself over to LAN mode and says which it keeps and why; in approved mode it removes 0.0.0.0, which approval cannot limit.
 
 ## Your own domain, reachable from anywhere
 
