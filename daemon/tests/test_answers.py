@@ -377,3 +377,17 @@ def test_space_toggle_single_multi_select_question_and_two_multi_select_question
     both_multi = SpaceToggleDialog([FRUIT, q2])
     run_dialog(both_multi, [["Cherry", "Apple"], ["Syrup"]])
     assert both_multi.submitted and both_multi.picked == [["Apple", "Cherry"], ["Syrup"]]
+
+
+def test_the_multi_select_s_own_row_is_found_from_the_end() -> None:
+    """A choice whose label ends in Next or Submit, above the real row, is not taken for it."""
+    from muxtower.approval.answers import DONE, done_at
+    from muxtower.runtimes.models import Option
+    from muxtower.runtimes.spec import Menu
+
+    assert isinstance(DONE, tuple)
+    labels = ["[ ] Ship what comes Next", "[ ] Ready to Submit", "[ ] Type something", "Next"]
+    menu = Menu(options=[Option(key=str(i), label=label) for i, label in enumerate(labels, 1)], cursor=0)
+    assert done_at(menu) == 3
+    glued = ["[ ] Ready to Submit", "[ ] Type something Submit"]  # an older reading: the row on the last option
+    assert done_at(Menu(options=[Option(key=str(i), label=g) for i, g in enumerate(glued, 1)], cursor=0)) == 1

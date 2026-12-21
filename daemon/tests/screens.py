@@ -1367,3 +1367,164 @@ WATCH_EVENT_WRAPPED = textwrap.fill(
     break_long_words=False,
     break_on_hyphens=False,
 )[2:]
+
+
+# Claude Code 2.1.353 asking several questions at once (AskUserQuestion), as captured live in a throwaway pane (text
+# made up): a row of tabs under the top rule (no ☐/✔ before Submit), the question, numbered choices each with its
+# description on the lines under it, "Type something else", and a footer whose hints it drops as the pane narrows.
+ASK_TABS_WIDE = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  环境   Database   功能   Errors   Submit
+
+  │ 这次发布要先在哪个环境验证？请选择一个最合适的环境，我们会在那里跑完整的回归测试再决定是否继续
+  │ 。
+  ❯ 1. 预发布环境
+       与生产配置一致，数据为虚构样例，适合最终验证；需要大约二十分钟准备时间，期间不能部署其他分
+       支。
+    2. 本地开发机
+       最快，但配置与生产差异较大，只能发现明显的问题。
+    3. 临时沙箱
+       每次新建，干净但较慢。
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+"""
+# The same at 60 columns: the owner's footer.
+ASK_TABS_NARROW = """\
+❯ Plan the launch
+
+────────────────────────────────────────────────────────────
+  Ask  环境   Database   功能   Errors   Submit
+
+  │ 这次发布要先在哪个环境验证？请选择一个最合适的环境，我
+  │ 们会在那里跑完整的回归测试再决定是否继续。
+  ❯ 1. 预发布环境
+       与生产配置一致，数据为虚构样例，适合最终验证；需要
+       大约二十分钟准备时间，期间不能部署其他分支。
+    2. 本地开发机
+       最快，但配置与生产差异较大，只能发现明显的问题。
+    3. 临时沙箱
+       每次新建，干净但较慢。
+    4. Type something else
+
+  ←/→ to switch · enter to select · esc to cancel
+"""
+# The cursor on the free-text row, something typed there: the footer changes.
+ASK_TABS_TYPED = (
+    ASK_TABS_NARROW.replace("  ❯ 1. 预发布环境", "    1. 预发布环境")
+    .replace("    4. Type something else", "  ❯ 4. 先写一段说明")
+    .replace(
+        "←/→ to switch · enter to select · esc to cancel", "enter to submit · ctrl+g to edit in nano · esc to cancel"
+    )
+)
+# Its multi-select tab: checkboxes after the numbers, and the list's own "Next" row under them.
+ASK_TABS_MULTI = """\
+────────────────────────────────────────────────────────────
+  Ask  环境   Database   功能 ✔   Errors   Submit
+
+  要启用哪些功能？
+    1. [ ] 暗色模式
+           跟随系统设置
+  ❯ 2. [✔] 离线缓存
+           缓存最近打开的页面
+    3. [ ] 语音输入
+           需要麦克风权限
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel
+"""
+# Its Submit tab.
+ASK_TABS_SUBMIT = """\
+────────────────────────────────────────────────────────────
+  Ask  环境   Database   功能 ✔   Errors   Submit
+
+  环境:      Not answered
+  Database:  Not answered
+  功能:      离线缓存
+  Errors:    Not answered
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ←/→ to switch · enter to select · esc to cancel
+"""
+# Taller than the pane: the tabs scrolled away, a scroll hint above the footer.
+ASK_TABS_TALL = """\
+  │ 的改动应该按照哪种方式合并进主干，然后再安排具体的验证
+  │ 步骤和回滚预案。请仔细阅读每个选项的说明后再选择。
+  ❯ 1. 直接合并
+       把所有改动一次性合并进主干。这样最快，但如果出现问
+       题，回滚会影响到另外两个小组正在进行的工作，需要提
+       前通知他们并且约定一个统一的冻结窗口。
+    2. 分批合并
+       把改动拆成三到四个小批次，每个批次单独验证后再合并
+       。耗时更长，但每一步都可以单独回滚。
+    3. 功能开关
+       改动全部合并，但默认关闭，通过功能开关逐步打开。需
+       要额外写开关相关的代码和测试。
+    4. 先发预览版
+       先发布一个预览版本给少量用户试用一周，收集反馈后再
+       决定正式合并的方式。
+    5. Type something else
+ ↑ 4 more lines
+  ←/→ to switch · enter to select · esc to cancel
+"""
+# ASSUMED, not seen live: something drawn under the footer (here the status bar), which the generic dialog rules
+# miss (their footer must be the last line; their menu is read in the last 12 lines only).
+ASK_TABS_TALL_STATUS = ASK_TABS_TALL + "  ⏵⏵ auto mode on · 1 shell · ↓ to manage\n"
+# ASSUMED, not seen live (not in the 2.1.347–2.1.353 builds here): a build with "Chat about this" under a rule of
+# its own and a rule above the footer, as the previews layout draws one. The cursor on that row sits between two
+# rules, as in the input box.
+ASK_CHAT_ABOUT_THIS = """\
+────────────────────────────────────────────────────────────
+  Ask  环境   Database   Submit
+
+这次发布要先在哪个环境验证？
+
+❯ 1. 预发布环境
+  2. 本地开发机
+  3. Type something.
+────────────────────────────────────────────────────────────
+  4. Chat about this
+────────────────────────────────────────────────────────────
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+"""
+# A full-screen dialog no rule knows, with no list to read, the status bar under its footer (made up).
+UNKNOWN_DIALOG_STATUS = """\
+────────────────────────────────────────────────────────────
+  Name the new worktree
+
+  > demo-branch
+
+  enter to confirm · esc to cancel
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+# A reply quoting a menu, then work under it, with no input box (made up): no dialog.
+BUSY_QUOTING_MENU_NO_BOX = """\
+● The dialog looked like this:
+
+  ❯ 1. Yes
+    2. No
+
+✻ Thinking… (12s · esc to interrupt)
+"""
+# Claude Code's input box with each kind of status bar under it (made up): the box, never a dialog's footer.
+BOX_STATUS_BARS = [
+    "  ⏵⏵ auto mode on (shift+tab to cycle)",
+    "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt",
+    "  esc to interrupt",
+    "  ctrl+t to hide todos",
+    "  ⏸ plan mode on (shift+tab to cycle)",
+    "  ⏵⏵ accept edits on (shift+tab to cycle) · ctrl+t to show todos",
+    "  ? for shortcuts",
+    "  ⏵⏵ auto mode on · 5 shells · ↓ to manage",
+]
+# An older list, its cursor left on it, scrolled up above a dialog with no list of its own (made up): the dialog's
+# choices cannot be read, and the old list's must not stand in for them.
+OLD_LIST_ABOVE_UNKNOWN_DIALOG = (
+    "● Picked one earlier:\n\n  ❯ 1. Keep the cache\n    2. Drop the cache\n\n"
+    + "".join(f"  step {n} of the setup done\n" for n in range(1, 15))
+    + "\n"
+    + UNKNOWN_DIALOG_STATUS
+)

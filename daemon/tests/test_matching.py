@@ -15,7 +15,7 @@ import muxtower
 from muxtower.agents.codex.rollout import tool_of
 from muxtower.claude_conversation import _typed
 from muxtower.runtimes.ghost import GhostConfig, ghost_only
-from muxtower.runtimes.spec import ANSI, left_of_preview
+from muxtower.runtimes.spec import ANSI, left_of_preview, load_runtimes
 from muxtower.sessions.files import linked_files
 from muxtower.sessions.images import shown_media
 from muxtower.sessions.shell_prefix import slash_command as refused_slash
@@ -95,6 +95,17 @@ def ghost(text: str) -> bool:
     return ghost_only(said, ["> " + text], 0, 2, 0, None)
 
 
+def interaction(text: str) -> Any:
+    """Claude Code's interaction area: every hint, not_footer and chrome pattern straight on the text (the engine,
+    no time limit), then the footer predicate on a line of it and on its lines as a screen's bottom."""
+    runtime = load_runtimes(None)["claude-code"]
+    for pattern in runtime.interaction_patterns:
+        pattern.bounded.compiled.match(text[:2000])
+        pattern.bounded.compiled.search(text[:2000])
+    lines = text[:20000].splitlines() or [text[:20000]]
+    return runtime.interaction.is_footer(text), runtime.interaction.footer_line(lines), runtime._live_menu(lines)
+
+
 def guard(text: str) -> str | None:
     """The guard on others' text, with nothing allowed."""
     return refused_slash(text, [])
@@ -118,6 +129,9 @@ def timed(read: Callable[[str], Any], text: str) -> None:
         (codex_tool, "tools.a({"), (media, "a="), (media, "iVBORw0KGgo+AAAA/NSUhEUg"), (media, "=a/.png"),
         (ghost, "\x1b[2m"), (ghost, "\x1b[38;5;"), (ghost, "\x1b[2;"), (ghost, "\x1b[2ma"),
         (ghost, "\x1b[7m"), (ghost, "\x1b[7ma"), (ghost, "\x1b[38;2;99;99;99m給"), (ghost, "e\u0301"),
+        (interaction, "↑/"), (interaction, "a to "), (interaction, "enter to a"), (interaction, "· "),
+        (interaction, "ctrl+a to "), (interaction, " to\t"), (interaction, "esc to cancel · "),
+        (interaction, "❯ 1. a\n"), (interaction, "  2. a\n     b\n"), (interaction, "─" * 8 + "\n"),
         (menu_lines, " "),  # one line: `capture-pane -J` joins wrapped rows
         (plain, "\x1b]8;;https://example.com/a"), (plain, "\x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\"),
         (linked_files, "["), (linked_files, "[a]("), (linked_files, "[a](<"), (linked_files, "[a](a.md \""),

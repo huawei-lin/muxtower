@@ -849,3 +849,62 @@ def test_public_transcript_survives_cli_update(tmp_path: Path, monkeypatch: pyte
         assert AgyProcesses(reader.home, reader.proc, "other", reader.runtime).transcript(pid) is None
     finally:
         _drop(socket)
+
+
+def test_cached_commands_in_live_pane(tmp_path: Path) -> None:
+    """Already-running panes may invoke their original commands even after settings change."""
+    import http.server
+    import json
+    import shlex
+    import threading
+
+    from muxtower.hooks import agy_bridge, relay
+
+    received: list[tuple[str, object]] = []
+
+    class Receiver(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            received.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}')
+
+    sid = "0123456789ab"
+    server = http.server.HTTPServer(("127.0.0.1", 0), Receiver)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "MUXTOWER_SESSION_ID": sid,
+        "MUXTOWER_HOOK_TOKEN": "example",
+        "MUXTOWER_MCP_TOKEN": f"session.{sid}.example",
+        "MUXTOWER_HOOK_TARGET": str(tmp_path / f"{sid}.antigravity.json"),
+        "MUXTOWER_MCP_URL": f"http://127.0.0.1:{server.server_port}/v1/mcp",
+    }
+    python = [sys.executable, "-I", "-S"]
+    hook = shlex.join([*python, str(relay.RELAY), "--env", "MUXTOWER_HOOK_TARGET", "--antigravity"])
+    mcp = shlex.join([*python, str(relay.RELAY.with_name("mcp_bridge.py"))])
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    event = {"hookEventName": "Stop", "content": "“中文” ‘µ∆√…·’ 👩‍💻\r\n\t\x1b[201~; /model"}
+    (tmp_path / "event").write_text(json.dumps(event, ensure_ascii=False))
+    (tmp_path / "request").write_text(json.dumps(request) + "\n")
+    try:
+        cmd = f"{hook} <event >output && {mcp} <request >reply && touch done"
+        subprocess.run(
+            ["tmux", "-L", socket, "-f", "/dev/null", "new-session", "-d", "-c", str(tmp_path), cmd],
+            env=env,
+            check=True,
+        )
+        deadline = time.monotonic() + 6
+        while not (tmp_path / "done").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert received == [(agy_bridge.HOOK_PATH, {"hookEventName": "Stop"}), (agy_bridge.MCP_PATH, request)]
+        assert json.loads((tmp_path / "output").read_text()) == {}
+        assert json.loads((tmp_path / "reply").read_text())["id"] == 1
+    finally:
+        _drop(socket)
+        server.shutdown()
+        server.server_close()
+        worker.join()

@@ -123,3 +123,76 @@ def test_stop_hook_ends_lingering_or_quoted_busy_screen() -> None:
     assert restarted.state == AgentState.BUSY and restarted.source == StateSource.SCREEN
     # Without hooks (adopted pane), screen busy still wins.
     assert merge(None, busy, now=12).state == AgentState.BUSY
+
+
+def boxed(state: AgentState, since: float, shown: bool | None, box_since: float | None = None) -> ScreenState:
+    """A screen whose rules saw `state` (no rule), its input box shown or not (None: the runtime names none)."""
+    found = Classification(state, None, None, box_shown=shown, box_missing=shown is False)
+    return ScreenState(found, "", since, box_since=box_since)
+
+
+def test_a_hook_s_question_stands_while_the_screen_shows_neither_a_known_dialog_nor_the_box() -> None:
+    """The rules miss a dialog (one they do not know, a layout not seen yet): the question is still asked."""
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10, tool_name="AskUserQuestion")
+    eff = merge(hook, boxed(AgentState.IDLE, 10, False), now=10 + 120, busy_stale_hidden=600)
+    assert (eff.state, eff.source) == (AgentState.NEEDS_ANSWER, StateSource.HOOK)
+
+
+def test_the_box_back_at_the_bottom_ends_a_hook_s_question() -> None:
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10)
+    back = boxed(AgentState.IDLE, 10, True, box_since=50)
+    assert merge(hook, back, now=55, busy_stale_hidden=600).state == AgentState.NEEDS_ANSWER  # back only 5 s
+    assert merge(hook, back, now=50 + STALE_HOOK_SECONDS + 1, busy_stale_hidden=600).state == AgentState.IDLE
+
+
+def test_work_on_screen_ends_a_hook_s_question_at_once() -> None:
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10)
+    assert merge(hook, boxed(AgentState.BUSY, 12, False), now=12).state == AgentState.BUSY
+
+
+def test_a_hook_s_question_without_the_box_for_the_hidden_wait_is_a_stale_hook() -> None:
+    """As a stale "working": said as such, so no turn counts it as finished."""
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10)
+    eff = merge(hook, boxed(AgentState.IDLE, 10, False), now=10 + 601, busy_stale_hidden=600)
+    assert (eff.state, eff.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+
+def test_no_runtime_holds_a_hook_s_prompt_forever() -> None:
+    """A runtime without busy_stale_hidden_seconds (busy_stale_seconds 0, "always" for a hook's busy): the prompt
+    still goes stale after HOOK_PROMPT_HIDDEN_SECONDS, wherever merge is called from."""
+    from muxtower.runtimes.spec import RuntimeConfig
+    from muxtower.sessions.live import HOOK_PROMPT_HIDDEN_SECONDS
+
+    config = RuntimeConfig(name="plain", binary="plain")
+    assert config.busy_stale_hidden_seconds is None and config.busy_stale_hidden == 0
+    hook = HookState(AgentState.NEEDS_ANSWER, at=10)
+    hidden = boxed(AgentState.IDLE, 10, False)
+    stands = merge(
+        hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS - 1, config.busy_stale_seconds, config.busy_stale_hidden
+    )
+    assert stands.state == AgentState.NEEDS_ANSWER
+    for gone in (
+        merge(hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS + 1, config.busy_stale_seconds, config.busy_stale_hidden),
+        merge(hook, hidden, 10 + HOOK_PROMPT_HIDDEN_SECONDS + 1),  # a caller that passes nothing
+    ):
+        assert (gone.state, gone.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+
+
+def test_a_runtime_that_names_no_box_ends_a_hook_s_prompt_as_before() -> None:
+    hook = HookState(AgentState.NEEDS_PERMISSION, at=10)
+    assert merge(hook, boxed(AgentState.IDLE, 10, None), now=10 + STALE_HOOK_SECONDS + 1).state == AgentState.IDLE
+
+
+def test_a_later_hook_of_any_kind_ends_the_prompt() -> None:
+    """A deny, then the model's next tool call: the PreToolUse moves the session on, whatever the screen says."""
+    from muxtower.hooks.events import AskingTools, HookEvent, apply_event
+
+    asking = AskingTools(questions=frozenset({"AskUserQuestion"}))
+    hook = apply_event(None, HookEvent(hook_event_name="PreToolUse", tool_name="AskUserQuestion"), asking)
+    assert hook is not None and hook.state == AgentState.NEEDS_ANSWER
+    for notice in ("permission_prompt", "idle_prompt", "elicitation_dialog"):
+        kept = apply_event(hook, HookEvent(hook_event_name="Notification", notification_type=notice), asking)
+        assert kept is hook, notice  # the notices of the same prompt keep it, questions and all
+    moved = apply_event(hook, HookEvent(hook_event_name="PreToolUse", tool_name="Bash"), asking)
+    assert moved is not None and moved.state == AgentState.BUSY
+    assert merge(moved, boxed(AgentState.IDLE, 5, False), now=moved.at + 1).state == AgentState.BUSY

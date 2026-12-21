@@ -114,6 +114,15 @@ def post(target: dict[str, str], body: bytes) -> None:
 
 
 def main(argv: list[str]) -> None:
+    if argv[1:] == ["--env", "MUXTOWER_HOOK_TARGET", "--antigravity"]:
+        # AGY may have cached the old command. Only the adjacent stdlib helper can handle it.
+        import runpy
+
+        try:
+            runpy.run_path(str(RELAY.with_name("agy_bridge.py")))["hook"]()
+        except OSError:
+            print("{}")
+        return
     target: dict[str, str] = {}
     try:
         with open(argv[1], encoding="utf-8") as f:
