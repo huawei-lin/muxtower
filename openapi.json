@@ -3414,7 +3414,7 @@
                 "type": "null"
               }
             ],
-            "description": "LAN listeners skipped at last startup",
+            "description": "what LAN listeners lack now: fixed ones that failed at start, LAN mode's problems",
             "title": "Lan Warnings"
           },
           "machine_label": {

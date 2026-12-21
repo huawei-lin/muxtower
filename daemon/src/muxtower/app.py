@@ -50,7 +50,7 @@ from muxtower.concierge.launch import automatic, setting_hooks
 from muxtower.concierge.lifecycle import retire_token
 from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
-from muxtower.config import Settings
+from muxtower.config import Settings, config_path
 from muxtower.continuing.carry import CarryOver
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.continuing.ports import Place
@@ -74,6 +74,7 @@ from muxtower.infra.reaper import ProcfsReaper
 from muxtower.infra.restart import Restarter, sweep_children
 from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
+from muxtower.lan.service import LanService
 from muxtower.listen.service import ListenService
 from muxtower.mcp.flag_tools import FlagTools
 from muxtower.mcp.service import McpTools
@@ -480,6 +481,7 @@ def create_app(
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
+                "lan": lan.run_loop(),
             }
 
             def reply_of(session_id: str) -> str | None:
@@ -515,6 +517,7 @@ def create_app(
         try:
             yield
         finally:
+            lan.close()  # a backstop: the server closes LAN listeners as its shutdown starts
             watchdog.stop()
             for task in tasks:
                 task.cancel()
@@ -631,6 +634,8 @@ def create_app(
         settings.state_dir / LATCH_FILE, lambda: confirms(tokens), lambda: audit.ever("paired")
     )
     cli_confirmations = CliConfirmations(tell_owner, settle, lambda: bus.publish("inbox", None))
+    # LAN mode follows the network once `muxtower serve` attaches its server (`lan/`); its keys: the file only.
+    lan = LanService(settings.config_file or config_path(), settings.port, settings.state_dir, tell_owner)
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
@@ -770,7 +775,7 @@ def create_app(
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=PairingService(db, tokens, settings.pairing, daemon_name),
-        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner,
+        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
     )  # fmt: skip
     for key, value in state.items():

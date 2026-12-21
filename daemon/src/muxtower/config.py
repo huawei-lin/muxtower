@@ -471,6 +471,7 @@ class Settings(BaseModel):
     # What the config file, the environment or an override set (dotted keys): the settings page shows
     # those as set there, and does not change them.
     set_by_file: set[str] = Field(default_factory=set, exclude=True)
+    config_file: Path | None = Field(default=None, exclude=True)  # the file read (LAN mode reads it again)
 
     @property
     def db_path(self) -> Path:
@@ -550,6 +551,7 @@ def load_settings(
     _drop_bad_concierge_name(data)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
+    settings.config_file = config_file
     return settings
 
 

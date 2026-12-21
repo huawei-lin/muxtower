@@ -19,6 +19,7 @@ from muxtower.errors import STATUSES, Conflict
 from muxtower.hooks.routes import router as hooks_router
 from muxtower.inbox.routes import router as inbox_router
 from muxtower.infra.tmux import TmuxError
+from muxtower.lan.hosts import LanHostCheck
 from muxtower.listen.routes import router as listen_router
 from muxtower.mcp.routes import router as mcp_router
 from muxtower.nodes.direct import PrivateNetworkAccess
@@ -60,6 +61,7 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
             max_age=600,
         )
         app.add_middleware(PrivateNetworkAccess)  # outside CORS: it adds to the preflight's answer
+    app.add_middleware(LanHostCheck, lan=app.state.lan)  # outermost: LAN mode's listeners check Host first
 
     handled: tuple[tuple[type[Exception], int], ...] = (*STATUSES, (TmuxError, 503))
     for error, status in handled:

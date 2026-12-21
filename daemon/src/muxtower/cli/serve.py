@@ -13,10 +13,13 @@ import uvicorn
 
 from muxtower.app import create_app
 from muxtower.cli.listeners import listeners
-from muxtower.config import Settings, load_settings
+from muxtower.config import Settings, config_path, load_settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
 from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE, TmuxCli, drop_provider_env
+from muxtower.lan.config import ConfigUnreadable
+from muxtower.lan.config import read as read_lan
+from muxtower.lan.live import LanServer
 from muxtower.runtimes.spec import load_runtimes
 
 
@@ -101,6 +104,14 @@ def inside_claude_code(settings: Settings, tmux: TmuxCli | None = None, inside: 
     return HELD_WARNING.format(names=", ".join(tidied.held)) if tidied.held else None
 
 
+def fixed_only(settings: Settings) -> bool:
+    """Fixed LAN listeners without LAN mode (set up before it existed)."""
+    try:
+        return read_lan(settings.config_file or config_path()).mode is None
+    except ConfigUnreadable:
+        return False
+
+
 GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
 
 
@@ -112,6 +123,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
             "Tokens travel unencrypted. Avoid shared Wi-Fi and use `muxtower expose tailscale` for HTTPS.",
             file=sys.stderr,
         )
+        if fixed_only(settings):
+            print("hint: `muxtower expose lan` makes LAN listeners follow network changes.", file=sys.stderr)
     elif settings.host not in ("127.0.0.1", "localhost", "::1") and not (settings.public_url or "").startswith(
         "https://"
     ):
@@ -136,22 +149,27 @@ def cmd_serve(args: argparse.Namespace) -> int:
     config = uvicorn.Config(
         app, host=settings.host, port=settings.port, proxy_headers=False, timeout_graceful_shutdown=GRACEFUL_SECONDS
     )
-    server = uvicorn.Server(config)
+    server = LanServer(config)  # LAN mode adds and removes listeners on it as the network changes (`lan/`)
     restarter = app.state.restarter
     restarter.bind(lambda: setattr(server, "should_exit", True))
-    if settings.extra_hosts:
-        app.state.lan_warnings = []
-        with ExitStack() as stack:
-            try:
-                sockets = stack.enter_context(
-                    listeners(settings.host, settings.port, settings.extra_hosts, app.state.lan_warnings)
-                )
-            except OSError as exc:
-                print(f"Cannot listen on {settings.host} port {settings.port}: {exc}", file=sys.stderr)
-                return 1
-            server.run(sockets=sockets)
-    else:
-        server.run()
+    fixed_warnings: list[str] = []
+    try:
+        if settings.extra_hosts:
+            with ExitStack() as stack:
+                try:
+                    sockets = stack.enter_context(
+                        listeners(settings.host, settings.port, settings.extra_hosts, fixed_warnings)
+                    )
+                except OSError as exc:
+                    print(f"Cannot listen on {settings.host} port {settings.port}: {exc}", file=sys.stderr)
+                    return 1
+                app.state.lan.attach(server, {s.getsockname()[0] for s in sockets}, fixed_warnings, settings.host)
+                server.run(sockets=sockets)
+        else:
+            app.state.lan.attach(server, {settings.host}, fixed_warnings, settings.host)
+            server.run()
+    finally:
+        server.close_all()  # idempotent: before an update execs, no LAN listener is left open
     restarter.after_serve()  # execs when an update asked for it; else returns
     return 0
 

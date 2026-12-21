@@ -4013,7 +4013,7 @@ export interface components {
             home_folder?: string | null;
             /**
              * Lan Warnings
-             * @description LAN listeners skipped at last startup
+             * @description what LAN listeners lack now: fixed ones that failed at start, LAN mode's problems
              */
             lan_warnings?: string[] | null;
             /**

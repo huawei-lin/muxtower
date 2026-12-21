@@ -48,6 +48,10 @@ src/muxtower/
               client.py (join, reconnect), session.py (one open link), api.py (what the hub may do
               here), update.py (installing the hub's version from PyPI), store.py; protocol.py: the
               frames between them; routes.py
+  lan/        LAN mode (`muxtower expose lan`): scan.py reads this machine's networks (no new dependency), plan.py
+              (pure) says which private addresses to serve, live.py adds and removes listeners on the running
+              uvicorn (`LanServer`), service.py is the loop (config file read again, fails closed, widening told),
+              hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only
   continuing/ Continue in terminal: a Remote Control session only (the Claude app's) archived on the account, read
               back so, then resumed (`claude --resume`) in a pane on its machine, here or on a node (asked
               `claude_conversation` for its transcript, whether a process still holds it, and whether the start would pass
