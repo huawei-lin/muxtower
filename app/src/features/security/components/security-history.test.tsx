@@ -69,6 +69,21 @@ it('opens the incident it was asked for (a Todo row’s History), the open one a
     expect(screen.getByRole('button', { name: `Copy ${ip}` })).toBeInTheDocument()
 })
 
+it('opens an older incident a Todo row names that no loaded page holds, read on its own, and lists it once', async () => {
+  const { daemon, sent } = fakeSecurity(securityIncidents(NOW), [])
+  show(daemon, 3)
+  const line = await screen.findByRole('button', { name: '13:05 · 25,310 failed sign-ins · 4,096+ addresses' })
+  expect(line).toHaveAttribute('aria-expanded', 'true')
+  expect(days(incidents())).toEqual(['Today', 'Yesterday', 'Tue, Dec 15'])
+  expect(sent).toEqual(['/v1/security/incidents', '/v1/security/events', '/v1/security/incidents/3'])
+  fireEvent.click(screen.getByRole('button', { name: 'Show older incidents' }))
+  await screen.findByRole('button', { name: '22:40 · 17 failed sign-ins · 2 addresses' })
+  fireEvent.click(screen.getByRole('button', { name: 'Show older incidents' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Show older incidents' })).toBeNull())
+  expect(screen.getAllByRole('button', { name: /25,310 failed sign-ins/ })).toHaveLength(1)
+  expect(days(incidents())).toEqual(['Today', 'Yesterday', 'Fri, Dec 18', 'Tue, Dec 15'])
+})
+
 it('says how many addresses a capped incident had, and the attempts from those not kept', async () => {
   const { daemon } = fakeSecurity(securityIncidents(NOW).slice(-1), [])
   show(daemon)
@@ -118,4 +133,6 @@ it('reads each resource through its one queryOptions factory', () => {
   expect(all.match(/daemonKey\([^)]*'events'/g)).toHaveLength(1)
   expect(all.match(/GET\('\/v1\/security\/incidents'/g)).toHaveLength(1)
   expect(all.match(/GET\('\/v1\/security\/events'/g)).toHaveLength(1)
+  expect(all.match(/daemonKey\([^)]*'incident',/g)).toHaveLength(1)
+  expect(all.match(/GET\('\/v1\/security\/incidents\/\{incident_id\}'/g)).toHaveLength(1)
 })

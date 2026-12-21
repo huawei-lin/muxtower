@@ -42,9 +42,11 @@ export function Disclosure({
   const bodyId = `${id}-body`
   return (
     <section id={id} aria-labelledby={label ? undefined : titleId} aria-label={label} className="flex scroll-mt-4 flex-col">
-      {/* Too narrow for both, `aside` goes under the heading; too narrow for the heading alone, its title wraps. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <Heading id={titleId} className={cn(level === 2 ? textRole.label : textRole.meta, 'min-w-0')}>
+      {/* Short of room, both give way beside each other: the heading's title wraps, down to its longest word (its
+          min-content: never past the edge), and `aside` shrinks as it is built to (a summary truncates, a badge
+          stays whole). No row wrap: a folded summary stays beside its heading, in one line. */}
+      <div className="flex min-w-0 items-center gap-2">
+        <Heading id={titleId} className={level === 2 ? textRole.label : textRole.meta}>
           <Button
             variant="plain"
             aria-expanded={open}

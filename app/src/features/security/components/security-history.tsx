@@ -5,12 +5,12 @@ import { DetailItem, DetailList } from '@/components/ui/detail-list'
 import { Disclosure } from '@/components/ui/disclosure'
 import { ink, look } from '@/components/ui/intents'
 import { QueryState } from '@/components/query-state'
-import type { SecurityEvent, SecurityIncident } from '@/lib/api/types'
+import type { SecurityEvent, SecurityIncident, SecurityIncidents } from '@/lib/api/types'
 import type { DaemonConnection } from '@/lib/api/client'
 import { cn } from '@/lib/cn'
 import { ago, clock, clockOn } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
-import { useIncidents, useSecurityEvents } from '../api/use-security'
+import { useIncident, useIncidents, useSecurityEvents } from '../api/use-security'
 import { byDay } from '../model/days'
 import { actionText, addressText, count, counted, failureWords, isIncidentEvent, lineText, peakText, sourceOf } from '../model/words'
 
@@ -64,15 +64,26 @@ function IncidentDetails({ incident: i, now }: { incident: SecurityIncident; now
   )
 }
 
+/** The loaded pages' incidents, with `linked` (one read on its own) in its place by id, newest first, once. */
+function withLinked(pages: SecurityIncidents[], linked: SecurityIncident | undefined): SecurityIncident[] {
+  const all = pages.flatMap((p) => p.incidents)
+  if (!linked || all.some((i) => i.incident_id === linked.incident_id)) return all
+  return [...all, linked].sort((a, b) => b.incident_id - a.incident_id)
+}
+
 /** Incidents by day, a line each, opening in place; `open` the one opened (a Todo row's link names it). */
 function Incidents({ daemon, now, first }: { daemon: Reader; now: Date; first?: number }) {
   const query = useIncidents(daemon)
+  // The incident the address names, when no loaded page holds it (an older, ended one): read on its own.
+  const loaded = query.data !== undefined
+  const onPage = loaded && query.data.pages.some((p) => p.incidents.some((i) => i.incident_id === first))
+  const linked = useIncident(daemon, first, loaded && !onPage).data
   // The line opened by hand; until then, the one the address names.
   const [picked, setOpen] = useState<number | null | undefined>(undefined)
   const open = picked === undefined ? (first ?? null) : picked
   // Landed on with an incident named: brought into view once its line is drawn (the DOM's, so an effect).
   const landed = useRef(false)
-  const drawn = query.data !== undefined
+  const drawn = onPage || linked !== undefined
   useEffect(() => {
     if (landed.current || !drawn || first === undefined) return
     landed.current = true
@@ -90,11 +101,7 @@ function Incidents({ daemon, now, first }: { daemon: Reader; now: Date; first?: 
       >
         {(data) => (
           <>
-            {byDay(
-              data.pages.flatMap((p) => p.incidents),
-              (i) => i.opened_at,
-              now,
-            ).map((day) => (
+            {byDay(withLinked(data.pages, linked), (i) => i.opened_at, now).map((day) => (
               <section key={day.label} aria-label={day.label} className="flex flex-col gap-1.5">
                 <h3 data-day className={cn(ink.eyebrow, 'px-1')}>
                   {day.label}

@@ -29,6 +29,11 @@ export function fakeSecurity(incidents: SecurityIncident[], events: SecurityEven
       const { shown, next } = paged(incidents, (i) => i.incident_id, url, size)
       return HttpResponse.json({ incidents: shown, next_before: next })
     }),
+    http.get(`${DAEMON_URL}/v1/security/incidents/:id`, ({ request, params }) => {
+      sent.push(new URL(request.url).pathname)
+      const found = incidents.find((i) => i.incident_id === Number(params.id))
+      return found ? HttpResponse.json(found) : HttpResponse.json({ detail: 'no such incident' }, { status: 404 })
+    }),
     http.get(`${DAEMON_URL}/v1/security/events`, ({ request }) => {
       const url = new URL(request.url)
       sent.push(`${url.pathname}${url.search}`)
