@@ -1,7 +1,7 @@
 import time
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import BoxTaken, NotFound
+from muxtower.errors import BoxTaken, Conflict, NotFound
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -41,6 +41,8 @@ class TerminalService:
 
     def send(self, session_id: str, body: SendInput) -> None:
         record = self.sessions.record(session_id)
+        if record.sleeping:
+            raise Conflict("send a message to resume this sleeping session")
         tmux = self.sessions.tmux
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:

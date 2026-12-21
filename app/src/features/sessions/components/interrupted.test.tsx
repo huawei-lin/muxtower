@@ -6,7 +6,7 @@ import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import type { SessionEntry } from '../model/facets'
+import { placeOf, standingOf, type SessionEntry } from '../model/facets'
 import { InterruptedBanner, byMachine } from './interrupted'
 
 const daemon = { id: 'd1', name: 'hub', url: DAEMON_URL, token: 't' } as Daemon
@@ -57,4 +57,13 @@ describe('sessions a restart interrupted', () => {
     fireEvent.click(screen.getByRole('button', { name: /Start 1/ }))
     await waitFor(() => expect(asked).toEqual({ session_ids: ['a'] }))
   })
+})
+
+it('keeps sleeping sessions in their original list without asking to recover them', () => {
+  const sleeping = entry('sleeping', 'node')
+  sleeping.session.sleeping = true
+  expect(placeOf(sleeping.session)).toBe('listed')
+  expect(standingOf(sleeping.session)).toBe('sleeping')
+  expect(placeOf({ ...sleeping.session, hidden: true, listing: 'hidden' })).toBe('hidden')
+  expect(standingOf({ ...sleeping.session, offline: true })).toBe('offline')
 })

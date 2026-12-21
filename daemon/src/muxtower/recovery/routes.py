@@ -25,7 +25,7 @@ class Recover(BaseModel):
 def interrupted(request: Request, _: CurrentDevice) -> Recovery:
     """The sessions a restart interrupted, waiting to be started again (POST) or removed (DELETE the session)."""
     state = request.app.state
-    listed = [s for s in state.directory.list() if s.interrupted_at]
+    listed = [s for s in state.directory.list() if s.interrupted_at and not s.sleeping]
     return Recovery(mode=state.settings.recovery.mode, sessions=listed)
 
 

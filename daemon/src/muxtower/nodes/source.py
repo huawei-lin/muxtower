@@ -290,7 +290,7 @@ class NodeSource(PaneInputSource):
                     "session_id": session.id,
                     "body": body.model_dump(mode="json"),
                 },
-                CALL_SECONDS,
+                CREATE_SECONDS if session.sleeping else CALL_SECONDS,
             )
             is True
         )

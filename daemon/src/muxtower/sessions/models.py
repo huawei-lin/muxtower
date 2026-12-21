@@ -406,6 +406,7 @@ class Session(BaseModel):
     side_chat: bool = Field(
         default=False, description="something asked on the side of `fork_of` (Claude desktop's side chat)"
     )
+    sleeping: bool = Field(default=False, description="Sending a message wakes this idle session.")
     interrupted_at: datetime | None = Field(
         default=None, description="its machine restarted under it: kept to be resumed or removed (`/v1/recovery`)"
     )

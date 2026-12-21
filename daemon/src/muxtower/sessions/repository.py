@@ -45,6 +45,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         activity_at=activity,
         account=AccountBinding.model_validate_json(row["account_binding"]) if row["account_binding"] else None,
         launch_home=row["launch_home"],
+        sleeping=bool(row["sleeping"]),
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
         conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
     )
@@ -70,14 +71,15 @@ class SqliteSessionRepository:
             conn.execute(
                 """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
                                          hook_token_hash, auto_approve, created_at, named, launch_args, agent_id,
-                                         server_id, interrupted_at, named_at, agent_name, agent_name_at,
+                                         server_id, sleeping, interrupted_at, named_at, agent_name, agent_name_at,
                                          account_binding, launch_home, activity_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, runtime = excluded.runtime,
                        cwd = excluded.cwd, source = excluded.source, socket = excluded.socket,
                        tmux_session = excluded.tmux_session, pane_id = excluded.pane_id,
                        hook_token_hash = excluded.hook_token_hash, auto_approve = excluded.auto_approve,
                        named = excluded.named, launch_args = excluded.launch_args, agent_id = excluded.agent_id,
+                       sleeping = excluded.sleeping,
                        server_id = excluded.server_id, interrupted_at = excluded.interrupted_at,
                        named_at = excluded.named_at, agent_name = excluded.agent_name,
                        agent_name_at = excluded.agent_name_at, account_binding = excluded.account_binding,
@@ -86,6 +88,7 @@ class SqliteSessionRepository:
                     r.id, r.name, r.runtime, r.cwd, r.source.value, r.pane.socket, r.tmux_session,
                     r.pane.pane_id, r.hook_token_hash, int(r.auto_approve), r.created_at.isoformat(), int(r.named),
                     json.dumps(r.launch_args) if r.launch_args is not None else None, r.agent_id, r.server_id,
+                    int(r.sleeping),
                     r.interrupted_at.isoformat() if r.interrupted_at else None,
                     r.named_at.isoformat() if r.named_at else None, r.agent_name,
                     r.agent_name_at.isoformat() if r.agent_name_at else None,

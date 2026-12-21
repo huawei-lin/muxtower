@@ -78,7 +78,7 @@ class RecoveryService:
 
     def interrupted(self) -> list[Session]:
         """The sessions here that wait to be started again."""
-        return [self.sessions.view(r) for r in self.sessions.repo.list() if r.interrupted_at]
+        return [self.sessions.view(r) for r in self.sessions.repo.list() if r.interrupted_at and not r.sleeping]
 
     def recover(self, session_ids: list[str]) -> list[Session]:
         """Starts each again, or raises the first failure after processing the whole batch."""

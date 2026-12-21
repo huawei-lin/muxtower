@@ -53,6 +53,7 @@ class SessionRecord:
     server_id: str | None = None  # the tmux server it ran in (`TmuxPort.server_id`)
     account: AccountBinding | None = None
     launch_home: str | None = None
+    sleeping: bool = False  # intentionally stopped, only resumed by the owner
     interrupted_at: datetime | None = None  # its machine restarted under it: kept to be resumed (`recovery/`)
     # When its own transcript first held a message to its agent, written after it started: its agent got past its
     # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.

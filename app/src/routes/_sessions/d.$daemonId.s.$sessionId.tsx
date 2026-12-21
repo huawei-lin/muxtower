@@ -211,7 +211,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     const typed = useDrafts.getState().drafts[key]?.trimEnd()
     setDraft(key, typed ? `${typed} ${said}` : said)
   })
-  const writable = !session.archived_at && !session.offline && !session.interrupted_at
+  const writable = !session.archived_at && !session.offline && (!session.interrupted_at || session.sleeping === true)
   // Live's chip stays while it fades out (`useLiveChipShown`): the box keeps its two rows until it has gone.
   const liveChipShown = useLiveChipShown(liveOn)
   const liveChip = dictation.available && liveChipShown
@@ -351,7 +351,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </HeaderStrip>
       ) : null}
 
-      {session.interrupted_at ? (
+      {session.interrupted_at && !session.sleeping ? (
         <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
       ) : null}
 
@@ -467,7 +467,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               images={session.capabilities.images}
               key={textDialog?.rule}
               textDialog={textDialog}
-              track={textDialog ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
+              track={textDialog || session.sleeping ? undefined : outgoing.track} // a code typed into a dialog is never shown as a message
               suggestion={dialogShown ? null : session.suggestion}
               keySends={!liveOn || !liveBusyNow} // Live busy with speech: ⌘↵ sends that; idle: it takes the suggestion
               chips={

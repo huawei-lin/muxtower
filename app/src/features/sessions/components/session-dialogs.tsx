@@ -57,6 +57,7 @@ export interface DialogProps {
 /** What archiving does here: where the session runs decides what ends. */
 function archiveEffect(session: Session): string {
   const kept = 'Its conversation stays readable under Archived.'
+  if (session.sleeping) return `This sleeping session moves to Archived. ${kept}`
   if (session.interrupted_at) return `Nothing of it runs since the restart: it moves to Archived. ${kept}`
   // a pane that is also a thread of its agent's shared server (Codex's) keeps its thread: only the pane closes
   // a pane linked to its agent's own server is not on Remote Control: a daemon says so (`remote_control`); one

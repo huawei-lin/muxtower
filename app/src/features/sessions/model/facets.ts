@@ -42,19 +42,24 @@ export function statusOf(session: Session): Status {
 /** Where a session is listed: with the others, or set aside under Hidden or Archived (each only there). */
 export type Place = Listing | 'interrupted'
 
-export const placeOf = (session: Session): Place => (session.interrupted_at ? 'interrupted' : listingOf(session))
+export const placeOf = (session: Session): Place => (session.interrupted_at && !session.sleeping ? 'interrupted' : listingOf(session))
 
 /** What a session is when its agent's state does not say it (its header shows this in place of the state):
  *  interrupted or archived (its place, `placeOf`), else offline (its node is); null otherwise. */
-export type Standing = 'interrupted' | 'archived' | 'offline'
+export type Standing = 'sleeping' | 'interrupted' | 'archived' | 'offline'
 
 export function standingOf(session: Session): Standing | null {
   const place = placeOf(session)
   if (place === 'interrupted' || place === 'archived') return place
-  return session.offline ? 'offline' : null
+  return session.offline ? 'offline' : session.sleeping ? 'sleeping' : null
 }
 
-export const STANDING_LABEL: Record<Standing, string> = { interrupted: 'Interrupted', archived: 'Archived', offline: 'Offline' }
+export const STANDING_LABEL: Record<Standing, string> = {
+  sleeping: 'Sleeping',
+  interrupted: 'Interrupted',
+  archived: 'Archived',
+  offline: 'Offline',
+}
 
 // --- device -------------------------------------------------------------------------------------
 
