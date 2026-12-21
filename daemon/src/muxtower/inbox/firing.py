@@ -66,8 +66,7 @@ class InboxWork:
             self.inbox.audit.record("inbox", "inbox-due", None, f"item {row.id} not handed")
             self.notify(f"Due, not handed: {row.text}"[:80], f"{exc}. It stays open in Todo.", row.id)
             return 1
-        name = (s.name if (s := self.inbox.directory.find(written.handed_session or "")) else None) or "its session"
-        self.notify(f"Handed: {row.text}"[:80], f"Due today: sent to {name} in {target.project}.", row.id)
+        _ = written
         return 1
 
     def nudge(self, now: datetime | None = None) -> bool:

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   alertsAgain,
+  autoCloseMs,
   clearTags,
   isSessionTag,
   pushTag,
   pushUrl,
   quietText,
   sessionTag,
+  staysOnScreen,
   type ClearOptions,
   type ShownNotification,
 } from './sw-notifications'
@@ -178,7 +180,7 @@ it("a trigger's push replaces its own last one, apart from other triggers and fr
   expect(deal).not.toBe(pushTag('d1', { kind: 'trigger', trigger: 'build-alerts' }))
   expect(pushTag('d1', { session_id: 's1', kind: 'done' })).toBe(sessionTag('d1', 's1'))
   expect(pushTag('d1', { kind: 'recovery' })).toBe(sessionTag('d1', 'recovery'))
-  expect(alertsAgain('trigger')).toBe(true)
+  expect(alertsAgain('trigger')).toBe(false)
 })
 
 it("a Todo push is one notification per item, replaced by the item's next, and a tap opens Todo on it", () => {
@@ -199,7 +201,7 @@ it("a plan's limit is one notification per daemon, the newest replacing the last
   expect(pushTag('d1', { kind: 'plan_usage' })).toBe(limited)
   expect(limited).not.toBe(pushTag('d1', { kind: 'login' }))
   expect(pushTag('d2', { kind: 'plan_usage' })).not.toBe(limited)
-  expect(alertsAgain('plan_usage')).toBe(true) // a new limit alerts, even replacing the last one's notification
+  expect(alertsAgain('plan_usage')).toBe(false) // informational rate-limit updates replace quietly
   expect(pushUrl('/app/', 'd1', { kind: 'plan_usage' })).toBe('/app/settings/notifications?focus=notifications.plan_usage')
 })
 
@@ -274,4 +276,22 @@ it("an agent's trigger waiting for approval: one notification per trigger, apart
   expect(pushUrl('/app/', 'd1', data)).toBe('/app/d/d1/s/build-box~5a6b')
   expect(pushUrl('/app/', 'd1', { kind: 'trigger_approval', trigger: 'acme-web-releases' })).toBe('/app/') // nowhere in Todo
   expect(alertsAgain('trigger_approval')).toBe(true)
+})
+
+it('only actionable prompts stay pinned and re-alert; transient notices auto-close', () => {
+  for (const blocking of ['attention', 'trigger_approval', 'inbox', 'login', 'recovery'] as const) {
+    expect(staysOnScreen(blocking)).toBe(true)
+    expect(autoCloseMs(blocking)).toBeNull()
+  }
+  expect(staysOnScreen('done')).toBe(false)
+  expect(autoCloseMs('done')).toBe(8_000)
+  for (const info of ['plan_usage', 'trigger', 'fresh_start', 'ended', 'undelivered', 'team_trust'] as const) {
+    expect(staysOnScreen(info)).toBe(false)
+    expect(autoCloseMs(info)).toBe(10_000)
+    expect(alertsAgain(info)).toBe(false)
+  }
+  expect(alertsAgain('attention')).toBe(true)
+  expect(alertsAgain('trigger_approval')).toBe(true)
+  expect(alertsAgain('inbox')).toBe(true)
+  expect(alertsAgain('done')).toBe(false)
 })

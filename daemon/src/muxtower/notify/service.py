@@ -251,13 +251,10 @@ class PushService:
         return self._to_all("undelivered", title[:80], body[:300], session_id=session_id or None)
 
     def notify_team_trusted(self, session_id: str, folder: str, project: str) -> int:
-        """muxtower trusted a folder of the team's own repository for the owner, answering the session's trust
-        dialog (`teamtrust/`): to every device, opening that session; one per session (`notices.team_trust`)."""
-        view = self.sessions.find(session_id)
-        name = view.name if view else session_id
-        return self._to_all(
-            "team_trust", f"{name}"[:80], f"Trusted {folder} (team {project}'s repo)"[:300], session_id=session_id
-        )
+        """muxtower trusted a folder of the team's own repository for the owner (`teamtrust/`).
+        Recorded in the audit log; no push notification is sent to avoid informational noise."""
+        _ = (session_id, folder, project)
+        return 0
 
     def notify_login_expired(self) -> int:
         """The Claude login this daemon reads Remote Control with stopped working: to every device, once
@@ -448,7 +445,9 @@ class PushService:
         bus.subscribe("team_trusted:*", queue)
         bus.subscribe("undelivered:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
-        clearing = asyncio.create_task(self._clear_loop())  # noqa: F841, RUF006 - lives as long as this loop
+        # Do not send unsolicited background `kind="clear"` pushes every 30s: Chrome requires every push to
+        # display a notification, which left persistent "Notifications cleared" ghost notices on screen.
+        # Settled notifications are cleared piggybacked on real pushes and silently when the app is open.
         while True:
             topic, payload = await queue.get()
             kind, session_id = topic.split(":", 1)

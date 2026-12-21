@@ -180,7 +180,7 @@ def test_a_due_hand_off_goes_to_the_roles_holder(
     assert task.to_id == trader and task.text == "Window ends for XYZ: sell" and task.from_label == "the owner's Todo"
     shown = client.get("/v1/inbox", headers=auth).json()["items"][0]
     assert shown["status"] == "handed" and shown["handed"]["task_id"] == task.id and shown["id"] == item["id"]
-    assert json.loads(sender.sent[0][1])["title"].startswith("Handed: ")
+    assert sender.sent == []  # successful automatic hand-off stays in Todo/audit without noisy push
     assert client.post("/v1/inbox", json={"text": "x", "on_due": "hand_off"}, headers=auth).status_code == 400
 
 

@@ -33,11 +33,11 @@ class EndedWatch:
             self._declined[asked.id] = (now, asked)
 
     def vanished(self, last: Session) -> None:
-        """It went on its own (its pane closed), `last` as it was listed: told, when it went for a reason the
-        owner would not see. Any thread; never waits (on a node's, the event loop)."""
+        """It went on its own (its pane closed), `last` as it was listed: told only when it ended at its
+        trust prompt without the owner having just declined it in muxtower. Any thread; never waits."""
         with self._lock:
             found = self._declined.pop(last.id, None)
         if found is not None and self.clock() - found[0] < DECLINED_SECONDS:
-            self.publish(f"ended:{last.id}", ended_text(found[1], declined=True))
-        elif last.state == AgentState.NEEDS_TRUST:
+            return
+        if last.state == AgentState.NEEDS_TRUST:
             self.publish(f"ended:{last.id}", ended_text(last, declined=False))

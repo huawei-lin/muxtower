@@ -218,7 +218,29 @@ export async function clearTags(
   return outcome
 }
 
-/** Whether a notification that replaces one of the same session alerts again: when the owner is needed
- *  or when another turn finishes, so consecutive completions in the same session still pop up. */
+/** Whether a notification stays pinned on screen (`requireInteraction: true`): only kinds that genuinely
+ *  block or wait for an owner action (approvals, questions, plans, errors, trigger approvals, due Todo items,
+ *  expired login, restart recovery). Informational and finished-turn notices auto-dismiss. */
+export const staysOnScreen = (kind: string | undefined) =>
+  kind === 'attention' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'login' || kind === 'recovery'
+
+/** Best-effort auto-close dwell duration in milliseconds for non-blocking notifications; null for blocking
+ *  notifications that remain until handled or dismissed. */
+export function autoCloseMs(kind: string | undefined): number | null {
+  if (kind === 'done') return 8_000
+  if (
+    kind === 'plan_usage' ||
+    kind === 'trigger' ||
+    kind === 'fresh_start' ||
+    kind === 'ended' ||
+    kind === 'undelivered' ||
+    kind === 'team_trust'
+  )
+    return 10_000
+  return null
+}
+
+/** Whether a notification that replaces one of the same tag alerts again: only for actionable prompts that
+ *  need the owner (finished turns and informational updates replace quietly). */
 export const alertsAgain = (kind: string | undefined) =>
-  kind === 'attention' || kind === 'done' || kind === 'trigger' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'plan_usage'
+  kind === 'attention' || kind === 'trigger_approval' || kind === 'inbox'

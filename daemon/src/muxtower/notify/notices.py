@@ -26,7 +26,8 @@ from typing import Protocol
 from muxtower.errors import NotFound
 from muxtower.notify.service import NoticeSettled
 
-TRIGGER_NEWS_SECONDS = 12 * 3600
+TRIGGER_NEWS_SECONDS = 2 * 3600
+INFO_NEWS_SECONDS = 3600
 
 
 class InboxRow(Protocol):
@@ -108,13 +109,13 @@ def trigger_approval(by_name: Callable[[str], TriggerLike]) -> NoticeSettled:
 
 def ended(clock: Callable[[], float] = time.time) -> NoticeSettled:
     """News of a session gone already: settled once old."""
-    return lambda _about, shown_at: clock() - shown_at >= TRIGGER_NEWS_SECONDS
+    return lambda _about, shown_at: clock() - shown_at >= INFO_NEWS_SECONDS
 
 
 def fresh_start(exists: Callable[[str], bool], clock: Callable[[], float] = time.time) -> NoticeSettled:
     """`exists`: whether the session is still known. News: no later state says the owner saw it."""
 
     def settled(about: str, shown_at: float) -> bool:
-        return clock() - shown_at >= TRIGGER_NEWS_SECONDS or not exists(about)
+        return clock() - shown_at >= INFO_NEWS_SECONDS or not exists(about)
 
     return settled

@@ -6,7 +6,19 @@ import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NOT_THE_APP, RELOAD_HEADER } from './lib/sw-routes'
-import { alertsAgain, clearTags, pushTag, pushUrl, quietText, sessionTag, type CloseOutcome, type PushKind } from './lib/sw-notifications'
+import {
+  alertsAgain,
+  autoCloseMs,
+  clearTags,
+  pushTag,
+  pushUrl,
+  quietText,
+  sentAtOf,
+  sessionTag,
+  staysOnScreen,
+  type CloseOutcome,
+  type PushKind,
+} from './lib/sw-notifications'
 import { noteTags, readTags } from './lib/shown-tags'
 import { logPush, pushRecord, type PushLogEvent } from './lib/push-log'
 import { appBaseOf, openFromNotification } from './lib/push-click'
@@ -97,18 +109,20 @@ self.addEventListener('push', (event) => {
     )
   const tag = pushTag(data.client_ref, data)
   const url = pushUrl(appBase(), data.client_ref, data)
+  const shownTime = Date.now()
+  const dwellMs = autoCloseMs(data.kind)
   event.waitUntil(
     // One notification per session: a newer one replaces it (a finished turn replaces a handled
-    // approval), alerting again only when the owner is needed. Something waiting for you stays on screen until dismissed or settled
-    // (seen or answered): the app closes those it sees settled, and each push names the ones settled since.
+    // approval), alerting again only when the owner is needed. Blocking prompts stay on screen until
+    // dismissed or settled; transient finished/informational notices auto-dismiss after their dwell time.
     self.registration
       .showNotification(data.title, {
         body: data.body,
         tag,
         renotify: alertsAgain(data.kind),
-        requireInteraction: data.kind !== 'done',
-        timestamp: Date.now(),
-        data: { url, at: Date.now(), sentAt: data.sent_at, kind: data.kind }, // when it came (Safari has no `timestamp`)
+        requireInteraction: staysOnScreen(data.kind),
+        timestamp: shownTime,
+        data: { url, at: shownTime, sentAt: data.sent_at, kind: data.kind }, // when it came (Safari has no `timestamp`)
         icon: `${appBase()}icon-192.png`, // Android draws no SVG here
         badge: `${appBase()}badge-96.png`, // the status bar's monochrome mark; without it, the browser's
       } as NotificationOptions)
@@ -120,7 +134,21 @@ self.addEventListener('push', (event) => {
           { kind: data.kind ?? null, ref: data.client_ref, session: data.session_id ?? null, tag, sentAt: data.sent_at },
           outcome,
         ),
-      ),
+      )
+      .then(() => {
+        if (dwellMs === null) return
+        // Best-effort auto-close for transient banners so they do not linger; skip if replaced by a newer push.
+        setTimeout(() => {
+          void self.registration.getNotifications({ tag }).then((shown) => {
+            const matching = shown.filter((n) => {
+              const s = sentAtOf(n)
+              return data.sent_at === undefined || s === null || s <= data.sent_at
+            })
+            for (const n of matching) n.close()
+            if (matching.length) void noteTags(self.registration.scope, [tag], false)
+          })
+        }, dwellMs)
+      }),
   )
 })
 
