@@ -64,3 +64,10 @@ def test_a_gate_header_is_allowed_only_when_listed(client: TestClient, make_app:
 
     assert preflight(client) == 400
     assert preflight(TestClient(make_app(**{"cors.extra_headers": ["X-Gate-Token"]}))) == 200
+
+
+def test_retry_after_and_the_auth_mark_are_readable_from_another_origin(client: TestClient) -> None:
+    """A 429's Retry-After (pairing requests, polls) and the daemon's 401 mark reach an app at another origin."""
+    res = client.get("/v1/me", headers={"Origin": APP_ORIGIN})
+    exposed = {h.strip().lower() for h in res.headers["access-control-expose-headers"].split(",")}
+    assert {"retry-after", "x-muxtower-auth"} <= exposed

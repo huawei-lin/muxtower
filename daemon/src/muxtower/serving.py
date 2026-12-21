@@ -61,7 +61,7 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
             allow_credentials=False,  # bearer tokens only; the stream cookie is same-origin
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", FILENAME_HEADER, *settings.cors.extra_headers],
-            expose_headers=list(DAEMON_AUTH_HEADER),
+            expose_headers=[*DAEMON_AUTH_HEADER, "Retry-After"],  # a 429's wait, readable from another origin
             max_age=600,
         )
         app.add_middleware(PrivateNetworkAccess)  # outside CORS: it adds to the preflight's answer
