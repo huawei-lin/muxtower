@@ -58,18 +58,24 @@ export function distinguishingParts(names: readonly string[]): Map<string, Folde
 /** The characters a cut folder always keeps in view (`folderLeast`): enough to tell it from its siblings. */
 export const FOLDER_KEEPS = 5
 
+/** A cell of the folder's small text, in rem: wider than its average letter (and than a "0"), so
+ *  `FOLDER_KEEPS` of them show at least that many characters. */
+const CELL_REM = 0.5
+/** An ellipsis of it, in rem: `CutHead`'s room for one (1em of that text), more than the glyph. */
+const ELLIPSIS_REM = 0.75
+
 /**
- * The least width a folder's field keeps (a CSS length, in the field's own font), for `FitLine`:
- * its icon and gap (1rem), the head's ellipsis where it has one, its first `FOLDER_KEEPS` characters and the
- * tail's own ellipsis when there are more. A character is counted as its cells (`textCells`: a CJK one is two),
- * each `1ch` (the width of "0", at least an average letter's); an ellipsis is `1em`, more than its glyph. A
- * name no longer than that keeps its whole width: it is never cut.
+ * The least width a folder's field keeps, in rem, for `FitLine`: its icon and gap (1rem), the head's ellipsis
+ * where it has one, its first `FOLDER_KEEPS` characters and the tail's own ellipsis when there are more. A
+ * character is counted as its cells (`textCells`: a CJK one is two). In rem, never `ch` or `em`: the last
+ * field's cap takes it off in that field's own font, which is larger (the role's), and would let the role give
+ * way before the folder is at its least. A name no longer than that keeps its whole width: it is never cut.
  */
-export function folderLeast({ head, tail }: FolderSplit): string {
+export function folderLeast({ head, tail }: FolderSplit): number {
   const chars = Array.from(tail)
   const kept = chars.slice(0, FOLDER_KEEPS).join('')
   const ellipses = (head ? 1 : 0) + (chars.length > FOLDER_KEEPS ? 1 : 0)
-  return `calc(1rem + ${ellipses}em + ${textCells(kept)}ch)`
+  return 1 + ellipses * ELLIPSIS_REM + textCells(kept) * CELL_REM
 }
 
 /** The split of a whole name: nothing shared (a folder with no siblings). */
@@ -79,7 +85,9 @@ export const wholeName = (name: string): FolderSplit => ({ head: '', tail: name 
  *  project (`places`, among every known session, as the list's groups), so a row reads the same whatever the
  *  list's grouping, filter or search. A session in Other has no siblings. One lookup per list. */
 export function folderSplitsOf(entries: SessionEntry[], places: Belongings): (entry: SessionEntry) => FolderSplit | null {
-  let found = cache.get(entries)
+  let byPlaces = cache.get(entries)
+  if (!byPlaces) cache.set(entries, (byPlaces = new WeakMap()))
+  let found = byPlaces.get(places)
   if (!found) {
     const byProject = new Map<string, string[]>()
     for (const entry of entries) {
@@ -97,8 +105,9 @@ export function folderSplitsOf(entries: SessionEntry[], places: Belongings): (en
       const place = places(entry)
       return splits.get(`${place.kind}:${place.name}`)?.get(name) ?? wholeName(name)
     }
-    cache.set(entries, found)
+    byPlaces.set(places, found)
   }
   return found
 }
-const cache = new WeakMap<SessionEntry[], (entry: SessionEntry) => FolderSplit | null>()
+/** By the list and by where its sessions belong: the lookup depends on both. */
+const cache = new WeakMap<SessionEntry[], WeakMap<Belongings, (entry: SessionEntry) => FolderSplit | null>>()

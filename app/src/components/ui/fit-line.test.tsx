@@ -58,20 +58,6 @@ describe('fitLayout: the order fields give way in, from the table', () => {
   })
 })
 
-describe('fitLayout: a least given as a CSS length', () => {
-  it('is the field’s min-width as given, and taken off the last one’s cap beside the rem ones', () => {
-    const fit = fitLayout(
-      ['role', 'folder'],
-      [
-        { key: 'folder', least: 'calc(1rem + 2em + 5ch)' },
-        { key: 'role', least: 1.25 },
-      ],
-    )
-    expect(fit.folder!.style.minWidth).toBe('calc(1rem + 2em + 5ch)')
-    expect(fit.role!.style.maxWidth).toBe('calc(100% - 0.5rem - calc(1rem + 2em + 5ch))')
-  })
-})
-
 describe('fitModes', () => {
   it('all fit until one is revealed; then it is full and the others gone', () => {
     expect(fitModes(['role', 'folder'], null)).toEqual({ role: 'fit', folder: 'fit' })
@@ -226,6 +212,51 @@ describe('FitLine', () => {
       fireEvent.pointerUp(field('folder'), { pointerType: 'touch' })
       fireEvent.click(field('folder'))
       expect(clicked).toHaveBeenCalledTimes(1)
+    })
+
+    it('on a field with nothing cut, the long press is the row’s: its menu (contextmenu) and click go on', () => {
+      widths.inner.folder = 300 // the folder fits: only a mouse would get its path in a tip
+      const menu = vi.fn()
+      render(
+        <div onContextMenu={menu}>
+          <FitLine
+            ranks={RANKS}
+            fields={[
+              { key: 'role', children: 'tech lead' },
+              { key: 'folder', end: true, children: 'acme-launch-plan-worktree', whole: '~/code/acme-launch-plan-worktree' },
+            ]}
+          />
+        </div>,
+      )
+      for (const key of ['role', 'folder']) {
+        fireEvent.pointerDown(field(key), { pointerType: 'touch', clientX: 10, clientY: 10 })
+        act(() => void vi.advanceTimersByTime(HOLD_MS))
+        expect(field(key)).not.toHaveAttribute('data-revealed')
+        expect(screen.queryByRole('tooltip')).toBeNull()
+        fireEvent.contextMenu(field(key))
+        fireEvent.pointerUp(field(key), { pointerType: 'touch' })
+      }
+      expect(menu).toHaveBeenCalledTimes(2)
+    })
+
+    it('on a cut field the long press is its own: the row’s menu does not open', () => {
+      const menu = vi.fn()
+      render(
+        <div onContextMenu={menu}>
+          <FitLine
+            ranks={RANKS}
+            fields={[
+              { key: 'role', children: 'tech lead' },
+              { key: 'folder', end: true, children: 'acme-launch-plan-worktree' },
+            ]}
+          />
+        </div>,
+      )
+      fireEvent.pointerDown(field('folder'), { pointerType: 'touch', clientX: 10, clientY: 10 })
+      act(() => void vi.advanceTimersByTime(HOLD_MS))
+      expect(field('folder')).toHaveAttribute('data-revealed')
+      expect(fireEvent.contextMenu(field('folder'))).toBe(false)
+      expect(menu).not.toHaveBeenCalled()
     })
 
     it('a finger that moves (a scroll) reveals nothing', () => {

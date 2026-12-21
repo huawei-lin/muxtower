@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import { belongingsOf } from './belongs'
 import { distinguishingParts, folderLeast, folderSplitsOf, FOLDER_KEEPS, wholeName } from './folder-split'
-import type { SessionEntry } from './facets'
+import { folderOf, type SessionEntry } from './facets'
 
 const split = (names: string[]) => Object.fromEntries([...distinguishingParts(names)].map(([n, s]) => [n, `${s.head}|${s.tail}`]))
 
@@ -76,17 +76,18 @@ describe('distinguishingParts: the part of a folder name its siblings do not sha
 
 describe('folderLeast: the least a folder keeps in view', () => {
   it('its icon, the head’s ellipsis, its first characters and the tail’s ellipsis', () => {
-    expect(folderLeast({ head: 'acme-web-', tail: 'logo-prompt' })).toBe(`calc(1rem + 2em + ${FOLDER_KEEPS}ch)`)
-    expect(folderLeast(wholeName('acme-web-logo-prompt'))).toBe('calc(1rem + 1em + 5ch)')
+    expect(FOLDER_KEEPS).toBe(5)
+    expect(folderLeast({ head: 'acme-web-', tail: 'logo-prompt' })).toBe(1 + 2 * 0.75 + 5 * 0.5)
+    expect(folderLeast(wholeName('acme-web-logo-prompt'))).toBe(1 + 0.75 + 5 * 0.5)
   })
 
   it('a short name is never cut: all of it, no ellipsis of its own', () => {
-    expect(folderLeast({ head: 'acme-web-', tail: 'wt' })).toBe('calc(1rem + 1em + 2ch)')
-    expect(folderLeast(wholeName('notes'))).toBe('calc(1rem + 0em + 5ch)')
+    expect(folderLeast({ head: 'acme-web-', tail: 'wt' })).toBe(1 + 0.75 + 2 * 0.5)
+    expect(folderLeast(wholeName('notes'))).toBe(1 + 5 * 0.5)
   })
 
   it('a wide character counts as two', () => {
-    expect(folderLeast(wholeName('项目甲乙丙丁戊'))).toBe('calc(1rem + 1em + 10ch)')
+    expect(folderLeast(wholeName('项目甲乙丙丁戊'))).toBe(1 + 0.75 + 10 * 0.5)
   })
 })
 
@@ -112,8 +113,13 @@ describe('folderSplitsOf: siblings are the folders of one project', () => {
     expect(of(entries[3]!)).toBeNull()
   })
 
-  it('one lookup per list', () => {
-    const entries = [entry('a', '/home/dev/code/acme-web', 'acme/web')]
-    expect(folderSplitsOf(entries, belongingsOf(entries))).toBe(folderSplitsOf(entries, belongingsOf(entries)))
+  it('one lookup per list and its belongings; other belongings, another lookup', () => {
+    const entries = [entry('a', '/home/dev/code/acme-web', 'acme/web'), entry('b', '/home/dev/code/acme-web-logo', 'acme/web')]
+    const places = belongingsOf(entries)
+    expect(folderSplitsOf(entries, places)).toBe(folderSplitsOf(entries, places))
+    // The same list placed otherwise (each in a folder of its own): split anew, not the cached lookup.
+    const apart: typeof places = (e) => ({ kind: 'folder', name: folderOf(e.session)! })
+    expect(folderSplitsOf(entries, apart)).not.toBe(folderSplitsOf(entries, places))
+    expect(folderSplitsOf(entries, apart)(entries[1]!)).toEqual({ head: '', tail: 'acme-web-logo' })
   })
 })

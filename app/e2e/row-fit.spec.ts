@@ -35,7 +35,7 @@ async function open(page: Page) {
         ...base,
         id: 'fits-alone',
         name: 'Check the pricing page',
-        team_role: 'release coordinator for the web',
+        team_role: 'release coordinator for the web site and its docs',
         cwd: '/home/dev/code/acme-pricing-page',
       })
     },
@@ -65,6 +65,9 @@ function measure(link: Locator) {
         visible: getComputedStyle(box).display !== 'none' && shown.width > 0,
         cut: natural > parseFloat(getComputedStyle(text).width) + 0.01,
         width: shown.width,
+        // Its laid-out width and the least it keeps (`folderLeast`, resolved to px), both unrounded.
+        layout: parseFloat(getComputedStyle(box).width),
+        least: parseFloat(getComputedStyle(box).minWidth) || 0,
         right: shown.right,
         text: text.textContent,
       }
@@ -142,8 +145,11 @@ for (const width of [368, 1280]) {
     await expect(folder).not.toHaveAttribute('data-revealed')
     const back = await measure(link)
     expect(back.role?.visible).toBe(true)
-    // The role here is long: past the folder's least (its first characters kept, `folderLeast`) it gives way too.
     expect(back.folder?.cut).toBe(true)
+    // The role here is long enough to be cut at every width: it gives way only once the folder is at its least
+    // (its first characters kept, `folderLeast`), never before.
+    expect(back.role?.cut, 'the long role is cut').toBe(true)
+    expect(Math.abs(back.folder!.layout - back.folder!.least), 'a cut role: the folder at its least').toBeLessThanOrEqual(0.5)
   })
 }
 

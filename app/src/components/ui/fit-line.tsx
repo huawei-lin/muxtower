@@ -20,15 +20,14 @@ export interface FitField {
   whole?: ReactNode
 }
 
-/** How soon a field gives way as the line narrows, and how far: `least`, the width it keeps (its icon, a few
- *  letters and the ellipsis), in rem, or a CSS length (one counted in `ch` or `em` is in the field's font). A
- *  line's table lists every field it may show, the first to give way first. */
+/** How soon a field gives way as the line narrows, and how far: `least`, in rem, the width it keeps (its icon, a
+ *  few letters and the ellipsis). Only rem: the last field's cap takes the others' leasts off in its own font, so a
+ *  `ch` or `em` would be the wrong size there. A line's table lists every field it may show, the first to give
+ *  way first. */
 export interface FitRank {
   key: string
-  least: number | string
+  least: number
 }
-
-const length = (least: number | string) => (typeof least === 'number' ? `${least}rem` : least)
 
 /** The fields' gap (`gap-2`), in rem: what a cap leaves for each field before it. */
 const GAP = 0.5
@@ -60,14 +59,12 @@ export function fitLayout(keys: readonly string[], ranks: readonly FitRank[]): R
   const least = (key: string) => ranks[rankOf(key)]?.least ?? 0
   const order = [...keys].sort((a, b) => rankOf(a) - rankOf(b))
   const last = order.at(-1)
-  const before = order.slice(0, -1).map(least)
-  const rem = before.reduce<number>((sum, l) => sum + (typeof l === 'number' ? l : 0) + GAP, 0)
-  const kept = [...(rem ? [`${rem}rem`] : []), ...before.filter((l) => typeof l === 'string')].join(' - ')
+  const kept = order.slice(0, -1).reduce((sum, key) => sum + least(key) + GAP, 0)
   return Object.fromEntries(
     order.map((key, i) =>
       key === last
-        ? [key, { className: 'min-w-0 shrink-0', style: { maxWidth: kept ? `calc(100% - ${kept})` : '100%' } }]
-        : [key, { className: SHRINK[Math.min(order.length - 2 - i, SHRINK.length - 1)]!, style: { minWidth: length(least(key)) } }],
+        ? [key, { className: 'min-w-0 shrink-0', style: { maxWidth: kept ? `calc(100% - ${kept}rem)` : '100%' } }]
+        : [key, { className: SHRINK[Math.min(order.length - 2 - i, SHRINK.length - 1)]!, style: { minWidth: `${least(key)}rem` } }],
     ),
   )
 }
@@ -85,7 +82,7 @@ type Revealed = { key: string; inLine: boolean }
  * Fields on one line that never wraps or overflows: as room runs out each is cut with an ellipsis in the order
  * its table (`ranks`) says, down to the least it keeps (the last only once all the others are at theirs). A field
  * that is cut shows in full while a mouse rests on it, after a finger holds it (`useHeldOpen`, as a row's marks
- * open; then for `HELD_OPEN_MS`), or while it has the keyboard's focus (where it can take it), the others leaving
+ * open; then for `HELD_OPEN_MS`; a hold on a field not cut is the row's, its menu), or while it has the keyboard's focus (where it can take it), the others leaving
  * the line meanwhile; it comes back as it was when the pointer leaves; one too long even for the line to itself
  * shows its whole text in a tip too (`TruncatedTip`). In full it shows its `whole` where it has one; a field
  * that is not cut but has one shows it in a tip alone, nothing in the line moving. It is measured only as the
@@ -104,11 +101,15 @@ export function FitLine({
   const modes = fitModes(keys, revealed?.inLine ? revealed.key : null)
   const fit = fitLayout(keys, ranks)
   const textOf = (key: string) => line.current?.querySelector<HTMLElement>(`[data-field="${key}"] [data-fit-text]`) ?? null
-  const reveal = (key: string) => {
+  /** Reveals a field if it can: in full when cut, else its `whole` in a tip (`tip`: not for a held finger, whose
+   *  long press on a field with nothing cut is the row's, its menu). Whether it did. */
+  const reveal = (key: string, tip = true) => {
     const text = textOf(key)
-    if (!text) return
+    if (!text) return false
     if (isCut(text)) setRevealed({ key, inLine: true })
-    else if (fields.find((f) => f.key === key)?.whole !== undefined) setRevealed({ key, inLine: false })
+    else if (tip && fields.find((f) => f.key === key)?.whole !== undefined) setRevealed({ key, inLine: false })
+    else return false
+    return true
   }
   const hide = () => setRevealed(null)
   // Revealed, and still cut with the line to itself, or given only its whole: its words in a tip.
@@ -133,7 +134,7 @@ export function FitLine({
           mode={modes[f.key]!}
           fit={fit[f.key]!}
           tip={tip?.key === f.key ? tip.at : null}
-          reveal={() => reveal(f.key)}
+          reveal={(tip) => reveal(f.key, tip)}
           hide={hide}
         />
       ))}
@@ -154,10 +155,10 @@ function FitFieldView({
   mode: FitMode
   fit: { className: string; style: CSSProperties }
   tip: DOMRect | null
-  reveal: () => void
+  reveal: (tip?: boolean) => boolean
   hide: () => void
 }) {
-  const hold = useHeldOpen(reveal, hide)
+  const hold = useHeldOpen(() => reveal(false), hide)
   return (
     <span
       data-field={f.key}
@@ -177,7 +178,7 @@ function FitFieldView({
       onPointerLeave={(e) => {
         if (e.pointerType === 'mouse') hide()
       }}
-      onFocus={reveal}
+      onFocus={() => reveal()}
       onBlur={hide}
     >
       {f.icon}

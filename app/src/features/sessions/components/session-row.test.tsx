@@ -27,9 +27,6 @@ const base = {
   updated_at: '2026-10-25T10:00:00Z',
 } as unknown as Session
 
-/** A calc's terms, sorted: jsdom writes them back in an order of its own. */
-const terms = (calc: string) => (calc.match(/[\d.]+(?:rem|em|ch)/g) ?? []).sort()
-
 async function renderRow(session: Session = base, context?: RowContext) {
   const root = createRootRoute({ component: () => <SessionRow entry={{ key: `${daemon.id}/s1`, daemon, session }} context={context} /> })
   const page = createRoute({ getParentRoute: () => root, path: 'd/$daemonId/s/$sessionId' })
@@ -108,11 +105,9 @@ describe('SessionRow', () => {
     const role = line('place').querySelector<HTMLElement>('[data-field="role"]')!
     const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
     expect(folder.className).toContain('shrink-1000')
-    // folderLeast: no siblings, the name whole (jsdom orders a calc's terms its own way)
-    expect(terms(folder.style.minWidth)).toEqual(['1em', '1rem', '5ch'])
+    expect(folder.style.minWidth).toBe('4.25rem') // folderLeast: no siblings, the name whole (1 + 0.75 + 5 × 0.5)
     expect(role.className).toContain('shrink-0')
-    expect(role.style.maxWidth).toMatch(/^calc\(100% - 0\.5rem - calc\(/)
-    expect(terms(role.style.maxWidth.slice(role.style.maxWidth.indexOf('calc(', 1)))).toEqual(['1em', '1rem', '5ch'])
+    expect(role.style.maxWidth).toBe('calc(100% - 4.75rem)')
   })
 
   it('among siblings the folder shows the part that tells it apart, its shared head first to give way', async () => {
@@ -122,7 +117,7 @@ describe('SessionRow', () => {
     const folder = line('place').querySelector<HTMLElement>('[data-field="folder"]')!
     expect(folder.querySelector('[data-tail]')).toHaveTextContent('logo-prompt')
     expect(folder.querySelector('[data-head]')).toHaveAttribute('dir', 'rtl')
-    expect(terms(folder.style.minWidth)).toEqual(['1rem', '2em', '5ch'])
+    expect(folder.style.minWidth).toBe('5rem') // its head's ellipsis too
   })
 
   it('without a folder the role has the line', async () => {
