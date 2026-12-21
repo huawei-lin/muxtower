@@ -53,17 +53,18 @@ def eligible(session: Session, cutoff: datetime) -> bool:
 def empty_prompt(runtime: Runtime, ansi: str, cursor: tuple[int, int] | None) -> bool:
     """Check the current editor, including drafts invisible to the last hook."""
     text = ANSI.sub("", ansi)
-    if any(control in text for control in ("\r", "\t", "\x1b")):
-        return False
     shown = runtime.classify(text)
     if shown.state != AgentState.IDLE or shown.box_missing or shown.menu:
         return False
+    # tmux preserves tabs in earlier output. Only the current input can contain a draft.
+    lines = text.split("\n")
+    controls = ("\r", "\t", "\x1b")
     if runtime.sleep_empty_box is None:
-        return runtime.typed_text(ansi, cursor) == ""
+        tail = "\n".join(lines[cursor[1] :]) if cursor else text
+        return not any(c in tail for c in controls) and runtime.typed_text(ansi, cursor) == ""
     if cursor is None:
         return False
     # A quoted prompt earlier in the conversation must not make a draft look empty.
-    lines = text.splitlines()
     y = cursor[1]
     if not 0 <= y < len(lines):
         return False
@@ -72,7 +73,7 @@ def empty_prompt(runtime: Runtime, ansi: str, cursor: tuple[int, int] | None) ->
             continue
         found = runtime.sleep_empty_box.search("\n".join(lines[start:]))
         if found is not None and found is not TIMED_OUT and found.start() == 0 and found[0].count("\n") >= y - start:
-            return True
+            return not any(c in found[0] for c in controls)
     return False
 
 

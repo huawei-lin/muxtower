@@ -18,6 +18,9 @@ def test_check_the_editor_not_just_the_hook() -> None:
     runtimes = load_runtimes(None)
     agent = runtimes["antigravity"]
     assert empty_prompt(agent, AGY_READY, (2, 0))
+    history = "previous output\tcolumn\n"
+    assert empty_prompt(agent, history + AGY_READY + " status\tinfo", (2, 1))
+    assert not empty_prompt(agent, history + AGY_READY.replace(">", "> \t"), (2, 1))
     hint = "\x1b[94m>\x1b[39m \x1b[90mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[39m"
     assert empty_prompt(agent, AGY_READY.replace(">", hint), (2, 0))
     assert not empty_prompt(agent, AGY_BUSY, (2, 1))
