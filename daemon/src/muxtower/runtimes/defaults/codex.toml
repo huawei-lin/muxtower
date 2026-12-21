@@ -240,28 +240,33 @@ steer = [{ key = "Enter" }]
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]
 id = "untrusted"
-label = "Read only"
+label = "Read Only"
+menu_order = 4
 args = ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
 
 [[permission_modes]]
 id = "on-request"
 label = "Ask for approval"
+menu_order = 1
 args = ["--ask-for-approval", "on-request"]
 usual = true
 
 [[permission_modes]]
 id = "approve-for-me"
 label = "Approve for me"
+menu_order = 2
 args = ["--approve-for-me"]
 
 [[permission_modes]]
 id = "full-auto"
-label = "Sandboxed, never ask"
+label = "Custom (sandboxed, never ask)"
+menu_order = 0
 args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
 
 [[permission_modes]]
 id = "full-access"
-label = "Full access"
+label = "Full Access"
+menu_order = 3
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 

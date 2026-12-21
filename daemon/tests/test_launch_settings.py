@@ -338,3 +338,15 @@ def test_permission_menus_share_the_runtime_labels(make_app: Callable[..., FastA
     assert labels["plan"] == "Plan" and labels["bypassPermissions"] == "Bypass permissions"
     assert [m["label"] for m in by_name["antigravity"]] == ["Plan", "Accept edits", "Auto"]
     assert not by_name["opencode"]
+
+
+def test_codex_menu_preserves_the_legacy_mode_and_the_permission_ranking() -> None:
+    modes = [m.info() for m in load_runtimes(None)["codex"].config.permission_modes]
+    assert [m.id for m in modes] == ["untrusted", "on-request", "approve-for-me", "full-auto", "full-access"]
+    assert {m.menu_order: m.label for m in modes} == {
+        1: "Ask for approval",
+        2: "Approve for me",
+        3: "Full Access",
+        4: "Read Only",
+        0: "Custom (sandboxed, never ask)",
+    }
