@@ -127,9 +127,11 @@ def _approve(
         if entry in approved:
             said.append(f"Already approved: {entry}")
             continue
-        replaced = [n for n in approved if n.same_place(entry)]
-        approved = [n for n in approved if not n.same_place(entry)] + [entry]
-        said.append(f"Approved {entry}" + (f" (in place of {replaced[0]}: its router changed)" if replaced else ""))
+        # Added beside any approval at the same address: with factory-default subnets, approving a café there
+        # must not un-approve home. `--forget` removes what is no longer wanted.
+        others = [n for n in approved if n.same_place(entry)]
+        approved = [*approved, entry]
+        said.append(f"Approved {entry}" + (f" (another router at the same address as {others[0]})" if others else ""))
     for cidr in extra_cidrs:
         entry_or_none = parse_network(f"{cidr} via none")
         if entry_or_none is None:

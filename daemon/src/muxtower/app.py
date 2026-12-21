@@ -635,7 +635,10 @@ def create_app(
     )
     cli_confirmations = CliConfirmations(tell_owner, settle, lambda: bus.publish("inbox", None))
     # LAN mode follows the network once `muxtower serve` attaches its server (`lan/`); its keys: the file only.
-    lan = LanService(settings.config_file or config_path(), settings.port, settings.state_dir, tell_owner)
+    lan = LanService(
+        settings.config_file or config_path(), settings.port, settings.state_dir, tell_owner,
+        inbox_changed=lambda: bus.publish("inbox", None),
+    )  # fmt: skip
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None

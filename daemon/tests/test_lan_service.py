@@ -62,6 +62,7 @@ class World:
         self.state = tmp / "state"
         self.scan: Scan | Exception = Scan((home(),))
         self.told: list[tuple[str, str]] = []
+        self.inbox: list[int] = []
         self.probes: list[tuple[str, str]] = []
         self.now = 1000.0
         self.server = FakeServer()
@@ -80,7 +81,10 @@ class World:
         )
 
     def service(self, covered: set[str] | None = None) -> LanService:
-        lan = LanService(self.config, 8731, self.state, lambda t, x: self.told.append((t, x)), self.ports())
+        lan = LanService(
+            self.config, 8731, self.state, lambda t, x: self.told.append((t, x)), self.ports(),
+            inbox_changed=lambda: self.inbox.append(1),
+        )  # fmt: skip
         lan.attach(cast(LanServer, self.server), covered or {"127.0.0.1"}, [])
         return lan
 
@@ -184,6 +188,7 @@ async def test_widening_tells_the_owner_once_and_across_restarts(world: World) -
     lan = world.service()
     await lan.tick()
     assert len(world.told) == 1 and "any private network" in world.told[0][1]
+    assert world.inbox == [1]  # the app's Todo list is told it changed
     await lan.tick()
     assert len(world.told) == 1
     world.write('lan = "approved"\n')  # narrowing: nothing to tell
@@ -229,3 +234,29 @@ async def test_host_header_check(world: World) -> None:
         assert lan.host_allowed(good), good
     for bad in ("evil.example:8731", "build-box.local:80", "192.168.77.20:8732", "", None, "build-box.local:x"):
         assert not lan.host_allowed(cast(Any, bad)), bad
+
+
+async def test_any_unforeseen_failure_fails_closed(world: World) -> None:
+    import asyncio
+
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    lan = world.service()
+    await lan.tick()
+    assert world.server.listening == {"192.168.77.20"}
+    world.scan = RuntimeError("a parser met output it never saw")
+    loop = asyncio.create_task(lan.run_loop())
+    await asyncio.sleep(0.1)
+    loop.cancel()
+    assert world.server.listening == set()
+    assert lan.warnings() == ["LAN mode is off: its check failed"]
+
+
+async def test_kept_with_an_unknown_router_only_after_an_approved_match(world: World) -> None:
+    world.write('lan = "private"\n')  # bound with no router check at all
+    lan = world.service()
+    await lan.tick()
+    assert world.server.listening == {"192.168.77.20"}
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    world.scan = Scan((home(mac=None),))
+    await lan.tick()
+    assert world.server.listening == set()  # never matched an approval: not kept on trust

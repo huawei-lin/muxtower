@@ -50,7 +50,9 @@ class LanService:
         state_dir: Path,
         tell: Callable[[str, str], object] | None = None,
         ports: LanPorts | None = None,
+        inbox_changed: Callable[[], None] | None = None,
     ) -> None:
+        self.inbox_changed = inbox_changed
         self.config_file = config_file
         self.port = port
         self.state_dir = state_dir
@@ -69,6 +71,8 @@ class LanService:
         self._last_problem: str | None = None
         self._name: str | None = None
         self._name_at: float | None = None
+        self._matched: set[str] = set()  # bound addresses whose router's MAC last matched an approval
+        self._told = False  # a widening was told since the loop last said the Inbox changed
         self._macs: dict[str, str | None] = {}  # a bound address → its router's MAC address at the last scan
         self._probed: dict[str, float] = {}  # a router → when it was last probed
 
@@ -104,8 +108,9 @@ class LanService:
         while True:
             try:
                 await self.tick()
-            except Exception:
+            except Exception:  # anything unforeseen is no good check: fail closed, as for a failed scan
                 logger.exception("LAN mode check failed")
+                self._fail("LAN mode is off: its check failed")
             server = self.server
             await asyncio.sleep(0.2 if server is not None and not server.started else TICK_SECONDS)
 
@@ -125,6 +130,9 @@ class LanService:
                 self._disable(str(exc))
                 return
         config = await asyncio.to_thread(self._read_config)
+        if self._told and self.inbox_changed is not None:
+            self._told = False
+            self.inbox_changed()  # on the loop: the app's Todo list follows
         if self._unreadable:
             self._fail(f"LAN mode is off: {self._unreadable}")
             return
@@ -143,15 +151,22 @@ class LanService:
         except ScanError as exc:
             self._fail(f"LAN mode is off: this machine's networks could not be read ({exc})")
             return
-        result = plan(found, config, self.covered, server.bound())
+        # Kept with an unknown router only what was last seen on an approved router (never a private-mode bind).
+        result = plan(found, config, self.covered, server.bound() & self._matched)
         await asyncio.to_thread(self._probe, result)
         for address in server.bound() - set(result.open):
             server.remove(address)
             self._macs.pop(address, None)
+            self._matched.discard(address)
             logger.info("LAN: stopped listening on %s", address)
         problems = await self._open(server, result)
         for address, place in result.open.items():
             self._macs[address] = place.network.mac
+            if place.network.mac is not None:
+                if any(e.same_place(place.network) and e.mac == place.network.mac for e in config.networks):
+                    self._matched.add(address)
+                else:
+                    self._matched.discard(address)
         if set(result.open) and (self._name_at is None or self.ports.clock() - self._name_at > NAME_SECONDS):
             self._name = await asyncio.to_thread(self.ports.name)
             self._name_at = self.ports.clock()
@@ -185,7 +200,7 @@ class LanService:
             self._signature = now
             return self._config
         self._signature, self._config, self._unreadable = now, config, None
-        self.notices.seen(config)
+        self._told = self.notices.seen(config) or self._told
         return config
 
     def _probe(self, result: Plan) -> None:
@@ -209,6 +224,7 @@ class LanService:
             for address in self.server.bound():
                 self.server.remove(address)
         self._macs.clear()
+        self._matched.clear()
 
     def _fail(self, problem: str) -> None:
         self._close_every()

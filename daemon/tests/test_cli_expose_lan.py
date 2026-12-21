@@ -126,12 +126,12 @@ def test_an_unknown_router_is_probed_then_approved_or_not(machine: Machine, caps
     assert "lan_networks" not in machine.config()
 
 
-def test_a_router_change_replaces_its_approval(machine: Machine, capsys: Any) -> None:
+def test_another_router_at_the_same_address_is_added_beside(machine: Machine, capsys: Any) -> None:
     machine.lan()
-    machine.scans = [Scan((home(mac="02:00:5e:00:53:99"),))]
+    machine.scans = [Scan((home(mac="02:00:5e:00:53:99"),))]  # a café with the same factory-default subnet
     machine.lan()
-    assert "its router changed" in capsys.readouterr().out
-    assert MAC not in machine.config() and "02:00:5e:00:53:99" in machine.config()
+    assert f"(another router at the same address as {HOME})" in capsys.readouterr().out
+    assert MAC in machine.config() and "02:00:5e:00:53:99" in machine.config()  # home stays approved
 
 
 def test_a_network_without_a_router_is_approved_only_explicitly(machine: Machine, capsys: Any) -> None:

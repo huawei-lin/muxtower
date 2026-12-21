@@ -39,8 +39,8 @@ class WideningNotices:
         self.path = path
         self.tell = tell
 
-    def seen(self, config: LanConfig) -> None:
-        """Blocking. Called with each config read that differs from the last."""
+    def seen(self, config: LanConfig) -> bool:
+        """Blocking. Called with each config read that differs from the last; True when the owner was told."""
         now = Told(str(config.mode) if config.mode else None, sorted(str(n) for n in config.networks))
         try:
             raw = json.loads(self.path.read_text())
@@ -50,6 +50,7 @@ class WideningNotices:
         except (OSError, ValueError, AttributeError):
             before = Told()  # unreadable: anything on counts as new
         said = widening(before, now) if before is not None else []
+        told = False
         if said and self.tell is not None:
             text = (
                 "muxtower's config file changed what LAN mode exposes: " + "; ".join(said) + ". "
@@ -57,10 +58,12 @@ class WideningNotices:
             )
             try:
                 self.tell("LAN exposure widened", text)
+                told = True
             except Exception:
                 logger.exception("could not tell the owner that LAN exposure widened")
         if before != now:
             _write_json(self.path, {"mode": now.mode, "networks": now.networks})
+        return told
 
 
 def _write_json(path: Path, data: object) -> None:
