@@ -53,23 +53,32 @@ def funnel_steps(ports: list[int]) -> list[Step]:
 
 
 RESTART = Step(text="Restart muxtower.")
+FIXED_STEPS = [Step(text="Remove the fixed listeners.", command="muxtower expose lan --off"), RESTART]
+HOST_STEPS = [
+    Step(text="In muxtower's config file, set the address it listens on.", command='host = "127.0.0.1"'),
+    RESTART,
+]
+LAN_STEPS = [Step(text="Turn LAN mode off.", command="muxtower expose lan --off")]  # follows the file: no restart
+
+
+def _direct_steps(listener: Listener, host: str) -> list[Step]:
+    """By the setting that opened the listener: `extra_hosts`, or `host` itself."""
+    by_extra = listener is Listener.FIXED or (listener is Listener.EVERY_INTERFACE and host not in EVERY_INTERFACE)
+    return FIXED_STEPS if by_extra else HOST_STEPS
 
 
 def steps(seen: Seen, listener: Listener, host: str, funnel: list[int]) -> list[Step]:
-    if seen.kind is PathKind.CLOUDFLARE:
-        return CLOUDFLARE_STEPS
-    if seen.kind is PathKind.PROXY:
-        return PROXY_STEPS
-    if seen.kind is PathKind.TAILSCALE and seen.reach is not Reach.PUBLIC:
-        return PROXY_STEPS  # only says it is Tailscale
-    if seen.reach is not Reach.PUBLIC:
-        return []
-    if seen.kind is PathKind.DIRECT:
-        if listener is Listener.EVERY_INTERFACE and host not in EVERY_INTERFACE:  # extra_hosts opened it
-            return [Step(text="Remove the fixed listeners.", command="muxtower expose lan --off"), RESTART]
-        return [Step(text="In muxtower's config file, set the address it listens on.", command='host = "127.0.0.1"'),
-                RESTART]  # fmt: skip
-    return funnel_steps(funnel)
+    public = seen.reach is Reach.PUBLIC
+    by_kind: dict[PathKind, list[Step]] = {
+        PathKind.CLOUDFLARE: CLOUDFLARE_STEPS,
+        PathKind.PROXY: PROXY_STEPS,
+        PathKind.FUNNEL: funnel_steps(funnel),
+        PathKind.TAILSCALE: funnel_steps(funnel) if public else PROXY_STEPS,  # else it only says it is Tailscale
+        PathKind.DIRECT: _direct_steps(listener, host) if public else [],
+        PathKind.LAN: LAN_STEPS if public else [],
+        PathKind.LOOPBACK: [],
+    }
+    return by_kind[seen.kind]
 
 
 ERRORS: dict[TurnOffError, str] = {

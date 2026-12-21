@@ -6,7 +6,7 @@ import ipaddress
 import pytest
 
 from muxtower.connection import words
-from muxtower.connection.classify import EVERY_INTERFACE, Arrival, classify, listener_of
+from muxtower.connection.classify import EVERY_INTERFACE, Arrival, Seen, classify, listener_of
 from muxtower.connection.models import Listener, PathKind, Reach
 from muxtower.connection.registry import HINTS
 
@@ -87,6 +87,18 @@ def test_a_direct_public_path_says_which_setting_opened_it() -> None:
     assert by_extra[0].command == "muxtower expose lan --off"
     for host in sorted(EVERY_INTERFACE):
         assert words.steps(seen, Listener.EVERY_INTERFACE, host, [])[0].command == 'host = "127.0.0.1"'
+    assert words.steps(seen, Listener.PRIMARY, "203.0.113.5", [])[0].command == 'host = "127.0.0.1"'
+    assert words.steps(seen, Listener.FIXED, "127.0.0.1", [])[0].command == "muxtower expose lan --off"
+    lan = classify(arrival("203.0.113.7"), Listener.LAN)
+    assert [s.command for s in words.steps(lan, Listener.LAN, "127.0.0.1", [])] == ["muxtower expose lan --off"]
+
+
+@pytest.mark.parametrize("kind", list(PathKind))
+def test_every_kind_has_its_steps(kind: PathKind) -> None:
+    public = words.steps(Seen(kind, Reach.PUBLIC, False), Listener.PRIMARY, "127.0.0.1", [443])
+    assert bool(public) is (kind is not PathKind.LOOPBACK)  # never public
+    quiet = words.steps(Seen(kind, Reach.NETWORK, False), Listener.PRIMARY, "127.0.0.1", [])
+    assert bool(quiet) is (kind not in (PathKind.LOOPBACK, PathKind.LAN, PathKind.DIRECT))
 
 
 def test_cloudflare_never_sounds_like_something_muxtower_closes() -> None:

@@ -27,6 +27,19 @@ def serving(port: int = 443, funnel: bool = True, proxy: str = TARGET, **more: A
     return {**config, **more}
 
 
+class NoTailscale:
+    """A machine without Tailscale: what every app a test builds has (`conftest.no_real_tailscale`)."""
+
+    def state(self, port: int) -> TailnetState:
+        raise TailscaleUnread("Tailscale is not installed")
+
+    def cli_version(self) -> Version | None:
+        return None
+
+    def serve(self, https: int, proxy: str) -> TurnOffError | None:
+        return TurnOffError.NOT_RUNNING
+
+
 class FakeTailscale:
     def __init__(self, serve: object = None, version: str = "1.106.0-t0000", cli: Version | None = (1, 106, 0)) -> None:
         self.config: object = serving() if serve is None else serve

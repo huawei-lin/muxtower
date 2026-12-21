@@ -1,5 +1,6 @@
 """What a request says about its path changes a label and nothing else. Made-up addresses and names."""
 
+import ast
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,15 +18,65 @@ FORGED = {h: "203.0.113.99" for hint in HINTS for h in hint.headers if h != "x-f
 SRC = Path(muxtower.__file__).parent
 
 
+LABELS = "muxtower.connection"
+
+
+def imported(source: str, package: str) -> set[str]:
+    """Every module a file in `package` could load by an import: `import`, `from … import` (each name may be a module
+    of its own, a relative one resolved) and importlib's calls. A name only known when it runs is "?"."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            up = package.split(".")[: len(package.split(".")) - node.level + 1] if node.level else []
+            module = ".".join([*up, *([node.module] if node.module else [])])
+            found |= {module, *(f"{module}.{a.name}" for a in node.names)}
+        elif isinstance(node, ast.Call):
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if called in ("import_module", "__import__"):
+                named = node.args[0] if node.args else None
+                text = named.value if isinstance(named, ast.Constant) and isinstance(named.value, str) else "?"
+                found.add(f"{package}{text}" if text.startswith(".") else text)
+    return found
+
+
+def reads_labels(source: str, package: str) -> bool:
+    if re.search(r"muxtower\.connection\b|state\.connection\b", source):
+        return True
+    return any(m == "?" or m == LABELS or m.startswith(f"{LABELS}.") for m in imported(source, package))
+
+
 def test_nothing_that_decides_reads_the_labels() -> None:
     may = {"app.py", "serving.py"}
-    found = [
-        str(file.relative_to(SRC))
-        for file in SRC.rglob("*.py")
-        if file.relative_to(SRC).parts[0] != "connection"
-        and re.search(r"muxtower\.connection\b|state\.connection\b", file.read_text())
-    ]
-    assert set(found) <= may
+    files = [f.relative_to(SRC) for f in SRC.rglob("*.py") if f.relative_to(SRC).parts[0] != "connection"]
+    found = {str(f) for f in files if reads_labels((SRC / f).read_text(), ".".join(["muxtower", *f.parent.parts]))}
+    assert found == may
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import muxtower.connection.classify",
+        "from muxtower import connection",
+        "from muxtower import (\n    auth,\n    connection as c,\n)",
+        "from .. import connection",
+        "from ..connection import classify",
+        "from ..connection.classify import classify",
+        "import importlib\nimportlib.import_module('muxtower.connection')",
+        "from importlib import import_module\nimport_module('.' + 'connection', 'muxtower')",
+        "__import__(name)",
+    ],
+)
+def test_the_fence_sees_every_way_in(source: str) -> None:
+    assert reads_labels(source, "muxtower.auth")
+
+
+@pytest.mark.parametrize(
+    "source", ["from muxtower.cli.setup import connection", "from . import connection", "import sqlite3"]
+)
+def test_the_fence_lets_other_names_be(source: str) -> None:
+    assert not reads_labels(source, "muxtower.cli.setup")
 
 
 @pytest.mark.parametrize("peer", ["127.0.0.1", "203.0.113.7"])

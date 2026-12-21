@@ -29,6 +29,7 @@ logger = logging.getLogger("muxtower.connection")
 
 FRESH_SECONDS = 60.0
 ANSWER_FIRST_SECONDS = 0.5  # the 202 may travel over the path about to close
+Read = tuple[TailnetState | None, ServedPort | None]  # what is served, and what of it can be closed
 Record = Callable[[str, str, str | None], None]  # who, what, detail
 
 
@@ -52,10 +53,9 @@ class ConnectionService:
         self.record = record
         self.clock = clock
         self.wait = wait
-        self._reading = threading.Lock()  # one read at a time; the others wait for its answer
+        self._reading = threading.Lock()  # one read at a time
         self._read_at: float | None = None
-        self._state: TailnetState | None = None  # None: not known, kept as long as an answer
-        self._closable: ServedPort | None = None
+        self._last: Read = (None, None)  # not known is kept as long as an answer
         self._said: str | None = None
         self._run = threading.Lock()  # held while a turn-off runs
         self._failed: TurnOffError | None = None
@@ -77,18 +77,28 @@ class ConnectionService:
             funnel_steps=words.funnel_steps(funnel) if funnel else [],
             tailnet=_shown(state),
             funnel_url=state.url(closable.port) if owner and state and closable else None,
-            turn_off=self._turn_off(bool(funnel)),
+            turn_off=self._turn_off(off=state is not None and not funnel),
         )  # fmt: skip
 
-    def _tailnet(self, again: bool = False) -> tuple[TailnetState | None, ServedPort | None]:
-        with self._reading:
-            now = self.clock()
-            if again or self._read_at is None or now - self._read_at >= FRESH_SECONDS:
-                self._state, self._closable = self._read()
+    def _tailnet(self, again: bool = False) -> Read:
+        """At most FRESH_SECONDS old. While another request reads, the last answer as it is (none yet: not known), so
+        that a slow `tailscale` holds one worker thread, never one per request. `again`: read now, waiting its turn."""
+        if not again and self._fresh():
+            return self._last
+        if not self._reading.acquire(blocking=again):
+            return self._last
+        try:
+            if again or not self._fresh():
+                self._last = self._read()
                 self._read_at = self.clock()
-            return self._state, self._closable
+            return self._last
+        finally:
+            self._reading.release()
 
-    def _read(self) -> tuple[TailnetState | None, ServedPort | None]:
+    def _fresh(self) -> bool:
+        return self._read_at is not None and self.clock() - self._read_at < FRESH_SECONDS
+
+    def _read(self) -> Read:
         try:
             state = self.tailscale.state(self.listening.port)
         except TailscaleUnread as exc:
@@ -108,11 +118,11 @@ class ConnectionService:
         cli = self.tailscale.cli_version()
         return cli is not None and cli >= needed
 
-    def _turn_off(self, funnel: bool) -> TurnOff:
+    def _turn_off(self, off: bool) -> TurnOff:
         if self._run.locked():
             return TurnOff(state=TurnOffState.RUNNING)
         failed = self._failed
-        if failed is None or (self._state is not None and not funnel):  # off since, however it went off
+        if failed is None or off:  # off since, however it went off
             return TurnOff()
         return TurnOff(state=TurnOffState.FAILED, error=failed, message=words.ERRORS[failed])
 
@@ -148,10 +158,13 @@ class ConnectionService:
             if state is not None:
                 still = any(p.port == port and p.funnel for p in state.ports)
                 failed = (said or TurnOffError.STILL_ON) if still else None
+        except Exception as exc:  # noqa: BLE001 - its text or its traceback could name the tailnet
+            logger.error("turning Funnel off stopped: %s", type(exc).__name__)
+        try:
             self.record(who, f"funnel-off {'failed' if failed else 'done'}",
                         f"port {port}" + (f": {failed}" if failed else ""))  # fmt: skip
-        except Exception:
-            logger.exception("turning Funnel off failed")
+        except Exception as exc:  # noqa: BLE001 - whatever it is, the run ends
+            logger.error("turning Funnel off was not recorded: %s", type(exc).__name__)
         finally:
             self._failed = failed
             self._run.release()

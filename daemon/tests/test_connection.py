@@ -1,6 +1,7 @@
 """GET /v1/connection and turning Funnel off. A made-up tailnet; no real `tailscale` runs."""
 
 import logging
+import os
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -11,13 +12,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.app import create_app
 from muxtower.auth.deps import CLI_WRITES
 from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.config import load_settings
 from muxtower.connection import tailscale as adapter
 from muxtower.connection.models import TurnOffError
 from muxtower.connection.ports import TailscaleUnread
+from muxtower.connection.serve_config import TailnetState
 from muxtower.connection.tailscale import TailscaleCli
-from tests.connection_fakes import NAME, PORT, TARGET, FakeTailscale, serving, status
+from tests.connection_fakes import NAME, PORT, TARGET, FakeTailscale, NoTailscale, serving, status
+from tests.fakes import FakeTmux
 
 URL = f"https://{NAME}"
 OFF = "/v1/connection/funnel/off"
@@ -229,6 +234,89 @@ def test_one_run_at_a_time(app: FastAPI, client: TestClient, auth: dict[str, str
     go.set()
     finish(app)
     assert fake.served == [(443, TARGET)] and get(client, auth)["turn_off"]["state"] == "idle"
+
+
+def test_a_turn_off_that_breaks_names_nothing_and_is_audited(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(https: int, proxy: str) -> TurnOffError | None:
+        raise RuntimeError(f"cannot serve {NAME}")
+
+    fake.serve = broken  # type: ignore[method-assign]
+    with caplog.at_level(logging.DEBUG):
+        assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 202
+        finish(app)
+    said = [r for r in caplog.records if r.name == "muxtower.connection"]
+    assert [r.getMessage() for r in said] == ["turning Funnel off stopped: RuntimeError"]
+    assert said[0].exc_info is None and "tail0000" not in caplog.text
+    assert audited(app)[-1] == ("phone", "funnel-off failed", "port 443: unconfirmed")
+    assert get(client, auth)["turn_off"]["error"] == "unconfirmed"
+
+
+def test_an_audit_that_fails_still_ends_the_run(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale
+) -> None:
+    service = app.state.connection
+    assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 202
+    finish(app)
+
+    def broken(*_: object) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    service.record = broken
+    service._run.acquire()
+    service._close(443, TARGET, "phone")
+    assert get(client, auth)["turn_off"]["state"] == "idle"
+
+
+def test_a_slow_read_holds_no_other_request(app: FastAPI, fake: FakeTailscale) -> None:
+    service, now = app.state.connection, [0.0]
+    service.clock = lambda: now[0]
+    read, reading, go = fake.state, threading.Event(), threading.Event()
+
+    def slow(port: int) -> TailnetState:
+        reading.set()
+        assert go.wait(10)
+        return read(port)
+
+    fake.state = slow  # type: ignore[method-assign]
+    for known in (False, True):  # nothing read yet: not known; later: the last answer, though it is old
+        first = threading.Thread(target=service._tailnet)
+        first.start()
+        assert reading.wait(10)
+        state, _ = service._tailnet()  # on this thread: it would hang here if it waited
+        assert (state is not None) is known
+        go.set()
+        first.join(10)
+        assert service._tailnet()[0] is not None
+        reading.clear()
+        go.clear()
+        now[0] += 61
+    assert fake.reads == 2
+
+
+def test_no_app_a_test_builds_has_the_real_command(
+    make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called = tmp_path / "called"
+    trap = tmp_path / "bin" / "tailscale"
+    trap.parent.mkdir()
+    trap.write_text(f'#!/bin/sh\necho "$@" >> "{called}"\n')
+    trap.chmod(0o755)
+    monkeypatch.setenv("PATH", str(trap.parent), prepend=os.pathsep)
+    settings = load_settings(
+        config_file=tmp_path / "none.toml",
+        env={},
+        overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c"},
+    )
+    for app in (make_app(), create_app(settings, tmux=FakeTmux(), run_loops=False)):
+        assert isinstance(app.state.connection.tailscale, NoTailscale)
+        _, token = app.state.tokens.create("phone")
+        path = get(TestClient(app), {"Authorization": f"Bearer {token}"})
+        assert path["tailnet"] is None and path["funnel_url"] is None
+    with pytest.raises(TailscaleUnread, match="not installed"):
+        TailscaleCli().state(PORT)
+    assert not called.exists()
 
 
 # --- the command itself, a script in its place ---------------------------------------------------------------

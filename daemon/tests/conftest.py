@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from muxtower.app import create_app
 from muxtower.config import load_settings
 from muxtower.mcp.caller import CALLER, Caller
+from tests.connection_fakes import NoTailscale
 from tests.fakes import FakeTmux
 from tests.plan_fakes import NoLogins, refusing_transport
 
@@ -39,6 +40,16 @@ def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
     offered setup: a test that wants either fakes it (`tests/test_cli_setup_*.py`)."""
     monkeypatch.setattr("muxtower.cli.client.start_installed_service", lambda: None)
     monkeypatch.setenv("MUXTOWER_NO_SETUP", "1")
+
+
+@pytest.fixture(autouse=True)
+def no_real_tailscale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test runs this machine's `tailscale`, which `POST /v1/connection/funnel/off` could change: every app a test
+    builds, by `make_app` or by `create_app` itself, has none, and the adapter finds no command (a test of it puts a
+    script in its place)."""
+    monkeypatch.setattr("muxtower.app.TailscaleCli", NoTailscale)
+    monkeypatch.setattr("muxtower.app.tailscale_url", lambda _port: None)
+    monkeypatch.setattr("muxtower.connection.tailscale.find_tailscale", lambda: None)
 
 
 @pytest.fixture(autouse=True)
