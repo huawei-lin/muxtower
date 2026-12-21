@@ -1,0 +1,108 @@
+"""LAN mode as this machine stands now, for `muxtower expose` and `muxtower pair`: what it serves, under which
+name, on which of the networks here."""
+
+import socket
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from muxtower.config import Settings, config_path
+from muxtower.lan import http_url
+from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
+from muxtower.lan.name import local_name
+from muxtower.lan.plan import Place, Plan, places, plan
+from muxtower.lan.scan import ScanError, scan
+
+CAVEAT = (
+    "Plain HTTP: no installable app or push. Tokens travel unencrypted. "
+    "Avoid shared Wi-Fi; use `muxtower expose tailscale` for HTTPS."
+)
+NO_NAME = (
+    "No .local name found for this machine, so the address above changes with the network, and a pairing with "
+    "it breaks then. Install avahi-daemon (or turn on mDNS in systemd-resolved), or set one: "
+    "`muxtower expose lan --name <name>`."
+)
+
+
+def config_file(settings: Settings) -> Path:
+    return settings.config_file or config_path()
+
+
+@dataclass
+class LanView:
+    """LAN mode as this machine stands now: what it serves, under which name."""
+
+    config: LanConfig
+    port: int
+    here: list[Place] = field(default_factory=list)
+    plan: Plan = field(default_factory=Plan)
+    name: str | None = None
+
+    def ip_urls(self) -> list[str]:
+        return [http_url(address, self.port) for address in sorted(self.plan.open)]
+
+    @property
+    def name_url(self) -> str | None:
+        return f"http://{self.name}:{self.port}" if self.name and self.plan.open else None
+
+    @property
+    def base(self) -> str | None:
+        """What a pairing over the LAN should open: the .local name, else the first address."""
+        return self.name_url or next(iter(self.ip_urls()), None)
+
+
+def covered(settings: Settings, extra_hosts: tuple[str, ...] | list[str]) -> set[str]:
+    return {settings.host, *extra_hosts}
+
+
+def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
+    """Raises ConfigUnreadable, ScanError."""
+    config = config if config is not None else read(config_file(settings))
+    view = LanView(config, settings.port)
+    if config.mode is None:
+        return view
+    found = scan()
+    view.here = places(found)
+    view.plan = plan(found, config, covered(settings, config.extra_hosts), set())
+    view.name = config.name or local_name()
+    return view
+
+
+def _listening(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def lan_status(settings: Settings) -> list[str]:
+    """`muxtower expose`'s LAN lines."""
+    try:
+        view = lan_view(settings)
+    except (ConfigUnreadable, ScanError) as exc:
+        return [f"LAN mode: unknown ({exc})"]
+    config = view.config
+    if config.mode is None:
+        return ["LAN mode: off (`muxtower expose lan` turns it on)"]
+    lines = [
+        "LAN mode: " + ("approved networks only" if config.mode is Mode.APPROVED else "any private network"),
+        f"LAN name: {view.name or 'none found'}",
+        "Approved networks: " + (", ".join(str(n) for n in config.networks) or "none"),
+    ]
+    unapproved = {p.address for p in view.plan.unapproved}
+    unidentified = {p.address for p in view.plan.unidentified}
+    for place in view.here:
+        state = (
+            "served" if place.address in view.plan.open
+            else "router not identified" if place.address in unidentified
+            else "not approved" if place.address in unapproved
+            else "not served"
+        )  # fmt: skip
+        lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
+    for address in sorted(view.plan.open):
+        listening = "listening" if _listening(address, settings.port) else "not listening yet"
+        lines.append(f"LAN: {http_url(address, settings.port)} ({listening})")
+    if view.name_url:
+        lines.append(f"LAN name URL: {view.name_url}")
+    lines += [f"note: {note}" for note in view.plan.notes]
+    return lines

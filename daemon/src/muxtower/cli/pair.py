@@ -16,9 +16,13 @@ from urllib.parse import quote
 import segno
 
 from muxtower.cli.client import Daemon, LocalDaemon
-from muxtower.cli.expose import CAVEAT, tailscale_url
+from muxtower.cli.expose import tailscale_url
+from muxtower.cli.lan_view import CAVEAT, NO_NAME, LanView, lan_view
+from muxtower.config import Settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses
+from muxtower.lan.config import ConfigUnreadable
+from muxtower.lan.scan import ScanError
 
 
 def _lan_ip() -> str | None:
@@ -107,6 +111,32 @@ def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     return 0
 
 
+def _qr(url: str, app: str, code: str) -> None:
+    link = f"{app}/pair#u={quote(url, safe='')}&c={code}"
+    segno.make(link, error="L").terminal(compact=True)
+    print(f"\nScan with the device's camera, or open {link}")
+    print(f"Or open {url} on the device and enter the code: {code}")
+
+
+def _lan(settings: Settings) -> LanView | None:
+    """LAN mode as it stands here, when it is on; None when off or unreadable (said)."""
+    try:
+        view = lan_view(settings)
+    except (ConfigUnreadable, ScanError) as exc:
+        print(f"LAN mode: {exc}", file=sys.stderr)
+        return None
+    return view if view.config.mode is not None else None
+
+
+def _lan_off_here(view: LanView) -> list[str]:
+    said = [f"note: {note}" for note in view.plan.notes]
+    networks = {f"{p.network.subnet} via {p.network.gateway or 'none'}" for p in view.plan.unapproved}
+    said += [f"LAN is off here: {n} is not approved. `muxtower expose lan` approves it." for n in sorted(networks)]
+    unidentified = {f"{p.network.subnet} via {p.network.gateway}" for p in view.plan.unidentified}
+    said += [f"LAN is off here: router not identified on {n}: run `muxtower expose lan`." for n in sorted(unidentified)]
+    return said
+
+
 def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     daemon.ensure_running()
     if missing := tmux_missing(shutil.which("tmux") is not None):
@@ -128,14 +158,24 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     expires = code["expires_at"][11:19]
     url = (args.url or daemon.settings.public_url or "").rstrip("/")
     extras = daemon.settings.extra_hosts
-    if url:
-        app = (args.app or url).rstrip("/")
-        link = f"{app}/pair#u={quote(url, safe='')}&c={code['code']}"
-        segno.make(link, error="L").terminal(compact=True)
-        print(f"\nScan with the device's camera, or open {link}")
-        print(f"Or open {url} on the device and enter the code: {code['code']}")
+    view = _lan(daemon.settings)
+    lan = view.base if view else None
+    if args.lan and not lan:
+        print("LAN mode serves no address here now: `muxtower expose lan` sets it up.", file=sys.stderr)
+    if lan and (args.lan or not url):
+        _qr(lan, (args.app or lan).rstrip("/"), code["code"])
+        ip_urls = view.ip_urls() if view else []
+        if view and view.name_url and ip_urls:
+            print(f"Doesn't open on the device? {ip_urls[0]} (a pairing with it breaks when the address changes)")
+        elif view and not view.name_url:
+            print(NO_NAME)
+        print(CAVEAT)
+    elif url:
+        _qr(url, (args.app or url).rstrip("/"), code["code"])
         if not url.startswith("https://") and "127.0.0.1" not in url:
             print("\nwarning: without HTTPS the app cannot install or receive notifications.", file=sys.stderr)
+        if lan:
+            print(f"LAN (plain HTTP): {lan}; `muxtower pair --lan` shows its QR code")
     else:
         # Which address a device will use (LAN, tailnet, a proxy, a tunnel) is not knowable from here, so
         # nothing is baked into a QR code. The device opens whatever address works for it.
@@ -145,10 +185,13 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
             print("No https address yet: `muxtower expose tailscale` gives it one (any app, push notifications).\n")
         print("Open this daemon's address on the new device and enter the code. Addresses seen from here:")
         for candidate, note in candidates(
-            daemon.settings.port, daemon.settings.host, tailscale, None if extras else _lan_ip()
+            daemon.settings.port, daemon.settings.host, tailscale, None if extras or view else _lan_ip()
         ):
             print(f"  {candidate}  ({note})")
         print("\nFor a QR code, pass --url, set public_url in the config, or run `muxtower expose tailscale`.")
+    if view and not view.plan.open:
+        for line in _lan_off_here(view):
+            print(line)
     if extras:
         try:
             available = lan_addresses()

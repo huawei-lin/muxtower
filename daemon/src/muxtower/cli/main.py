@@ -180,6 +180,7 @@ def main(argv: list[str] | None = None) -> None:
     pair = sub.add_parser("pair", help="add a device: QR code + one-time code")
     pair.add_argument("--url", help="address the device reaches this daemon at")
     pair.add_argument("--app", help="hosted app URL to open instead of the daemon's own UI")
+    pair.add_argument("--lan", action="store_true", help="a QR code for the LAN address (`muxtower expose lan`)")
     pair.add_argument("--revoke", metavar="NAME", help="revoke a paired device instead")
     pair.add_argument("--join", metavar="HUB", help="join this daemon to a hub as a node, e.g. https://hub.example")
     pair.add_argument("--code", help="with --join: a pairing code made on the hub (`muxtower pair` there)")
