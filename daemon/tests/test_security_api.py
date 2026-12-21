@@ -2,7 +2,9 @@
 incidents. Made-up addresses and names."""
 
 import asyncio
+import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -10,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.nodes.session import LinkSession
 from muxtower.security.models import AddressKind, FailureKind
 from muxtower.security.tracker import Address, Tracker
 
@@ -77,11 +80,12 @@ def test_a_wrong_waiter_key_counts(app: FastAPI, client: TestClient) -> None:
     assert ok.status_code == 200 and app.state.incidents.tracker.counted == 1
 
 
-def _node_told(n: int, incident_id: int = 5) -> list[dict[str, Any]]:
+def _node_told(n: int, incident_id: int = 5, addresses: int = 1) -> list[dict[str, Any]]:
     tracker = Tracker()
     at = datetime.now(UTC)
-    for _ in range(n):
-        tracker.failed(FailureKind.PAIR_CODE, Address("198.51.100.4", AddressKind.INTERNET), at)
+    for i in range(n):
+        address = Address(f"198.51.100.{4 + i % addresses}", AddressKind.INTERNET)
+        tracker.failed(FailureKind.PAIR_CODE, address, at)
     snap = tracker.snapshot(at)
     assert snap is not None
     return [snap.model_copy(update={"incident_id": incident_id}).model_dump(mode="json")]
@@ -111,11 +115,25 @@ def test_a_hub_tells_the_owner_of_a_nodes_incident_once_per_step(app: FastAPI, a
     assert len(items) == 1 and items[0]["security"]["daemon"] == "build-box"
 
 
+def test_a_nodes_summary_is_kept_to_eight_addresses_on_the_hub(app: FastAPI, auth: dict[str, str]) -> None:
+    app.state.push.notify_inbox = lambda title, body, item: 1
+    told = _node_told(24, addresses=12)
+    assert len(told[0]["addresses"]) == 12  # a node that sends more than a summary holds
+
+    async def hear() -> None:
+        app.state.nodes.on_event("build-box", "security", told)
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if not [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]:
+                return
+
+    asyncio.run(hear())
+    items = TestClient(app).get("/v1/inbox", headers=auth).json()["items"]
+    assert len(items) == 1 and len(items[0]["security"]["addresses"]) == 8
+    assert items[0]["security"]["addresses_distinct"] == 12
+
+
 def test_a_node_sends_its_incidents_on_every_link_and_when_they_change(app: FastAPI, client: TestClient) -> None:
-    from types import SimpleNamespace
-
-    from muxtower.nodes.session import LinkSession
-
     sent: list[str] = []
 
     async def send(frame: str) -> None:
@@ -131,7 +149,5 @@ def test_a_node_sends_its_incidents_on_every_link_and_when_they_change(app: Fast
     assert sent == ['{"event": "security", "data": []}']  # on every link, even with nothing to tell
     _incident(app, client)
     asyncio.run(run_a_while())
-    import json
-
     told = json.loads(sent[-1])
     assert told["event"] == "security" and told["data"][0]["attempts"] == 12

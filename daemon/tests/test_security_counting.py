@@ -77,6 +77,12 @@ def test_a_wrong_pairing_code_counts_and_the_limiters_429_does_not(
     assert kinds == [FailureKind.PAIR_CODE] * 10
 
 
+def test_a_wrong_node_claim_code_counts_as_a_pairing_code(client: TestClient, kinds: list[FailureKind]) -> None:
+    res = client.post("/v1/nodes/claim", json={"code": "ABCD-EFGH", "name": "build-box"})
+    assert res.status_code == 401 and res.headers["x-muxtower-auth"] == "invalid-credentials"
+    assert kinds == [FailureKind.PAIR_CODE]
+
+
 def test_mcp_session_tokens_count_and_an_unexpanded_one_does_not(client: TestClient, kinds: list[FailureKind]) -> None:
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     assert client.post("/v1/mcp", json=body, headers={"Authorization": "Bearer session.s1.wrong"}).status_code == 401

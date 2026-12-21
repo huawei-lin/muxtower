@@ -5377,7 +5377,7 @@ export interface components {
         SecurityIncident: {
             /**
              * Addresses
-             * @description at most 8, most attempts first
+             * @description every address kept, up to 64, most attempts first
              */
             addresses: components["schemas"]["AddressCount"][];
             /**

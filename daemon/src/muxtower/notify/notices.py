@@ -25,6 +25,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Protocol
 
+from pydantic import ValidationError
+
 from muxtower.errors import NotFound
 from muxtower.notify.service import NoticeSettled
 from muxtower.security.models import IncidentState, IncidentSummary
@@ -83,7 +85,10 @@ def inbox(item: Callable[[int], InboxRow], clock: Callable[[], float] = time.tim
         if row.status == "done":
             return True
         if row.security_json is not None:  # rewritten in place: its writes settle nothing
-            incident = IncidentSummary.model_validate_json(row.security_json)  # one that cannot be read: not settled
+            try:
+                incident = IncidentSummary.model_validate_json(row.security_json)
+            except ValidationError:  # written by another version: kept, never raised into the push dispatcher
+                return False
             return incident.state is IncidentState.CLOSED and clock() - shown_at >= TRIGGER_NEWS_SECONDS
         return row.due_fired_at is None or row.updated_at.timestamp() > shown_at
 

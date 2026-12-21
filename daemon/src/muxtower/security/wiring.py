@@ -16,7 +16,7 @@ from muxtower.infra.db import Database
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.hub import Nodes
 from muxtower.security.events import SecurityEventLog
-from muxtower.security.models import IncidentSummary
+from muxtower.security.models import SUMMARY_ADDRESSES, IncidentSummary
 from muxtower.security.notices import IncidentNotices
 from muxtower.security.service import IncidentService
 from muxtower.security.store import IncidentStore
@@ -45,7 +45,10 @@ class NodeIncidents:
             logger.warning("node %s sent a security event that could not be read", name)
             return
         with self._pending:
-            self._latest[name] = [s.model_copy(update={"daemon": name}) for s in told]
+            # A summary is the top SUMMARY_ADDRESSES, whatever a node sends: kept so in the hub's Todo item.
+            self._latest[name] = [
+                s.model_copy(update={"daemon": name, "addresses": s.addresses[:SUMMARY_ADDRESSES]}) for s in told
+            ]
         task = asyncio.create_task(asyncio.to_thread(self.tell))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

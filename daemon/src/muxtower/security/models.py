@@ -97,6 +97,9 @@ class IncidentSummary(BaseModel):
 class SecurityIncident(IncidentSummary):
     """An incident in full: every address kept (up to 64) and the attempts by kind."""
 
+    addresses: list[AddressCount] = Field(
+        description=f"every address kept, up to {KEPT_ADDRESSES}, most attempts first"
+    )
     by_kind: list[KindCount]
 
 

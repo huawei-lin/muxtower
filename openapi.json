@@ -5999,7 +5999,7 @@
         "description": "An incident in full: every address kept (up to 64) and the attempts by kind.",
         "properties": {
           "addresses": {
-            "description": "at most 8, most attempts first",
+            "description": "every address kept, up to 64, most attempts first",
             "items": {
               "$ref": "#/components/schemas/AddressCount"
             },

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from muxtower.inbox.models import InboxStatus
-from muxtower.inbox.store import InboxStore
+from muxtower.inbox.store import InboxStore, Row
 from muxtower.inbox.system import SystemItems, summary_of
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
@@ -273,3 +273,17 @@ def test_the_todo_item_carries_the_top_eight_addresses_and_the_history_all(world
     assert summary.addresses[0].address == "198.51.100.11" and summary.addresses[0].attempts == 12
     stored = world.store.get(1)
     assert stored is not None and len(stored.addresses) == 12
+
+
+def test_an_unreadable_incident_on_an_item_never_breaks_settling(world: World) -> None:
+    """Junk in `security_json` (another version's): that item's push stays; the others settle as before."""
+    now = datetime.now(UTC)
+    junk = world.inbox.add(Row(0, "junk", None, InboxStatus.OPEN, now, now, None, 0, 1, security_json='{"nope": 1'))
+    done = world.inbox.add(Row(0, "plain", None, InboxStatus.DONE, now, now, now, 0, 1))
+    reminded = world.inbox.add(Row(0, "due", None, InboxStatus.OPEN, now, now, None, 0, 1, due_fired_at=now))
+    settled = notices.inbox(world.inbox.get)
+    shown = now.timestamp() + 1
+    assert settled(str(junk.id), shown) is False
+    assert settled(str(done.id), shown) is True
+    assert settled(str(reminded.id), shown) is False
+    assert settled(str(reminded.id), now.timestamp() - 1) is True  # written after it was shown
