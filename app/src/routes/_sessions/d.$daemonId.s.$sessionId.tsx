@@ -16,7 +16,8 @@ import { Segmented } from '@/components/ui/segmented'
 import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { useContainSelection } from '@/components/ui/use-contain-selection'
-import { PendingActionCard } from '@/features/approval/components/pending-action-card'
+import { StatusIcon } from '@/components/ui/status-icon'
+import { AsideLine, DockedPrompt, promptTitle } from '@/features/approval/components/docked-prompt'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
@@ -257,6 +258,16 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     key === 'Left' && session.capabilities.left_backgrounds && !dialogShown
       ? `On an empty prompt, ← moves this conversation to the background in ${session.runtime_label || 'its agent'}. Tap again to send.`
       : null
+  // The agent's prompt: docked where the message box is while the conversation shows (or there is no terminal);
+  // with the terminal in front, it is answered there (it draws it), a line over it saying so, the key pad open
+  // and the digits going to it. "Reply" puts it aside for the message box, until the next prompt.
+  const prompt = session.needs_attention && session.pending ? session.pending : null
+  const promptId = prompt ? (prompt.request_id ?? `${prompt.kind ?? ''}:${prompt.tool_name ?? ''}:${prompt.detail ?? ''}`) : null
+  const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
+  const docked = !!prompt && !inTerminal
+  const [asideFor, setAsideFor] = useState<string | null>(null)
+  const aside = docked && writable && asideFor === promptId
+  const coversComposer = docked && !aside && !prompt.takes_text
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
   // conversation's Markdown), come in a render of their own right after, which React does in the
@@ -325,14 +336,22 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         }
       />
 
-      {(session.needs_attention && session.pending) || session.trigger_approvals?.length ? (
-        // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
+      {session.trigger_approvals?.length ? (
+        // Triggers its agent made, waiting on the owner, over both its views.
         <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
-          {session.needs_attention && session.pending ? (
-            <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
-          ) : null}
-          {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
+          <SessionTriggerApprovals daemonId={daemonId} session={session} />
         </div>
+      ) : null}
+
+      {inTerminal ? (
+        // The terminal draws the prompt: answered there with the keys (the pad opens for it). A line says so.
+        <HeaderStrip
+          icon={<StatusIcon state={session.state} />}
+          action={hasConversation ? 'Answer here' : undefined}
+          onClick={hasConversation ? () => setView('conversation') : undefined}
+        >
+          Needs you: {promptTitle(prompt, runtimeLabel(session))}
+        </HeaderStrip>
       ) : null}
 
       {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
@@ -434,6 +453,17 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
       <ReadAloudDock />
 
+      {docked && !aside ? (
+        <DockedPrompt
+          daemonId={daemonId}
+          session={session}
+          pending={prompt}
+          agent={runtimeLabel(session)}
+          onReply={writable ? () => setAsideFor(promptId) : undefined}
+        />
+      ) : null}
+      {aside ? <AsideLine session={session} pending={prompt} agent={runtimeLabel(session)} onBack={() => setAsideFor(null)} /> : null}
+
       {writable ? (
         <>
           {/* Select what the agent wrote, then Reply: it waits above the message box as a quote. */}
@@ -447,7 +477,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null,
             ]}
           />
-          <FooterBar>
+          <FooterBar className={coversComposer ? 'hidden' : undefined}>
             {dictation.error ? (
               <Banner tone="error" aligned>
                 {dictation.error}
@@ -507,6 +537,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}
+              promptKeys={inTerminal && writable ? promptId : null}
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />

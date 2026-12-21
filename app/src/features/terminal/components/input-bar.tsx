@@ -22,6 +22,7 @@ import { ImageCards } from './image-cards'
 import { AttachmentRow, FileCards } from './file-cards'
 import { AttachPickers, PanelAttach, PhotoButton, SendButton, attachChoices, type AttachRefs } from './composer-controls'
 import { KeyPad, PAD_KEYS } from './key-pad'
+import { matches, PROMPT_DIGITS } from '@/lib/shortcuts'
 import { QuoteCards } from './quote-cards'
 import { submitters } from '../draft-box'
 import { useTokenMenu, type TokenSource } from '@/components/ui/token-menu'
@@ -72,6 +73,7 @@ const PAD_OF: Record<string, string> = {
   Escape: 'Escape',
 }
 const REPEATS = new Set(['Up', 'Down', 'Left', 'Right'])
+const DIGITS = new Set<string>(PROMPT_DIGITS)
 const DRIVES = 'Keyboard drives these keys while the box is empty'
 
 /** The pad key a key press stands for, or none: one of `PAD_OF` alone, or Shift+Tab. */
@@ -117,6 +119,7 @@ function Composer({
   noteAction,
   chips,
   above,
+  promptKeys,
 }: {
   daemonId: string
   sessionId: string
@@ -143,6 +146,10 @@ function Composer({
   chips?: ReactNode
   /** Notices over the box, with its own (a tip shown once). */
   above?: ReactNode
+  /** A prompt of the agent's waits, answered in its terminal (the terminal view in front): which one (its
+   *  request, or any word that changes with it). The key pad opens once for each (closing it stays closed),
+   *  and with a computer's keyboard the digits 1–9 in the empty box go to the agent as keys (`padDigits`). */
+  promptKeys?: string | null
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -196,6 +203,11 @@ function Composer({
   // The + panel (keys; pictures on a phone): this session's while its page shows, never kept; a swipe up
   // on the composer opens it, down closes it (touch).
   const [open, setOpen] = useComposerPanel(draftKey)
+  const [padFor, setPadFor] = useState<string | null>(null)
+  if (promptKeys && promptKeys !== padFor) {
+    setPadFor(promptKeys) // once per prompt, while rendering (no effect): the pad shows with the prompt's first paint
+    if (!open) setOpen(true)
+  }
   const composer = useRef<HTMLDivElement>(null)
   usePanelSwipe(composer, open, setOpen)
   const narrow = useMediaQuery(PHONE_QUERY) // a phone's toolbar: Uploading… as its spinner alone
@@ -339,9 +351,10 @@ function Composer({
   const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
   const [held, setHeld] = useState<string | null>(null)
   const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!open || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
-    const key = padKeyOf(e)
-    return key && PAD_KEYS.includes(key) && (!keys.length || keys.includes(key)) ? key : undefined
+    if (!(open || promptKeys) || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
+    if (!open && !(promptKeys && matches('padDigits', e.nativeEvent))) return undefined
+    const key = padKeyOf(e) ?? (promptKeys && matches('padDigits', e.nativeEvent) ? e.key : undefined)
+    return key && (PAD_KEYS.includes(key) || DIGITS.has(key)) && (!keys.length || keys.includes(key)) ? key : undefined
   }
 
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

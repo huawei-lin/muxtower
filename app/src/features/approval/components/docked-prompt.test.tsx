@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest'
+import type { PendingAction } from '@/lib/api/types'
+import { promptTitle } from './docked-prompt'
+
+const base: PendingAction = { state: 'needs_permission', tool_name: null, detail: null, recommended: null, questions: [], options: [] }
+const q = (header: string | null) => ({ question: 'Which?', header, multi_select: false, options: [{ label: 'A' }] })
+
+it('says what a prompt asks in a few words, for its line', () => {
+  expect(promptTitle({ ...base, tool_name: 'Bash' })).toBe('Allow Bash?')
+  expect(promptTitle(base)).toBe('A choice to make')
+  expect(promptTitle({ ...base, questions: [q('Retry policy')] })).toBe('Retry policy')
+  expect(promptTitle({ ...base, questions: [q(null)] })).toBe('A question')
+  expect(promptTitle({ ...base, questions: [q('A'), q('B'), q('C')] })).toBe('3 questions')
+  expect(promptTitle({ ...base, kind: 'peer_message', sender: 'builder-7' })).toBe('Message from builder-7')
+  expect(promptTitle({ ...base, kind: 'dialog' }, 'Codex')).toBe('Waiting on a Codex dialog')
+  expect(promptTitle({ ...base, takes_text: true, login: true })).toBe('A code to type')
+})

@@ -2,11 +2,15 @@ import { Check, Send, X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
+import { OptionNumber } from '@/components/ui/prompt-sheet'
+import { cn } from '@/lib/cn'
+import { useControlSize } from '@/lib/use-control-size'
 import { DIALOG_KIND, dialogReason } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { useAnswer, useApprove, useDeny } from '../api/use-approval'
+import { usePickByNumber } from '../hooks/use-pick-by-number'
 import { QuestionForm } from './question-form'
 
 import { ink, look } from '@/components/ui/intents'
@@ -14,24 +18,33 @@ import { ink, look } from '@/components/ui/intents'
 /** What the agent is waiting for and Deny (Esc). A question the agent's hook told (AskUserQuestion) is
  *  answered from what it asked: its options' text, descriptions and mockups are never read off the screen,
  *  which draws them side by side with other things. Anything else is one button per choice on screen. */
-/** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. */
+/** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. `headed`: a line above it
+ *  already says what is asked (`PromptSheet`'s), so it does not say it again. `byNumber`: the digits 1–9 pick
+ *  its options from the page (it is the prompt in front). Each option is numbered either way. */
 export function PendingActionCard({
   daemonId,
   sessionId,
   pending,
   agent,
+  headed = false,
+  byNumber = false,
 }: {
   daemonId: string
   sessionId: string
   pending: PendingAction
   agent?: string
+  headed?: boolean
+  byNumber?: boolean
 }) {
+  const size = useControlSize()
   const approve = useApprove(daemonId, sessionId, pending.request_id)
   const answer = useAnswer(daemonId, sessionId, pending.request_id)
   const deny = useDeny(daemonId, sessionId, pending.request_id)
   const busy = approve.isPending || answer.isPending || deny.isPending
   const error = approve.error ?? answer.error ?? deny.error
   const options = pending.options ?? []
+  const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
+  usePickByNumber(options.length, (n) => !busy && approve.mutate(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message')
     return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
   const dialog = pending.kind === DIALOG_KIND
@@ -40,12 +53,12 @@ export function PendingActionCard({
     <div className="flex flex-col gap-3">
       {dialog ? (
         <div className="flex flex-col gap-1">
-          <p className={ink.eyebrow}>{dialogReason(agent)}</p>
+          {headed ? null : <p className={ink.eyebrow}>{dialogReason(agent)}</p>}
           {pending.detail ? <p className={ink.body}>{pending.detail}</p> : null}
         </div>
-      ) : pending.tool_name || pending.detail ? (
+      ) : (pending.tool_name && !headed) || pending.detail ? (
         <div className="flex flex-col gap-1">
-          {pending.tool_name ? <p className={ink.eyebrow}>{pending.tool_name}</p> : null}
+          {pending.tool_name && !headed ? <p className={ink.eyebrow}>{pending.tool_name}</p> : null}
           {pending.detail ? (
             <pre className={`${look.panel} ${ink.codeBody} max-h-40 overflow-auto px-3 py-2 whitespace-pre-wrap`}>{pending.detail}</pre>
           ) : null}
@@ -58,28 +71,34 @@ export function PendingActionCard({
           {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
         </p>
       ) : pending.questions?.length ? (
-        <QuestionForm questions={pending.questions!} busy={busy} onSubmit={(answers) => answer.mutate(answers)} />
+        <QuestionForm questions={pending.questions!} busy={busy} byNumber={byNumber} onSubmit={(answers) => answer.mutate(answers)} />
       ) : options.length ? (
         <div className="flex flex-col gap-2">
-          {options.map((option) => (
-            <Button
-              key={option.key}
-              variant={option.key === pending.recommended ? 'approve' : 'outline'}
-              className="h-auto min-h-10 justify-start py-2 text-left whitespace-normal"
-              disabled={busy}
-              onClick={() => approve.mutate(option.key)}
-            >
-              {option.key === pending.recommended ? <Check /> : null}
-              {option.label}
-            </Button>
-          ))}
+          {options.map((option, n) => {
+            const usual = option.key === pending.recommended
+            return (
+              <Button
+                key={option.key}
+                variant={usual ? 'approve' : 'outline'}
+                size={size}
+                className={cn('h-auto justify-start py-2 text-left whitespace-normal', size === 'md' ? 'min-h-10' : 'min-h-8')}
+                disabled={busy}
+                aria-keyshortcuts={n < 9 ? String(n + 1) : undefined}
+                onClick={() => approve.mutate(option.key)}
+              >
+                <OptionNumber n={n + 1} filled={usual} />
+                <span className="min-w-0 flex-1">{option.label}</span>
+                {usual ? <Check aria-hidden /> : null}
+              </Button>
+            )
+          })}
         </div>
       ) : (
         <p className={ink.hint}>
           {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
         </p>
       )}
-      <Button variant="ghost" className="self-start" disabled={busy} onClick={() => deny.mutate()}>
+      <Button variant="ghost" size={size} className="self-start" disabled={busy} onClick={() => deny.mutate()}>
         <X /> {dialog ? 'Esc' : 'Deny (Esc)'}
       </Button>
       {error ? <Banner tone="error">{error.message}</Banner> : null}

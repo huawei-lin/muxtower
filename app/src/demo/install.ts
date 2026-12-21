@@ -10,6 +10,7 @@ import { crowd } from './scenes/crowd'
 import { DEMO_DAEMON, NODE, demoSession } from './scenes/session'
 import { respond } from './server'
 import { DemoSocket } from './socket'
+import { promptKnob } from './prompt-knob'
 import { installUploads } from './upload'
 import { type Step, World } from './world'
 
@@ -34,8 +35,14 @@ const SESSION_KNOBS: Record<string, Partial<Session>> = {
   },
 }
 
-const knobFields = (query: URLSearchParams, id: string): Partial<Session> =>
-  Object.assign({}, ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})))
+const knobFields = (query: URLSearchParams, id: string): Partial<Session> => {
+  const prompt = promptKnob(query)
+  return Object.assign(
+    {},
+    ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
+    prompt?.id === id ? prompt.fields : {},
+  )
+}
 
 /**
  * Points the app at the simulated daemon: requests and the stream socket for its address are answered

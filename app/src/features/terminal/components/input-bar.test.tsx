@@ -682,6 +682,38 @@ describe("the agent's suggested prompt", () => {
       expect(mutate).not.toHaveBeenCalled()
     })
 
+    it('a prompt answered in the terminal: the pad opens once for it, and digits in the empty box go as keys', () => {
+      device(false)
+      const { rerender } = render(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r1" />)
+      expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument() // opened for it
+      fireEvent.keyDown(box(), { key: '2' })
+      fireEvent.keyDown(box(), { key: 'ArrowDown' })
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      expect(sentKeys()).toEqual(['2', 'Down', 'Enter'])
+      fireEvent.click(screen.getByRole('button', { name: /^Hide keys/ }))
+      rerender(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r1" />)
+      expect(screen.queryByRole('toolbar', { name: 'Keys' })).toBeNull() // closed by the owner: stays closed
+      fireEvent.keyDown(box(), { key: '3' }) // the digits still go, the prompt still waits
+      expect(sentKeys()).toEqual(['2', 'Down', 'Enter', '3'])
+      rerender(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r2" />)
+      expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument() // the next prompt opens it again
+    })
+
+    it('digits are text otherwise: no prompt, text in the box, a session that takes only Escape', () => {
+      device(false)
+      const { unmount } = render(<InputBar daemonId="nas" sessionId="pad8" />)
+      openPad()
+      fireEvent.keyDown(box(), { key: '1' })
+      unmount()
+      const second = render(<InputBar daemonId="nas" sessionId="pad9" promptKeys="r1" />)
+      fireEvent.change(box(), { target: { value: 'pick ' } })
+      fireEvent.keyDown(box(), { key: '1' })
+      second.unmount()
+      render(<InputBar daemonId="nas" sessionId="pad10" promptKeys="r1" keys={['Escape']} />)
+      fireEvent.keyDown(box(), { key: '1' })
+      expect(sentKeys()).toEqual([])
+    })
+
     it('says so on the + button, on a computer', () => {
       device(false)
       render(<InputBar daemonId="nas" sessionId="pad6" />)

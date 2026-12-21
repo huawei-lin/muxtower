@@ -4,13 +4,14 @@
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { openDemo } from './demo'
+import { messageBox } from './message-box'
 import { settled } from './settled'
 
 /** A context whose main pointer is a finger (`isMobile` with `hasTouch`: `pointer: coarse`) or a mouse. */
 async function start(browser: Browser, width: number, touch: boolean, query = '', path = '/d/demo/s/web-app') {
   const page = await openDemo(browser, `${query}#${path}`, { viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(touch)
-  if (path.startsWith('/d/')) await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+  if (path.startsWith('/d/')) await messageBox(page)
   return page
 }
 

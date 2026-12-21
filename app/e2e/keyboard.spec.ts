@@ -4,6 +4,7 @@
 // made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { openDemo } from './demo'
+import { messageBox } from './message-box'
 
 const WIDTH = 360
 const KEYBOARD_UP = 520
@@ -19,7 +20,7 @@ let scene = SCENES[0]!
 
 async function conversation(browser: Browser, height: number) {
   const page = await openDemo(browser, scene.path, { viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+  await messageBox(page)
   if (scene.pick) await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()

@@ -82,7 +82,8 @@ describe('a session waiting on a Claude Code dialog', () => {
     )
     expect(screen.getByText('Waiting on a Claude Code dialog')).toBeInTheDocument()
     expect(screen.getByText('Resume this conversation?')).toBeInTheDocument()
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Resume', 'Start a new conversation', 'Esc'])
+    // Each choice numbered, as on screen (its digit picks it where the prompt is docked).
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['1Resume', '2Start a new conversation', 'Esc'])
   })
 
   it('without choices on screen, points at the screen', () => {

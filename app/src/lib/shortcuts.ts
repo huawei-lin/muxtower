@@ -77,6 +77,10 @@ const MENU_LABEL: Record<keyof typeof MENU_KEYS, string> = {
 export const CHIP_MENU_KEYS = { edit: 'e', delete: 'x', moreTeams: 'm' } as const
 export const CHIP_TEAM_KEYS = ['1', '2', '3', '4', '5', '6'] as const
 
+/** The digits a waiting prompt's options are picked by (its first nine), in the conversation's prompt sheet
+ *  and, as keys to the agent, from the terminal's message box. */
+export const PROMPT_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
+
 const letter = (l: string): Chord => ({ code: `Key${l.toUpperCase()}` })
 
 export const SHORTCUTS = {
@@ -109,6 +113,16 @@ export const SHORTCUTS = {
       { code: 'Escape' },
       { code: 'Tab', shift: true },
     ],
+  },
+  padDigits: {
+    area: 'composer',
+    label: 'A prompt waiting, in the terminal, the box empty: its option by number, to the agent',
+    keys: PROMPT_DIGITS.map((d) => ({ char: d })),
+  },
+  promptPick: {
+    area: 'session',
+    label: 'A prompt waiting under the conversation: pick its option by number',
+    keys: PROMPT_DIGITS.map((d) => ({ char: d })),
   },
   mention: { area: 'composer', label: 'Mention a session', keys: [{ char: '@' }] },
   chipBack: { area: 'list', label: 'Previous chip', keys: [{ char: '[' }] },

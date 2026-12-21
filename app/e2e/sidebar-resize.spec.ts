@@ -3,6 +3,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
 import { openDemo } from './demo'
+import { messageBox } from './message-box'
 
 async function dragBy(page: Page, handle: Locator, dx: number) {
   const box = (await handle.boundingBox())!
@@ -17,7 +18,7 @@ async function dragBy(page: Page, handle: Locator, dx: number) {
 test('desktop 1440: drag sidebar and session list widths, persist to storage, double-click resets', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openDemo(page, '#/d/demo/s/web-app')
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+  await messageBox(page)
 
   const nav = page.getByRole('complementary', { name: 'Navigation' })
   const list = page.locator('section[aria-label="Sessions"]').first()
@@ -53,6 +54,7 @@ test('desktop 1440: drag sidebar and session list widths, persist to storage, do
 test('the keyboard and an abandoned drag announce the rendered width, also when clamped', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openDemo(page, '#/d/demo/s/web-app')
+  await messageBox(page) // the keys under it, later
   const handle = page.getByRole('separator', { name: 'Resize session list' })
   const list = page.locator('section[aria-label="Sessions"]').first()
   const width = async (px: number) => {
@@ -150,6 +152,7 @@ test('phone 390: no resize handles shown when panes are not docked', async ({ br
 
 test('the docked touch divider leaves every key reachable at the narrowest split', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 768, height: 844 }, hasTouch: true, isMobile: true })
+  await messageBox(page)
   await page.getByRole('button', { name: /^Show keys/ }).tap()
   const keys = page.getByRole('toolbar', { name: 'Keys' })
   await expect(keys).toBeVisible()
