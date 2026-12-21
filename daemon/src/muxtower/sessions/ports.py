@@ -155,6 +155,11 @@ class PaneAgentLookup(Protocol):
 
 
 @runtime_checkable
+class GoalLookup(Protocol):
+    def goal_for(self, transcript: str) -> str | None: ...
+
+
+@runtime_checkable
 class TranscriptLookup(Protocol):
     """A transcript found by conversation id, including agents without remote bridges."""
 

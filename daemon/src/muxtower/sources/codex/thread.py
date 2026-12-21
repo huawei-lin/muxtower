@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from muxtower.agents.codex.goals import goal_label
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.sessions.models import (
     Capabilities,
@@ -42,6 +43,14 @@ class CodexThread:
     turn_id: str | None = None  # the turn in flight
     requests: dict[str, Message] = field(default_factory=dict)  # waiting on the owner, oldest first
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    goal: str | None = None
+
+    def set_goal(self, value: object) -> None:
+        self.goal = (
+            goal_label(value.get("status"), value.get("objective"))
+            if isinstance(value, dict) and value.get("threadId") == self.id
+            else None
+        )
 
     @property
     def id(self) -> str:
@@ -53,6 +62,7 @@ class CodexThread:
     def take(self, raw: dict[str, Any], turns: list[Any]) -> None:
         """What a start or resume says about it, with the turns it already has."""
         self.raw = raw
+        self.set_goal(raw.get("goal"))
         status = raw.get("status")
         self.status = status if isinstance(status, dict) else {}
         for turn in turns:
@@ -85,6 +95,11 @@ def apply(thread: CodexThread, message: Message) -> Applied:
     """A message about `thread` from the app-server: a request waiting on the owner, or news."""
     result = Applied(changed=True)
     params, method = message.params, message.method
+    if method in ("thread/goal/updated", "thread/goal/cleared"):
+        # Budget ticks alone are not conversation activity.
+        previous = thread.goal
+        thread.set_goal(params.get("goal") if method == "thread/goal/updated" else None)
+        return Applied(changed=thread.goal != previous)
     thread.updated_at = datetime.now(UTC)
     if message.id is not None and (method in APPROVALS or method in QUESTIONS):
         thread.requests[str(message.id)] = message
@@ -164,6 +179,7 @@ def to_session(thread: CodexThread, shared: bool = False) -> Session:
         pending = PendingAction(state=state, detail="Waiting where it runs: it asked before muxtower joined")
     return Session(
         id=thread.id,
+        goal=thread.goal,
         name=str(name)[:80],
         runtime=RUNTIME,
         cwd=str(raw.get("cwd") or ""),

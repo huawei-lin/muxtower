@@ -451,3 +451,51 @@ def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None
             assert tmux.pane_info(ref) == dead
     finally:
         _drop(socket)
+
+
+@pytest.mark.parametrize("width", [46, 150])
+def test_goal_and_timer_in_terminal_status_only(width: int) -> None:
+    from muxtower.runtimes.spec import load_runtimes
+
+    socket = f"mxt-goal-{uuid.uuid4().hex[:8]}"
+    runtime = load_runtimes(None)["antigravity"]
+    rule = "─" * (width - 2)
+    screen = (
+        "  ● Goal: Past\n  ● 1m timer running\n"
+        f"{rule}\n> /goal paused\n{rule}\n"
+        "  ● \x1b[1mGoal: Build “版本” µ∆√\x1b[0m\n  ● [10:05:45] 16m timer running\n"
+        f"{rule}\n? for shortcuts"
+    )
+    cmd = ["tmux", "-L", socket]
+    try:
+        subprocess.run(
+            [
+                *cmd,
+                "-f",
+                "/dev/null",
+                "new-session",
+                "-d",
+                "-x",
+                str(width),
+                "-y",
+                "20",
+                "--",
+                "sh",
+                "-c",
+                'printf "%s" "$1"; exec sleep 15',
+                "sh",
+                screen,
+            ],
+            check=True,
+        )
+        deadline = time.monotonic() + 5
+        while True:
+            capture = subprocess.check_output([*cmd, "capture-pane", "-p"], text=True)
+            if "? for shortcuts" in capture:
+                break
+            assert time.monotonic() < deadline, capture
+            time.sleep(0.05)
+        assert runtime.footer_status(capture) == ("Build “版本” µ∆√", None)
+        assert runtime.background_tasks_of(capture) == ["[10:05:45] 16m timer running"]
+    finally:
+        _drop(socket)

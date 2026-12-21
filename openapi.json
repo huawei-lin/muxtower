@@ -5465,6 +5465,14 @@
             "title": "Auto Read",
             "type": "boolean"
           },
+          "background_tasks": {
+            "description": "running background tasks, timers, shells, or subagents currently shown in the terminal's status area, surfaced in the conversation view",
+            "items": {
+              "type": "string"
+            },
+            "title": "Background Tasks",
+            "type": "array"
+          },
           "can_auto_approve": {
             "title": "Can Auto Approve",
             "type": "boolean"
@@ -5576,6 +5584,18 @@
               }
             ],
             "description": "its folder's repository; null outside one, or elsewhere"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "current session goal or its visible status, for display only",
+            "title": "Goal"
           },
           "held_inputs": {
             "description": "the owner's messages held for a dialog",

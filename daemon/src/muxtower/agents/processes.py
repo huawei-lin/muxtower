@@ -6,6 +6,7 @@ from muxtower.sessions.naming import AgentName
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
     ConversationLookup,
+    GoalLookup,
     PaneAgentLookup,
     PaneThreads,
     ScopedProcesses,
@@ -59,6 +60,12 @@ class AgentProcesses:
 
     def stamp(self) -> object:
         return tuple(p.stamp() for p in self._conversations())
+
+    def goal_for(self, transcript: str) -> str | None:
+        for plugin in self.plugins:
+            if isinstance(plugin, GoalLookup) and (goal := plugin.goal_for(transcript)):
+                return goal
+        return None
 
     def transcript_for(self, agent_id: str) -> str | None:
         return next(

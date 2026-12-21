@@ -27,6 +27,7 @@ from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
+    GoalLookup,
     PaneAgentLookup,
     PaneThreads,
     ScopedProcesses,
@@ -248,7 +249,10 @@ class Monitor(Reconciler):
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
-            since = previous.since if previous and previous.classification.state == classification.state else now
+            if previous is None and classification.rule is None and pane and pane.activity:
+                since = now - max(0.0, wall - pane.activity)
+            else:
+                since = previous.since if previous and previous.classification.state == classification.state else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
@@ -325,6 +329,9 @@ class Monitor(Reconciler):
                 if live.shared:
                     classification = Classification(AgentState.UNKNOWN, None)
                 live.screen = ScreenState(classification, text, since, ansi, dialog_authoritative=local)
+                background_tasks = runtime.background_tasks_of(text) if runtime and not live.shared else []
+                if background_tasks != live.background_tasks:
+                    live.background_tasks, result.sessions_changed = background_tasks, True
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.
@@ -395,6 +402,12 @@ class Monitor(Reconciler):
                 if agent_id_of(hook_transcript, key) != live.main_thread:
                     hook_transcript = None
             transcript = newest(hook_transcript, named)
+            goal, timer = runtime.footer_status(text) if runtime and not live.shared else (None, None)
+            if transcript and not live.conflict and isinstance(processes, GoalLookup):
+                goal = processes.goal_for(transcript) or goal
+            if (goal, timer) != (live.goal, live.timer):
+                live.goal, live.timer = goal, timer
+                result.sessions_changed = True
             if transcript != live.transcript and named and transcript != named:
                 logger.info("session %s: following %s, written to since %s", record.id, transcript, named)
             if origin != live.title_origin:

@@ -59,6 +59,8 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None) -> 
             "matched_rule": None,
             "needs_attention": False,
             "queue": Queue.NONE,
+            "background_tasks": [],
+            "goal": None,
             "held_inputs": [],
             "pending": None,
             "auto_approve": False,

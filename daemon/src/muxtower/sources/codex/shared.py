@@ -140,6 +140,7 @@ class SharedCodexSource(CodexSource):
                 logger.debug("codex thread %s cannot be joined yet: %s", thread_id, exc)
                 self._failed[thread_id] = now
                 continue
+            self._load_goal(thread_id, raw)
             with self._lock:
                 thread = self._adopt(raw, list(raw.get("turns") or []))
                 thread.updated_at = when(raw.get("updatedAt"))

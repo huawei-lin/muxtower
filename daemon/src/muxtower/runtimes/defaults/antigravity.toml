@@ -25,6 +25,13 @@ busy_stale_seconds = 20
 prompt = '^(?:─{8,} *\n>|>(?=[^\n]*\n─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
 prompt_last_lines = 1000
 
+[background_tasks]
+goal = '^[ \t]*[●⏺○]?[ \t]*Goal:[ \t]+(\S.*)$'
+require_prompt = true
+lines = [
+  '^[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+((?:\[\d{2}:\d{2}:\d{2}\][ \t]+)?[0-9hms. ]+[ \t]+timer[ \t]+running)[ \t]*$',
+]
+
 [menu]
 cursor = ">"
 rule_only = true

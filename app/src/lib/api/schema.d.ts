@@ -4959,6 +4959,11 @@ export interface components {
              * @default false
              */
             auto_read: boolean;
+            /**
+             * Background Tasks
+             * @description running background tasks, timers, shells, or subagents currently shown in the terminal's status area, surfaced in the conversation view
+             */
+            background_tasks?: string[];
             /** Can Auto Approve */
             can_auto_approve: boolean;
             capabilities: components["schemas"]["Capabilities"];
@@ -5003,6 +5008,11 @@ export interface components {
             fresh_start?: components["schemas"]["FreshStartPhase"] | null;
             /** @description its folder's repository; null outside one, or elsewhere */
             git?: components["schemas"]["GitPlace"] | null;
+            /**
+             * Goal
+             * @description current session goal or its visible status, for display only
+             */
+            goal?: string | null;
             /**
              * Held Inputs
              * @description the owner's messages held for a dialog

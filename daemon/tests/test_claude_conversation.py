@@ -79,3 +79,66 @@ def test_the_desktop_app_s_next_step_box_offers_its_replies_until_the_owner_writ
     assert reply.kind == K.REPLY  # no tool item for the box itself
     (answered_step, _) = b.feed([user(4, "Start on a branch.")])
     assert (answered_step.seq, answered_step.status) == (step.seq, "answered")
+
+
+def test_remote_control_background_tasks_keep_session_busy_until_cleared() -> None:
+    from muxtower.claude_conversation import RawEvent
+    from muxtower.runtimes.models import AgentState
+    from muxtower.sources.remote_control.view import RcSession, to_session
+
+    rc = RcSession(raw={"id": "rc-1", "title": "Training", "worker_status": "idle"})
+    rc.builder.feed(
+        [
+            RawEvent(
+                seq=1,
+                created_at="2026-12-15T16:00:00Z",
+                source="worker",
+                payload={
+                    "type": "system",
+                    "subtype": "background_tasks_changed",
+                    "tasks": [
+                        {"task_id": "t1", "description": "1 shell", "status": "running"},
+                        {"task_id": "t2", "description": "1 monitor", "status": "running"},
+                        {"task_id": "t3", "description": "done job", "status": "completed"},
+                    ],
+                },
+            )
+        ]
+    )
+    view = to_session(rc, {})
+    assert view.background_tasks == ["1 shell", "1 monitor"]
+    assert view.state == AgentState.BUSY
+
+    # Individual task_started / task_updated / task_notification events update the running set too.
+    rc.builder.feed(
+        [
+            RawEvent(
+                seq=2,
+                created_at="2026-12-15T16:01:00Z",
+                source="worker",
+                payload={"type": "system", "subtype": "task_started", "task_id": "t4", "description": "eval job"},
+            ),
+            RawEvent(
+                seq=3,
+                created_at="2026-12-15T16:02:00Z",
+                source="worker",
+                payload={"type": "system", "subtype": "task_notification", "task_id": "t1", "status": "completed"},
+            ),
+        ]
+    )
+    assert rc.builder.background_tasks == ["1 monitor", "eval job"]
+
+    # When background_tasks_changed reports an empty list, RC settles back to IDLE.
+    rc.builder.feed(
+        [
+            RawEvent(
+                seq=4,
+                created_at="2026-12-15T16:05:00Z",
+                source="worker",
+                payload={"type": "system", "subtype": "background_tasks_changed", "tasks": []},
+            )
+        ]
+    )
+    done = to_session(rc, {})
+    assert done.background_tasks == []
+    assert done.state == AgentState.IDLE

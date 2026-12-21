@@ -100,11 +100,12 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
     raw, detail = rc.raw, rc.detail
     pending = pending_action(rc)
     worker = raw.get("worker_status")
+    background_tasks = rc.builder.background_tasks
     if pending is not None:
         state = pending.state
     elif worker == "requires_action":
         state = AgentState.NEEDS_PERMISSION
-    elif worker == "running":
+    elif worker == "running" or background_tasks:
         state = AgentState.BUSY
     else:
         state = AgentState.IDLE
@@ -146,6 +147,7 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
         matched_rule=None,
         needs_attention=state in ATTENTION_STATES,
         pending=pending,
+        background_tasks=background_tasks,
         last_message=rc.builder.last_reply,
         unanswered=end.unanswered if (end := rc.builder.turn_end) else None,
         auto_approve=False,

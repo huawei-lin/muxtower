@@ -397,6 +397,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     waiting={waitingNote(session)}
                     onSendAgain={writable ? reply : undefined}
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
+                    goal={session.goal}
+                    backgroundTasks={session.background_tasks}
                     source={{ daemonId, sessionId: session.id }}
                     working={session.state === 'busy'}
                     loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone

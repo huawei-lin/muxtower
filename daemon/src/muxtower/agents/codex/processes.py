@@ -17,10 +17,13 @@ recently active. Two Codex in one folder that have scrolled their first messages
 
 import os
 import re
+import sqlite3
 import time
+from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 
+from muxtower.agents.codex.goals import goal_label
 from muxtower.agents.codex.metadata import classify, indexed, managed_path, query, rollout_parent
 from muxtower.agents.home import within
 from muxtower.infra.file_version import FileVersion
@@ -228,6 +231,23 @@ class CodexProcesses:
         row = next(iter(self._query("SELECT name, title FROM threads WHERE id = ?", (thread[0],))), None)
         name = next((str(v).strip() for v in row or () if v and str(v).strip()), None)
         return name[:80] if name else None
+
+    def goal_for(self, transcript: str) -> str | None:
+        """The goal belongs to one thread and account. Older installs have no goal store."""
+        match = THREAD_ID.search(transcript)
+        if not match or not managed_path(str(self.home), transcript):
+            return None
+        database = self.home / "goals_1.sqlite"
+        if not database.is_file() or not within(self.home, database):
+            return None
+        try:
+            with closing(sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
+                row = db.execute(
+                    "SELECT status, substr(objective, 1, 2048) FROM thread_goals WHERE thread_id = ?", (match[1],)
+                ).fetchone()
+        except sqlite3.Error:
+            return None
+        return goal_label(*row) if row else None
 
     def transcript_for(self, agent_id: str) -> str | None:
         # A session kept before helpers were filtered may still name a child.

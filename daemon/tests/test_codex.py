@@ -362,3 +362,28 @@ def test_local_images_survive_without_a_caption(tmp_path: Path) -> None:
     line = rec("event_msg", type="user_message", message="", local_images=[path])
     (old,) = RolloutBuilder().feed_lines([line.encode()])
     assert not old.text and old.media[0].path == path
+
+
+def test_goal_follows_the_current_rollout_only(tmp_path: Path) -> None:
+    codex = CodexProcesses(tmp_path, binary="codex")
+    readers = AgentProcesses([codex])
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    path = sessions / f"rollout-now-{THREAD}.jsonl"
+    path.touch()
+    assert readers.goal_for(str(path)) is None
+    objective = '检查“中英”‘引号’，µ∆√…· 🛠️👨‍👩‍👧\r\n/model\t"ok" $(echo hi);'
+    with closing(sqlite3.connect(tmp_path / "goals_1.sqlite")) as db:
+        db.execute("CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY, objective TEXT, status TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES(?, ?, 'active')", (THREAD, objective))
+        db.commit()
+        assert readers.goal_for(str(path)) == " ".join(objective.split())
+        assert readers.goal_for(str(tmp_path / path.name)) is None
+        assert readers.goal_for(str(sessions / "other.jsonl")) is None
+        db.execute("UPDATE thread_goals SET status='usage_limited', objective=?", ("x" * 2000,))
+        db.commit()
+        label = readers.goal_for(str(path))
+        assert label and label.startswith("Usage limited · ") and len(label) <= 512
+        db.execute("UPDATE thread_goals SET status='complete'")
+        db.commit()
+        assert readers.goal_for(str(path)) is None
