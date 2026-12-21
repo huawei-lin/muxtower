@@ -762,6 +762,54 @@ def test_real_tmux_tui_fork_command_and_unicode_prompt(tmp_path: Path) -> None:
         'state = "idle"\n'
         'pattern = "\\\\? for shortcuts"\n'
         "last_lines = 5\n",
+
+
+def test_antigravity_approval_detected_with_user_history_in_real_tmux(tmp_path: Path) -> None:
+    """Real-tmux verification: an Antigravity approval dialog below a `> ` user message (including
+    sandbox bypass and wrapped choices) transitions the session to needs_permission and approves via keys."""
+    import sys
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    script = tmp_path / "fake_agy.py"
+    script.write_text(
+        "import sys, termios, tty\n"
+        "screen = (\n"
+        "    '> 请帮我 fetch origin\\n\\n'\n"
+        "    'Command\\n' + '─' * 40 + '\\n\\n'\n"
+        "    'Requesting permission for:\\n   git fetch origin\\n\\n'\n"
+        "    '🔓 Allow sandbox bypass for command execution?\\n'\n"
+        "    '> 1. Yes, run command\\n'\n"
+        "    '  2. Yes, and always allow in this conversation for commands that start with\\n'\n"
+        "    \"     'git fetch'\\n\"\n"
+        "    '  3. No, cancel\\n\\n'\n"
+        "    '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\\n'\n"
+        "    'esc to cancel                                   Gemini · high'\n"
+        ")\n"
+        "sys.stdout.write('\\x1b[2J\\x1b[H' + screen)\n"
+        "sys.stdout.flush()\n"
+        "fd = sys.stdin.fileno()\n"
+        "old = termios.tcgetattr(fd)\n"
+        "try:\n"
+        "    tty.setraw(fd)\n"
+        "    buf = b''\n"
+        "    while True:\n"
+        "        ch = sys.stdin.buffer.read(1)\n"
+        "        if not ch:\n"
+        "            break\n"
+        "        buf += ch\n"
+        "        if b'\\r' in buf:\n"
+        "            break\n"
+        "finally:\n"
+        "    termios.tcsetattr(fd, termios.TCSADRAIN, old)\n"
+        "sys.stdout.write('\\x1b[2J\\x1b[HAPPROVED:' + repr(buf) + '\\n>\\n' + '─' * 20 + '\\n? for shortcuts\\n')\n"
+        "sys.stdout.flush()\n"
+        "import time; time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    (runtimes / "antigravity.toml").write_text(
+        f'name = "antigravity"\nbinary = "{sys.executable}"\n',
         encoding="utf-8",
     )
     settings = load_settings(
@@ -777,6 +825,8 @@ def test_real_tmux_tui_fork_command_and_unicode_prompt(tmp_path: Path) -> None:
     )
     app = create_app(settings, run_loops=False)
     app.state.forker.poll_seconds = 0.05
+
+
     client = TestClient(app)
     _, token = app.state.tokens.create("test")
     auth = {"Authorization": f"Bearer {token}"}
@@ -975,5 +1025,41 @@ def test_idle_sleep_closes_the_real_pane_and_replays_only_the_new_message(
         assert (tmp_path / "received").read_text().splitlines() == ["new message"]
         assert (tmp_path / "launches").read_text().splitlines() == ["", "--resume kept-conversation"]
         assert not service.record(sid).sleeping
+
+
+        created = client.post(
+            "/v1/sessions",
+            json={"runtime": "antigravity", "cwd": str(tmp_path), "args": [str(script)]},
+            headers=auth,
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["id"]
+
+        deadline = time.monotonic() + 5
+        view = None
+        while time.monotonic() < deadline:
+            app.state.monitor.tick()
+            view = client.get(f"/v1/sessions/{sid}", headers=auth).json()
+            if view["state"] == "needs_permission":
+                break
+            time.sleep(0.1)
+        assert view is not None and view["state"] == "needs_permission", view
+        assert view["needs_attention"] is True
+        assert view["pending"]["detail"] == "Allow sandbox bypass for command execution?"
+        assert [o["key"] for o in view["pending"]["options"]] == ["1", "2", "3"]
+
+        approved = client.post(f"/v1/sessions/{sid}/approve", json={"option": "2"}, headers=auth)
+        assert approved.status_code == 200, approved.text
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            app.state.monitor.tick()
+            view = client.get(f"/v1/sessions/{sid}", headers=auth).json()
+            if view["state"] == "idle":
+                break
+            time.sleep(0.1)
+        assert view["state"] == "idle", view
+        pane_text = app.state.sessions.tmux.capture(app.state.sessions.repo.get(sid).pane) or ""
+        assert "APPROVED:" in pane_text and "\\x1b[B" in pane_text
     finally:
         _drop(socket)

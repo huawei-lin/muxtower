@@ -80,10 +80,6 @@ def test_current_dialog(
         screens.AGY_COMMAND.replace("  3.", "  2."),
         screens.AGY_EDIT.rsplit("\n", 1)[0],
         screens.AGY_TOOL + "\n" + screens.AGY_EDIT.rsplit("\n", 1)[0],
-        "> Review this\n" + screens.AGY_EDIT,
-        "> 1. Review this\n" + screens.AGY_EDIT,
-        screens.AGY_EDIT + "\n" + screens.AGY_TOOL,
-        screens.AGY_QUESTION + "\n" + screens.AGY_QUESTION,
         screens.RULE + "\n> Review this\n" + "continued\n" * 80 + screens.AGY_EDIT,
         screens.RULE + "\n> Review this\n" + screens.AGY_QUESTION + "\n" + screens.RULE,
         "Allow calling this tool?\n> 1. Yes, allow tool call\n  2. No, deny tool call",
@@ -93,6 +89,134 @@ def test_current_dialog(
 def test_no_keys_from_history_drafts_or_partial_menus(runtime: Runtime, text: str) -> None:
     assert runtime.classify(text).state not in APPROVABLE_STATES
     assert runtime.parse_menu(text) is None
+
+
+@pytest.mark.parametrize(
+    ("prefix", "capture", "state", "detail"),
+    [
+        ("> Review this\n\n", screens.AGY_EDIT, AgentState.NEEDS_PERMISSION, "Accept this file edit?"),
+        ("> 1. Run tests\n> Quoted context\n\n", screens.AGY_COMMAND, AgentState.NEEDS_PERMISSION, "Run this command?"),
+        (
+            "Summary\n" + screens.RULE + "\n> run pytest\n\n",
+            screens.AGY_COMMAND,
+            AgentState.NEEDS_PERMISSION,
+            "Run this command?",
+        ),
+        ("> Inspect MCP tool\n\n", screens.AGY_TOOL, AgentState.NEEDS_PERMISSION, "Allow calling this tool?"),
+        ("> Build it\n\n", screens.AGY_QUESTION, AgentState.NEEDS_ANSWER, "Pick a build"),
+    ],
+)
+def test_user_prompts_and_quotes_above_dialog_still_detect_approval(
+    runtime: Runtime, prefix: str, capture: str, state: AgentState, detail: str
+) -> None:
+    found = runtime.classify(prefix + capture + "\n")
+    assert (found.state, found.detail) == (state, detail)
+    assert found.menu is not None and len(found.options) >= 2
+
+
+@pytest.mark.parametrize(
+    ("heading", "choices", "expected_detail", "expected_labels"),
+    [
+        (
+            "🔓 Allow sandbox bypass for command execution?",
+            [
+                "> 1. Yes, run command",
+                "  2. Yes, and always allow in this conversation for commands that start with",
+                "     'git fetch'",
+                "  3. No, cancel",
+                "  4. No, and always deny for commands that start with 'git fetch' in this",
+                "     conversation",
+            ],
+            "Allow sandbox bypass for command execution?",
+            [
+                "Yes, run command",
+                "Yes, and always allow in this conversation for commands that start with 'git fetch'",
+                "No, cancel",
+                "No, and always deny for commands that start with 'git fetch' in this conversation",
+            ],
+        ),
+        (
+            "Allow access to this file?",
+            [
+                "> 1. Yes, allow access",
+                "  2. Yes, and always allow access to '/tmp/outside.txt' in this conversation",
+                "  3. No, deny access",
+            ],
+            "Allow access to this file?",
+            [
+                "Yes, allow access",
+                "Yes, and always allow access to '/tmp/outside.txt' in this conversation",
+                "No, deny access",
+            ],
+        ),
+        (
+            "Allow access to this URL?",
+            ["> 1. Yes, allow access", "  2. No, deny access"],
+            "Allow access to this URL?",
+            ["Yes, allow access", "No, deny access"],
+        ),
+        (
+            "Allow creation of this file?",
+            ["> 1. Yes, allow creation", "  2. No, deny creation"],
+            "Allow creation of this file?",
+            ["Yes, allow creation", "No, deny creation"],
+        ),
+        (
+            "Allow administrator elevation?",
+            ["> 1. Yes, elevate", "  2. No, deny permission"],
+            "Allow administrator elevation?",
+            ["Yes, elevate", "No, deny permission"],
+        ),
+        (
+            "Grant requested permission?",
+            ["> 1. Yes, grant permission", "  2. No, deny permission"],
+            "Grant requested permission?",
+            ["Yes, grant permission", "No, deny permission"],
+        ),
+        (
+            "Do you want to proceed?",
+            ["> 1. Yes, proceed", "  2. No, decline"],
+            "Do you want to proceed?",
+            ["Yes, proceed", "No, decline"],
+        ),
+    ],
+)
+def test_antigravity_1_6_permission_dialogs_and_wrapped_choices(
+    runtime: Runtime, heading: str, choices: list[str], expected_detail: str, expected_labels: list[str]
+) -> None:
+    screen = (
+        "> 请帮我执行这个操作\n\n"
+        + f"Requesting permission for:\n   example\n\n{heading}\n"
+        + "\n".join(choices)
+        + "\n\n  ↑/↓ Navigate · tab Amend\n"
+        + "esc to cancel                                              Gemini · high\n"
+    )
+    found = runtime.classify(screen)
+    assert (found.state, found.detail) == (AgentState.NEEDS_PERMISSION, expected_detail)
+    assert found.menu is not None and found.menu.cursor == 0
+    assert [o.label for o in found.options] == expected_labels
+
+
+def test_command_with_always_deny_and_wrapped_options(runtime: Runtime) -> None:
+    screen = (
+        "> run git push\n\n"
+        f"Command\n{screens.RULE}\n\n"
+        "Requesting permission for:\n   git push fork fix/test\n\n"
+        "Run this command?\n"
+        "> 1. Yes, run command\n"
+        "  2. Yes, and always allow in this conversation for commands that start with\n"
+        "     'git push'\n"
+        "  3. No, cancel\n"
+        "  4. No, and always deny for commands that start with 'git push' (Persist to\n"
+        "     settings.json)\n\n"
+        "  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\n"
+        "esc to cancel                                              Gemini · high\n"
+    )
+    found = runtime.classify(screen)
+    assert (found.state, found.rule, found.detail) == (AgentState.NEEDS_PERMISSION, "command", "Run this command?")
+    assert [o.key for o in found.options] == ["1", "2", "3", "4"]
+    assert found.menu is not None
+    assert [s.key for s in runtime.select_steps(found.menu, "3")] == ["Down", "Down", "Enter"]
 
 
 @pytest.mark.parametrize(

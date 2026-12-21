@@ -28,11 +28,10 @@ default_effort = "high"
 auto_approve_states = []
 busy_stale_seconds = 20
 
-# The box may have a task strip or completions below it. Also guard a wrapped draft whose
-# bottom border has yet to redraw. The queue footer exception lets us report workspace
-# trust. A retained queue still has a second ">" and requires answering in the terminal:
-# a single capture cannot tell retained history from a redraw of the queued composer.
-prompt = '^(?:─{8,} *\n>|>(?=[^\n]*\n─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
+# The box may have a task strip, completions or quota dialog below it. Also guard a wrapped draft whose
+# bottom border has yet to redraw, while never letting a horizontal rule above an older user prompt
+# shadow an active confirmation dialog at the bottom.
+prompt = '^(?:─{8,} *\n>(?=[^\n]*(?:\n(?!─{8,})[^\n]*)*(?:\n─{8,} *(?!\n *Press up to edit queued messages\n)(?:\n(?![ \t]*(?:Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 ))[^\n]*){0,20}\Z|\Z))|>(?=[^\n]*\n─{8,} *(?!\n *Press up to edit queued messages\n)(?:\n[^\n]*){0,6}\Z))'
 prompt_last_lines = 1000
 
 [background_tasks]
@@ -83,29 +82,36 @@ pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trus
 [[rules]]
 name = "file-edit"
 state = "needs_permission"
-last_lines = 6
-pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change\n[> ] 2\. No, reject this change)\n\n  ↑/↓ Navigate · f full diff\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 18
+pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Accept this file edit\?)$']
 
 [[rules]]
 name = "tool-permission"
 state = "needs_permission"
-last_lines = 10
-pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow tool call\n(?:[> ] [23]\. Yes, and always allow tool [^\n]+\n){0,2}[> ] [234]\. No, deny tool call(?:\n[> ] [3-6]\. No, and always deny tool [^\n]+){0,2})\n\n  ↑/↓ Navigate · tab Amend\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 24
+pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Allow calling this tool\?)$']
 
 [[rules]]
 name = "command"
 state = "needs_permission"
-last_lines = 8
-pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command\n(?:[> ] [23]\. Yes, and always allow [^\n]+\n){0,2}[> ] [234]\. No, cancel)\n\n  ↑/↓ Navigate · tab Amend · ctrl\+g edit/expand command\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 24
+pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Run this command\?)$']
+
+[[rules]]
+name = "permission"
+state = "needs_permission"
+last_lines = 24
+pattern = '(?m)^ *(?:🔓 *)?(?:Allow (?:creation of this file|sandbox bypass for command execution|access to this (?:file|URL)|administrator elevation)|Grant requested permission|Do you want to proceed)\?\n(?P<choices>[> ] 1\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · (?!.*tab Complete)[^\n]*esc (?:dismiss|cancel)[^\n]*\Z|(?: · (?!.*tab Complete)[^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z)'
+detail = ['(?m)^ *(?:🔓 *)?((?:Allow (?:creation of this file|sandbox bypass for command execution|access to this (?:file|URL)|administrator elevation)|Grant requested permission|Do you want to proceed)\?)$']
 
 [[rules]]
 name = "question"
 state = "needs_answer"
-last_lines = 13
-pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*){1,8})\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 20
+pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){1,8})\n\n *↑/↓ [Nn]avigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^Question 1/1: ([^\n]+)\n[> ] 1\. ']
 
 # The quota dialog draws under the input box, which stays above it. Each choice has its description on
@@ -159,6 +165,14 @@ name = "completions"
 state = "idle"
 last_lines = 18
 pattern = '(?m)^─{8,}\n(?:[> ][^\n]*\n){1,12}\n  ↑/↓ Navigate · enter Select · tab Complete\n *esc to cancel(?:  +[^\n]+)?\Z'
+
+# Catch any other Antigravity Yes/No confirmation dialog before `working` claims its `esc to cancel` footer.
+[[rules]]
+name = "permission-fallback"
+state = "needs_permission"
+last_lines = 24
+pattern = '(?m)^ *([^\n]+\?)\n(?P<choices>[> ] 1\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · (?!.*tab Complete)[^\n]*esc (?:dismiss|cancel)[^\n]*\Z|(?: · (?!.*tab Complete)[^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z)'
+detail = ['(?m)^ *([^\n]+\?)\n[> ] 1\. ']
 
 [[rules]]
 name = "working"
