@@ -346,7 +346,11 @@ async function open(page: Page, url: string, sessions: number, cpu: number, long
   if (PROFILE) await page.addInitScript(installReactProfile)
   const query = new URLSearchParams({ ...(sessions ? { sessions: String(sessions) } : {}), ...(long ? { long: String(long) } : {}) })
   await page.goto(`${url}${query.size ? `?${query}` : ''}#/d/demo/s/web-app`)
-  await expect(page.locator('textarea').first()).toBeVisible({ timeout: 30_000 })
+  // web-app waits on a question: its prompt is docked where the message box is (the box kept, hidden, so the
+  // `section:has(textarea)` the switches wait for still names the session's pane). Left as the owner finds
+  // it: nothing is clicked, before or inside the timed switches.
+  await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('section:has(textarea) header h1')).toBeVisible()
   await expect(list(page).locator('[data-row-link]').first()).toBeVisible()
   await page.waitForTimeout(1500)
   const cdp = await page.context().newCDPSession(page)

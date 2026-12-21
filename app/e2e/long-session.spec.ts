@@ -260,7 +260,13 @@ test('a long session: what grows, by area, and what is slow', async ({ page }) =
   }
   await page.addInitScript(recordInteractions)
   await page.goto(`${TARGET}${START}`)
-  await expect(page.locator('textarea').first()).toBeVisible({ timeout: 30_000 })
+  // The target's scene is not known here (another build, another session): its message box, or its agent's
+  // prompt docked in the box's place, which Reply puts aside so the box can be typed into.
+  const box = page.locator('textarea').first()
+  const docked = page.getByRole('region', { name: 'Needs you' })
+  await expect(box.or(docked).first()).toBeVisible({ timeout: 30_000 })
+  if (await docked.isVisible()) await docked.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(box).toBeVisible()
   await page.waitForTimeout(1000)
   // Every round counts the same page: the session it started on, in the view it showed then. A round ends on
   // whatever session it opened last, and the demo's are of two kinds (a terminal of some 700 elements, or a
