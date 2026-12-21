@@ -61,6 +61,7 @@ interrupt = [{ key = "Escape" }]
 option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
+  "--remote", "--remote-auth-token-env", "--env",
 ]
 # Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)'

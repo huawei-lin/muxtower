@@ -30,6 +30,7 @@ CID = "11111111-2222-4333-8444-555555555555"
         "--mode",
         "--mode=auto",
         "--mode=accept-edits",
+        "--dangerously-skip-permissions",
         "--unsafe",
         "--auto",
         "--",
@@ -97,3 +98,21 @@ def test_current_mode_and_recovered_mode_are_distinct(mode: str) -> None:
     assert after == expected and mode_of(after, config) == ("plan" if mode == "plan" else None)
     assert again.launch_args == args
     assert stored_options([], config.model_copy(update={"processes": None}), again) == args
+
+
+def test_bypass_permission_flag_is_displayed_but_never_replayed() -> None:
+    config = CONFIG.model_copy(
+        update={
+            "permission_modes": [
+                PermissionMode(id="bypass", label="Bypass permissions", args=["--dangerously-skip-permissions"])
+            ]
+        }
+    )
+    args = ["--dangerously-skip-permissions", "--model", "small"]
+    saved = stored_options([*args, "-i", "private"], config, None)
+    assert saved == args and mode_of(saved, config) == "bypass"
+    again = example_record(saved)
+    resumed = resume_args(again, config)
+    assert resumed == ["--model", "small", *config.resume, CID]
+    after = stored_options(resumed, config, again)
+    assert after == ["--model", "small"] and mode_of(after, config) is None

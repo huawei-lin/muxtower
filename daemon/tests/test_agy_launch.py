@@ -13,16 +13,30 @@ from muxtower.sessions.launch import agent_may_ask
 from tests.fakes import FakeTmux
 
 
-@pytest.mark.parametrize("mode", [None, "plan", "accept-edits", "auto"])
+@pytest.mark.parametrize(
+    ("mode", "flags"),
+    [
+        (None, []),
+        ("plan", ["--mode", "plan"]),
+        ("accept-edits", ["--mode", "accept-edits"]),
+        ("auto", ["--mode", "auto"]),
+        ("bypass", ["--dangerously-skip-permissions"]),
+    ],
+)
 def test_native_modes(
-    mode: str | None, app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+    mode: str | None,
+    flags: list[str],
+    app: FastAPI,
+    client: TestClient,
+    auth: dict[str, str],
+    tmux: FakeTmux,
+    tmp_path: Path,
 ) -> None:
     request = {"runtime": "antigravity", "permission_mode": mode, "cwd": str(tmp_path), "prompt": "Draft a list"}
     result = client.post("/v1/sessions", json=request, headers=auth)
     assert result.status_code in (200, 201)
     session = result.json()
     pane = tmux.pane(app.state.sessions.record(session["id"]).pane)
-    flags = ["--mode", mode] if mode else []
     assert pane.argv == ["agy", *flags, "--prompt-interactive=Draft a list"]
     assert session["permission_mode"] == mode
     assert not pane.sent
@@ -34,9 +48,10 @@ def test_no_implicit_escalation(client: TestClient, auth: dict[str, str]) -> Non
     choices = client.get("/v1/runtimes", headers=auth).json()
     info = next(item for item in choices if item["name"] == spec.name)
     assert info["default_mode"] == "agent"
-    assert [m["id"] for m in info["permission_modes"]] == ["plan", "accept-edits", "auto"]
+    assert [m["id"] for m in info["permission_modes"]] == ["plan", "accept-edits", "auto", "bypass"]
+    assert not info["permission_modes"][2]["dangerous"]
     assert info["permission_modes"][-1]["dangerous"]
-    for mode in ("auto", "accept-edits"):
+    for mode in ("bypass", "auto", "accept-edits"):
         with pytest.raises(Forbidden):
             agent_may_ask(spec, mode, "agent", False)
 

@@ -14,7 +14,11 @@ transcript = "agy-jsonl"
 processes = "agy"
 hooks = "agy-events"
 plan = "antigravity"
-option_values = ["--mode", "--model", "--effort"]
+option_values = [
+  "--add-dir", "--agent", "--conversation", "-r", "--resume", "--effort", "--hub-port", "-i",
+  "--prompt-interactive", "--input-format", "--json-schema", "--log-file", "--mode", "--model",
+  "--output-format", "--print-timeout", "--project", "--settings",
+]
 auto_approve_states = []
 busy_stale_seconds = 20
 
@@ -163,4 +167,9 @@ args = ["--mode", "accept-edits"]
 id = "auto"
 label = "Auto (requires sandbox)"
 args = ["--mode", "auto"]
+
+[[permission_modes]]
+id = "bypass"
+label = "Bypass permissions"
+args = ["--dangerously-skip-permissions"]
 dangerous = true

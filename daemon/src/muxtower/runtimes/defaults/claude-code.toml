@@ -55,10 +55,12 @@ paste_is_one_prompt = true
 agent_slash_commands = ["clear", "compact", "context", "cost", "usage"]
 left_backgrounds = true
 option_values = [
-  "--model", "--fallback-model", "--permission-mode", "--settings", "--setting-sources", "--mcp-config",
-  "--append-system-prompt", "--append-system-prompt-file", "--system-prompt", "--system-prompt-file",
-  "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--add-dir", "--agent",
-  "--agents", "--remote-control", "--resume", "-r", "--session-id", "--plugin-dir", "--betas", "-n", "--name",
+  "--model", "--fallback-model", "--effort", "--permission-mode", "--permission-prompts", "--settings",
+  "--setting-sources", "--mcp-config", "--append-system-prompt", "--append-system-prompt-file", "--system-prompt",
+  "--system-prompt-file", "--system-prompt-snapshot", "--allowedTools", "--allowed-tools", "--disallowedTools",
+  "--disallowed-tools", "--tools", "--add-dir", "--agent", "--agents", "--autocompact", "--debug-file",
+  "--environment", "--file", "--max-budget-usd", "--remote-control", "--remote-control-session-name-prefix",
+  "--resume", "-r", "--session-id", "--plugin-dir", "--plugin-url", "--betas", "-n", "--name",
 ]
 # Its name in muxtower is its name in Claude Code too (the prompt box, /resume, claude.ai's Remote Control
 # list, which takes it from there): `--name`, unless the arguments give one.
