@@ -4,7 +4,8 @@ import { ConfirmDialog, type ConfirmWeight } from '@/components/ui/confirm-dialo
 import type { Session } from '@/lib/api/types'
 import { useArchiveSession, useTerminateSession } from '../api/use-session-mutations'
 import { useHideSession } from '../api/use-session-marks'
-import { inDesktopApp, statusOf } from '../model/facets'
+import { inDesktopApp } from '../model/facets'
+import { needsYou } from '@/lib/needs-you'
 import { runtimeLabel } from '@/lib/agent-state'
 
 /** The confirmations of a session's actions (`session-actions.tsx`). */
@@ -69,12 +70,11 @@ function archiveEffect(session: Session): string {
 }
 
 /** What a session is in the middle of, said before archiving it: working, or waiting on a question or an
- *  approval (`statusOf`, as the list says it); null when idle (or anything else), or nothing runs any more. */
+ *  approval; null when idle (or anything else), or nothing runs any more. */
 function midTask(session: Session): string | null {
   if (session.interrupted_at) return null
-  const status = statusOf(session)
-  if (status === 'working') return 'is working'
-  if (status === 'needs') return 'is waiting on you'
+  if (needsYou(session)) return 'is waiting on you'
+  if (session.state === 'busy') return 'is working'
   return null
 }
 

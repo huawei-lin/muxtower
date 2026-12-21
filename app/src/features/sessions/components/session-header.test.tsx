@@ -56,6 +56,15 @@ function renderHeader(session: Session, daemonId = 'd1') {
 const tag = (key: string) => document.querySelector(`[data-tag="${key}"]`)
 
 describe('the session header', () => {
+  it.each([false, true])('shows an active goal as Working between turns (phone %s)', async (mobile) => {
+    if (mobile) phone()
+    const session = { ...base, goal: '复核 “v4” · µ∆√… 👩‍💻' }
+    renderHeader(session)
+    await screen.findByRole('heading', { name: base.name })
+    expect(screen.getByText('Working')).toBeInTheDocument()
+    expect(session.state).toBe('idle')
+  })
+
   it('shows the role’s name, the project and the machine as three tags, each with a tooltip', async () => {
     renderHeader(base)
     await screen.findByRole('heading', { name: 'Plan the launch' })

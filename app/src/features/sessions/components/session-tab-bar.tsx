@@ -19,7 +19,7 @@ import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
-import { isAssistant, type SessionEntry } from '../model/facets'
+import { displayState, isAssistant, type SessionEntry } from '../model/facets'
 import type { SessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
@@ -86,7 +86,12 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
     const entry = entryByKey.get(tab.key)
     const label = entry?.session.name ?? tab.name ?? tab.sessionId
     const icon = entry ? (
-      <StatusIcon state={entry.session.state} assistant={isAssistant(entry.session)} unread={entry.session.unread} className="size-3.5" />
+      <StatusIcon
+        state={displayState(entry.session)}
+        assistant={isAssistant(entry.session)}
+        unread={entry.session.unread}
+        className="size-3.5"
+      />
     ) : null
     const emphasis = Boolean(entry && (entry.session.unread || needsYou(entry.session)))
     const dim = Boolean(entry?.session.offline || (!entry && !loading))

@@ -77,6 +77,13 @@ describe('SessionTabBar', () => {
     expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
   })
 
+  it('shows an active goal as working on a tab between turns', async () => {
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'Goal'), makeSessionTab('d1', 's2', 'Other')] })
+    await renderBar([entry('s1', 'Goal', { state: 'idle', goal: 'Evaluate v4' }), entry('s2', 'Other')])
+    expect(await screen.findByRole('img', { name: 'Working' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Idle' })).toBeInTheDocument()
+  })
+
   it('shows live status icons across runtimes, unread emphasis, and cached names for missing sessions', async () => {
     useSessionTabs.setState({
       enabled: true,

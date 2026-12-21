@@ -3,7 +3,7 @@ import { MessageSquareText } from 'lucide-react'
 import { useState, type MouseEvent } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
-import type { SessionEntry } from '../model/facets'
+import { displayState, type SessionEntry } from '../model/facets'
 import { makeSessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 import { StatusIcon } from '@/components/ui/status-icon'
@@ -80,7 +80,7 @@ export function SideChats({
                 onAuxClick={onAuxClick(entry)}
                 className={cn(treeLink({ selected: entry.key === selectedKey }), ink.body, 'flex items-center gap-2 py-1.5 pr-2 pl-3')}
               >
-                <StatusIcon state={entry.session.state} unread={entry.session.unread} className="size-3.5 shrink-0" />
+                <StatusIcon state={displayState(entry.session)} unread={entry.session.unread} className="size-3.5 shrink-0" />
                 <span className={cn('min-w-0 flex-1 truncate', entry.session.unread ? ink.strong : ink.quiet)}>{aboutOf(entry)}</span>
                 <time className={`${ink.count} ${ink.meta} shrink-0`} dateTime={entry.session.updated_at}>
                   {ago(entry.session.updated_at)}

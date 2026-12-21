@@ -34,6 +34,29 @@ function entry(id: string, over: Partial<Session> = {}): SessionEntry {
 }
 
 describe('facets', () => {
+  it('groups active goals with working sessions while the agent is idle', () => {
+    const task = entry('goal')
+    const session = { ...task.session, goal: 'active' }
+    const items = [{ ...task, session }, entry('idle')]
+    expect(statusOf(session)).toBe('working')
+    expect(facetsOf(items).views.working).toBe(1)
+    expect(filterEntries(items, { view: 'working', group: 'status' })).toEqual([items[0]])
+    expect(statusOf({ ...session, state: 'error' })).toBe('error')
+    expect(statusOf({ ...session, state: 'needs_answer', needs_attention: true })).toBe('needs')
+    expect(statusOf({ ...session, offline: true })).toBe('idle')
+    expect(statusOf({ ...session, interrupted_at: '2026-12-20T08:00:00Z' })).toBe('idle')
+    expect(statusOf({ ...session, archived_at: '2026-12-20T08:00:00Z' })).toBe('idle')
+  })
+
+  it.each(['', '  ', 'paused', 'Paused · later', 'Blocked · wait', 'Usage limited · wait', 'Budget limited · wait'])(
+    'does not count an inactive goal as working (%s)',
+    (goal) => {
+      const session = { ...entry('goal').session, goal }
+      expect(statusOf(session)).toBe('idle')
+      expect(statusOf({ ...session, state: 'busy' })).toBe('working')
+    },
+  )
+
   it('needs you as the daemon says: a trigger its agent made waiting, though its agent works on; not once it is decided', () => {
     const asking = entry('watcher', {
       state: 'busy',

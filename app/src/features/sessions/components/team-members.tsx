@@ -4,7 +4,7 @@ import { StateDot } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import type { AgentState, Session } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { machineShown, roleNameOf } from '../model/facets'
+import { displayState, machineShown, roleNameOf } from '../model/facets'
 
 /** A state in a word, as a teammate would ask "what is it doing?". */
 const STATE_WORD: Record<AgentState, string> = {
@@ -36,6 +36,7 @@ export function TeamMembers({
     <ul className="flex flex-col" aria-label="Members">
       {members.map((s) => {
         const role = roleNameOf(s)
+        const state = displayState(s)
         return (
           <li key={s.id}>
             <Button
@@ -47,7 +48,7 @@ export function TeamMembers({
               }}
               className={cn(look.hoverRow, 'flex min-h-10 w-full min-w-0 items-center gap-2 px-2 py-1 text-left')}
             >
-              <StateDot state={s.state} />
+              <StateDot state={state} />
               <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`${ink.strong} min-w-0 truncate`}>{s.name}</span>
@@ -55,7 +56,7 @@ export function TeamMembers({
                   {s.id === current ? <span className={`${ink.meta} shrink-0`}>this session</span> : null}
                 </span>
                 <span className={`${ink.meta} shrink-0 sm:ml-auto`}>
-                  {[machineShown(s), STATE_WORD[s.state]].filter(Boolean).join(' · ')}
+                  {[machineShown(s), STATE_WORD[state]].filter(Boolean).join(' · ')}
                 </span>
               </span>
             </Button>
