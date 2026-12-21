@@ -12,6 +12,11 @@ import { useEffect, useEffectEvent } from 'react'
  * Its entry is left where it is when the page changed meanwhile (a link or a navigation closed it, or the
  * router replaced it: a drawer's links do), and an entry left behind like that is stepped over when Back or
  * Forward reaches it with its layer gone. Ids only grow, so an entry's id says which layers are above it.
+ * An overlay that will not close when Back asks (a dialog busy with its action) gets a fresh entry, so the next
+ * Back does not leave the page under it either.
+ *
+ * Layer entries share the page's href and copy the router's own state (its key and index): a router blocker or
+ * a "can go back" check added later must count them as entries of the same page, not navigations.
  */
 
 /** Marks a history entry pushed for a layer: the layer's id. */
@@ -20,8 +25,12 @@ export const LAYER_MARK = 'muxtowerLayer'
 export const DEPTH_MARK = 'muxtowerLayers'
 /** How long after a layer closes its entry is taken back: time for a navigation that closed it to land. */
 export const TAKE_BACK_MS = 50
-/** A link followed inside an overlay this recently closed it: its entry is the router's now. */
+/** A link followed inside an overlay this recently closed it: its entry is the router's now. (A link that
+ *  opens elsewhere, `target="_blank"`, then X within that time leaves the entry behind: stale, stepped over
+ *  when Back reaches it, so it costs nothing visible.) */
 const LINK_MS = 1000
+/** How long a popstate of our own is waited for before the count of them is forgotten. */
+const OURS_MS = 500
 
 interface Layer {
   id: number
@@ -31,8 +40,10 @@ interface Layer {
 
 const open: Layer[] = [] // ascending ids: the top-most last
 const released = new Map<number, string>() // closed by the page, its entry maybe still on top: id → href
+const asked = new Set<Layer>() // closed by Back, not yet gone: re-armed if still open a frame later
 let nextId = 1
 let ours = 0 // popstates this caused itself (taking entries back)
+let oursTimer: ReturnType<typeof setTimeout> | undefined
 let linked = -Infinity // when a link inside an overlay was last followed
 let timer: ReturnType<typeof setTimeout> | undefined
 let installed = false
@@ -45,18 +56,45 @@ function markOf(state: unknown): number {
 const marked = (id: number) => ({ ...(history.state as object | null), [LAYER_MARK]: id, [DEPTH_MARK]: open.length + 1 })
 
 function onPop(e: PopStateEvent) {
-  if (ours) return void ours--
   const at = markOf(e.state) // the entry Back landed on (history.state, as the event has it)
+  if (ours) {
+    ours--
+    // Ours only ever lands at or above every open layer (it takes back entries over them all). Landing under one,
+    // the reader's own Back went with it (the two traversals merged into one popstate): handled as theirs.
+    if (topId() <= at) return
+  }
   released.clear()
-  while (open.length && topId() > at) open.pop()!.close()
+  const closing: Layer[] = []
+  while (open.length && topId() > at) closing.push(open.pop()!)
+  for (const layer of closing) {
+    asked.add(layer)
+    layer.close()
+  }
+  if (closing.length) afterFrame(rearm)
   // An entry whose layer is gone (left behind by a link, a route change, a layer closed under another): it
   // shows nothing, so it is stepped over (Forward onto one comes back).
   if (at && !open.some((l) => l.id === at)) history.back()
 }
 
+/** Layers Back closed whose overlay is still open (it refused: busy with its action): a fresh entry each, in
+ *  their order, so the next Back asks again rather than leaving the page under them. */
+function rearm() {
+  const still = [...asked].sort((a, b) => a.id - b.id)
+  asked.clear()
+  for (const layer of still) {
+    layer.id = nextId++
+    layer.href = location.href
+    history.pushState(marked(layer.id), '', location.href)
+    open.push(layer)
+  }
+}
+
+const afterFrame = (fn: () => void) =>
+  typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(fn, 0)) : setTimeout(fn, 16)
+
 function onClick(e: MouseEvent) {
   const el = e.target instanceof Element ? e.target : null
-  if (el?.closest('[data-drawer] a[href], [role="dialog"] a[href]')) linked = performance.now()
+  if (el?.closest('[data-drawer] a[href], [role="dialog"] a[href], [role="menu"] a[href]')) linked = performance.now()
 }
 
 function install() {
@@ -77,6 +115,8 @@ function takeBack() {
   if (!ids.length || href === undefined || !ids.includes(at) || location.href !== href) return
   if (performance.now() - linked < LINK_MS) return
   ours++
+  clearTimeout(oursTimer)
+  oursTimer = setTimeout(() => (ours = 0), OURS_MS) // one that never came (merged into another) is not waited for
   if (ids.length === 1) history.back()
   else history.go(-ids.length)
 }
@@ -100,6 +140,7 @@ export function openLayer(close: () => void): () => void {
 }
 
 function release(layer: Layer) {
+  asked.delete(layer) // gone as Back asked
   const i = open.indexOf(layer)
   if (i < 0) return // Back closed it
   open.splice(i, 1)
@@ -117,6 +158,13 @@ export function useBackLayer(isOpen: boolean, close: () => void) {
   }, [isOpen])
 }
 
+/** While mounted, its overlay is a layer: put inside content that is mounted only while open (a Radix dialog's
+ *  or menu's), so the overlay's own open state need not be known here. Renders nothing. */
+export function BackLayer({ close }: { close: () => void }) {
+  useBackLayer(true, close)
+  return null
+}
+
 /** How many layers are open (for tests and diagnostics). */
 export const openLayers = () => open.length
 
@@ -124,7 +172,9 @@ export const openLayers = () => open.length
 export function resetBackStack() {
   open.length = 0
   released.clear()
+  asked.clear()
   ours = 0
+  clearTimeout(oursTimer)
   linked = -Infinity
   if (timer) clearTimeout(timer)
   timer = undefined

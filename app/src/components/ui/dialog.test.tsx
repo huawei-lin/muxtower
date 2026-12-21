@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LAYER_MARK, openLayers } from './back-stack'
@@ -143,5 +143,28 @@ describe('Back closes the top-most overlay', () => {
     expect(pushed).not.toHaveBeenCalled()
     expect(openLayers()).toBe(0)
     pushed.mockRestore()
+  })
+
+  it('a dialog that refuses to close (busy with its action): Back gives it a fresh entry, so the next Back does not leave either', async () => {
+    function Busy() {
+      return (
+        <Dialog open onOpenChange={() => {}}>
+          <DialogContent title="Continue">
+            <p>Starting…</p>
+          </DialogContent>
+        </Dialog>
+      )
+    }
+    render(<Busy />)
+    const base = history.length
+    await pressBack()
+    await waitFor(() => expect(openLayers()).toBe(1))
+    expect(screen.getByRole('dialog', { name: 'Continue' })).toBeInTheDocument()
+    expect((history.state as Record<string, unknown> | null)?.[LAYER_MARK]).toBeGreaterThan(0) // on a fresh entry
+    expect(history.length).toBe(base) // the popped one replaced, nothing piled up
+    await pressBack()
+    await waitFor(() => expect((history.state as Record<string, unknown> | null)?.[LAYER_MARK]).toBeGreaterThan(0))
+    expect(screen.getByRole('dialog', { name: 'Continue' })).toBeInTheDocument()
+    expect(openLayers()).toBe(1)
   })
 })

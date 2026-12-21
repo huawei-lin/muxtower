@@ -181,4 +181,35 @@ describe('the back stack', () => {
     await vi.waitFor(() => expect(mark()).toBe(0)) // the stack's step back
     expect(openLayers()).toBe(0)
   })
+
+  it('our own take-back merged with the reader’s Back into one popstate: handled as theirs, nothing ignored later', async () => {
+    const outer = vi.fn()
+    openLayer(outer)
+    const inner = openLayer(() => {})
+    // The browser merges our back() with the reader's: one traversal, two entries down, one popstate.
+    const realGo = history.go.bind(history)
+    vi.spyOn(history, 'back').mockImplementation(() => realGo(-2))
+    const popped = nextPop()
+    inner() // closed by its X: its entry taken back (the back() above)
+    await popped
+    expect(outer).toHaveBeenCalledOnce() // landed under the outer layer: the reader's Back closed it
+    expect(openLayers()).toBe(0)
+  })
+
+  it('a popstate of ours that never comes: the reader’s next Backs still close the layers, one each', async () => {
+    vi.useFakeTimers()
+    openLayer(() => {})
+    const release = openLayer(() => {})
+    vi.spyOn(history, 'back').mockImplementation(() => {}) // ours, lost
+    release()
+    vi.advanceTimersByTime(TAKE_BACK_MS + 600)
+    vi.useRealTimers()
+    vi.mocked(history.back).mockRestore()
+    // The inner's entry was never taken back: the reader's Back lands from it onto the outer's own entry (closing
+    // nothing open), and the next one closes the outer: no Back of theirs is swallowed.
+    await pressBack()
+    expect(openLayers()).toBe(1)
+    await pressBack()
+    expect(openLayers()).toBe(0)
+  })
 })

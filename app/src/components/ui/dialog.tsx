@@ -1,8 +1,8 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { useBackLayer } from './back-stack'
+import { BackLayer } from './back-stack'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
@@ -33,13 +33,6 @@ export function returnTarget(): HTMLElement | null {
   const now = document.activeElement
   const usable = now instanceof HTMLElement && now !== document.body && !now.closest('[role="menu"]') && now.tabIndex >= 0
   return usable ? null : lastOutside // null: Radix's own (what had focus) is right
-}
-
-/** While mounted (inside an open dialog's content), the dialog is a layer of the back stack: Back closes it
- *  as its Close button would. */
-export function BackLayer({ close }: { close: RefObject<HTMLElement | null> }) {
-  useBackLayer(true, () => close.current?.click())
-  return null
 }
 
 /** Bottom sheet on phones, centered dialog from `sm` up. Esc closes it, its edits dropped (a dialog keeps
@@ -112,7 +105,7 @@ export function DialogContent({
             <X className="size-5" />
           </DialogPrimitive.Close>
         </div>
-        {back ? <BackLayer close={closer} /> : null}
+        {back ? <BackLayer close={() => closer.current?.click()} /> : null}
         {fill ? <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">{children}</div> : children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

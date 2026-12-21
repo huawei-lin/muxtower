@@ -127,3 +127,31 @@ test('the side chat: Back closes it, the session stays', async ({ page }) => {
   await page.goBack()
   await expect(page).toHaveURL(LIST)
 })
+
+test('a menu shown as a sheet: Back closes it, the session stays; an item opening a dialog hands its entry on', async ({ page }) => {
+  await openConversation(page)
+  const more = page.getByRole('button', { name: 'More actions' })
+  await more.click()
+  const sheet = page.locator('[role="menu"][data-sheet]')
+  await expect(sheet).toBeVisible()
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await expect(page).toHaveURL(SESSION)
+  await expect(page.getByRole('img', { name: 'billing-vat.png' })).toBeVisible()
+
+  // Again, and an item that opens a dialog: the menu's entry is the dialog's now, so one Back closes the dialog
+  // and the next leaves the session (nothing stale between them).
+  const entries = () => page.evaluate(() => history.length)
+  const before = await entries()
+  await more.click()
+  await sheet.getByRole('menuitem', { name: /^Rename/ }).click()
+  const rename = page.getByRole('dialog', { name: /Rename/ })
+  await expect(rename).toBeVisible()
+  // One entry, the menu's handed to the dialog: a push of its own (beside the menu's) would show as two, at once.
+  expect(await entries()).toBe(before + 1)
+  await page.goBack()
+  await expect(rename).toHaveCount(0)
+  await expect(page).toHaveURL(SESSION)
+  await page.goBack()
+  await expect(page).toHaveURL(LIST)
+})
