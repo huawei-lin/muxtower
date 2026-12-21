@@ -14,6 +14,7 @@ from muxtower.auth.request_routes import router as pair_requests_router
 from muxtower.auth.routes import router as auth_router
 from muxtower.chips.routes import router as chips_router
 from muxtower.config import Settings
+from muxtower.connection.routes import router as connection_router
 from muxtower.continuing.routes import router as continue_router
 from muxtower.diagnostics.routes import router as diagnostics_router
 from muxtower.errors import STATUSES, Conflict, Forbidden, TooManyRequests, Unauthorized
@@ -96,7 +97,8 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
                settings_router, chips_router, diagnostics_router, playbook_router, team_trust_router, search_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
                inbox_router, shared_router, side_chat_router, plan_usage_router, media_router, update_router,
-               account_login_router, slash_router, tokens_router, runtimes_router, security_router)  # fmt: skip
+               account_login_router, slash_router, tokens_router, runtimes_router, security_router,
+               connection_router)  # fmt: skip
     for router in routers:
         app.include_router(router)
 

@@ -71,6 +71,7 @@ GROUPS: tuple[Group, ...] = (
     Group("security.history", "Security history", panels=("history",)),
     Group("device.app", "App", panels=("install",)),
     Group("device.daemons", "Daemons on this device", panels=("daemons-here",)),
+    Group("device.connections", "How this device reaches each daemon", panels=("connections",)),
     Group("device.live", "Live"),
     Group("advanced.diagnostics", "Diagnostics", panels=("diagnostics", "push-log")),
     Group("advanced.usage", "Machine usage", panels=("usage",)),

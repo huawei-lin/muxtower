@@ -53,6 +53,8 @@ from muxtower.concierge.lifecycle import retire_token
 from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings, config_path
+from muxtower.connection.service import ConnectionService, Listening
+from muxtower.connection.tailscale import TailscaleCli
 from muxtower.continuing.carry import CarryOver
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.continuing.ports import Place
@@ -776,6 +778,10 @@ def create_app(
             (machine_labels.shown(daemon_name), settings.sessions.folder()),
             *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),
         ]
+    connection = ConnectionService(
+        Listening(settings.host, settings.port, settings.extra_hosts, lan.guards), TailscaleCli(),
+        lambda who, what, detail: audit.record(who, what, detail=detail),
+    )  # fmt: skip
     state = dict(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
         origins=OriginPolicy(allowed_origins), bus=bus,
@@ -800,6 +806,7 @@ def create_app(
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
+        connection=connection,
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
     )  # fmt: skip
     for key, value in state.items():

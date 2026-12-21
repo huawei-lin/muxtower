@@ -130,6 +130,16 @@ One Uvicorn server shares the same authentication, origin policy and trusted pro
 
 A hosted HTTPS app cannot reach a plain-HTTP or private-IP daemon (mixed content, Local Network Access); such daemons use their bundled UI.
 
+## How a device reaches it
+
+`GET /v1/connection` (`connection/`) says how that very request arrived, for the owner to read. Not a field of `/v1/me`, which the app asks with a 2 s limit to tell a hub that is down: this one may wait for the `tailscale` command.
+
+- **The daemon says what it saw.** `kind` and `reach` (`local`, `network`, `public`, `unknown`) come from one table of header names (`registry.py`, walked in order: Cloudflare, Funnel, Tailscale, any other proxy), else from the socket: the peer, and which listener took it. Only a header's presence is read; no value is returned or logged. `reported` marks what rests on headers alone. It never says "private".
+- **Tailscale's own state** (`tailnet`) is apart: this machine's name and addresses on the tailnet, and each https port that reaches the daemon, with Funnel on or off (`tailscale status --json`, `tailscale serve status --json`, parsed and dropped). Missing, too slow or in a form not known: `null`, said once in the log. An answer or a failure is kept 60 s.
+- **The app judges** (`features/connections/model/judge.ts`), as only it knows the address it uses. Public: the daemon saw so, or the address is a Funnel one. Private: https at the tailnet name and a port served without Funnel, http inside the tailnet (Tailscale encrypts it; the address must be this daemon's own, as providers use 100.64.0.0/10 too), or a loopback address the daemon saw as loopback. Else http is Not encrypted, and the rest Can't tell. So a proxy that passes a forged `Tailscale-User-Login` on, or one that sends no header, never reads Private.
+- **Turning Funnel off** (`POST /v1/connection/funnel/off`, a device's token): `tailscale serve` run again with the handler's own proxy text drops only the Funnel flag. Allowed when the port holds one plain handler at `/` to the daemon and nothing else (no other path, hostname, service, or `tailscale funnel` in a terminal), and both the command and tailscaled are new enough to store that text unchanged (`serve_config.py` `floor`: 1.52 for 127.0.0.1, 1.70 for localhost, 1.106 for [::1]). The 202 leaves first, as it may travel over the path about to close; then the state is read again, the only thing that says "off". Logs and audit name the port, never the tailnet.
+- **Nodes** are shown by their hub's path and one more hop: the hub does not ask them.
+
 ## Hosting the app
 
 The app is a static SPA; the same build runs anywhere.

@@ -6,10 +6,11 @@ checks, writes and words are the same. Picking one adds it; turning one off is a
 import argparse
 from collections.abc import Callable
 
-from muxtower.cli.expose import cmd_expose, find_tailscale, is_tailnet_url, machine_name
+from muxtower.cli.expose import cmd_expose, is_tailnet_url, machine_name
 from muxtower.cli.expose_lan import cmd_lan
 from muxtower.cli.lan_view import config_file
 from muxtower.cli.setup.steps import Context, Option, Outcome, Step
+from muxtower.infra.tailscale import find_tailscale
 from muxtower.lan.config import ConfigUnreadable, Mode, read
 
 

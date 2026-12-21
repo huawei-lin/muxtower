@@ -1,0 +1,301 @@
+"""GET /v1/connection and turning Funnel off. A made-up tailnet; no real `tailscale` runs."""
+
+import logging
+import sqlite3
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.auth.deps import CLI_WRITES
+from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.connection import tailscale as adapter
+from muxtower.connection.models import TurnOffError
+from muxtower.connection.ports import TailscaleUnread
+from muxtower.connection.tailscale import TailscaleCli
+from tests.connection_fakes import NAME, PORT, TARGET, FakeTailscale, serving, status
+
+URL = f"https://{NAME}"
+OFF = "/v1/connection/funnel/off"
+
+
+@pytest.fixture
+def fake(app: FastAPI) -> FakeTailscale:
+    fake = FakeTailscale()
+    app.state.connection.tailscale = fake
+    app.state.connection.wait = 0
+    return fake
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    return TestClient(app, client=("127.0.0.1", 50000))
+
+
+def cli_auth(app: FastAPI) -> dict[str, str]:
+    _, token = app.state.tokens.create("spare")
+    app.state.tokens.repo.remove("spare")
+    app.state.tokens.extra[CLI_TOKEN_NAME] = token
+    return {"Authorization": f"Bearer {token}"}
+
+
+def get(client: TestClient, auth: dict[str, str], **headers: str) -> dict[str, Any]:
+    answer = client.get("/v1/connection", headers={**auth, **headers})
+    assert answer.status_code == 200, answer.text
+    found: dict[str, Any] = answer.json()
+    return found
+
+
+def finish(app: FastAPI) -> None:
+    app.state.connection.running.join(10)
+    assert not app.state.connection.running.is_alive()
+
+
+def audited(app: FastAPI) -> list[tuple[str, str, str]]:
+    with app.state.audit.db.connect() as conn:
+        rows: list[sqlite3.Row] = conn.execute(
+            "SELECT actor, action, detail FROM audit_log WHERE action LIKE 'funnel-off%' ORDER BY id"
+        ).fetchall()
+    return [(r["actor"], r["action"], r["detail"]) for r in rows]
+
+
+def test_a_path_and_the_tailnet_are_said_apart(client: TestClient, auth: dict[str, str], fake: FakeTailscale) -> None:
+    fake.config = serving(funnel=False)
+    path = get(client, auth)
+    assert (path["kind"], path["reach"], path["listener"], path["client"]) == (
+        "loopback", "local", "primary", "127.0.0.1",
+    )  # fmt: skip
+    assert path["tailnet"] == {
+        "name": NAME, "addresses": ["100.64.0.10", "fd7a:115c:a1e0::10"], "ports": [{"port": 443, "funnel": False}],
+    }  # fmt: skip
+    assert path["funnel_url"] is None and path["steps"] == [] and path["funnel_steps"] == []
+    assert client.get("/v1/connection").status_code == 401
+
+
+def test_a_proxys_client_is_shown_as_an_ip_and_no_header_value_is(
+    client: TestClient, auth: dict[str, str], fake: FakeTailscale
+) -> None:
+    sent = {"CF-Connecting-IP": "marker-one", "CF-Ray": "marker-two", "X-Forwarded-For": "203.0.113.7",
+            "Tailscale-User-Login": "marker-three"}  # fmt: skip
+    answer = client.get("/v1/connection", headers={**auth, **sent})
+    assert answer.json()["kind"] == "cloudflare" and answer.json()["reported"] is True
+    assert answer.json()["client"] == "203.0.113.7" and "marker" not in answer.text
+
+
+def test_funnel_on_makes_a_tailscale_path_public(client: TestClient, auth: dict[str, str], fake: FakeTailscale) -> None:
+    for header in ("Tailscale-User-Login", "Tailscale-Funnel-Request"):
+        path = get(client, auth, **{header: "?1"})
+        assert (path["reach"], path["reported"]) == ("public", False)
+    fake.unread = "Tailscale is not running"
+    app_state = client.app.state.connection  # type: ignore[attr-defined]
+    app_state._read_at = None
+    path = get(client, auth, **{"Tailscale-Funnel-Request": "?1"})
+    assert (path["reach"], path["reported"], path["tailnet"]) == ("public", True, None)
+    assert path["steps"]
+
+
+def test_the_public_address_is_for_a_device_only(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale
+) -> None:
+    assert get(client, auth)["funnel_url"] == URL
+    assert get(client, cli_auth(app))["funnel_url"] is None
+    assert ("POST", OFF) not in CLI_WRITES
+    refused = client.post(OFF, json={"url": URL}, headers=cli_auth(app))
+    assert refused.status_code == 409 and fake.served == []
+    assert client.post(OFF, json={"url": URL}).status_code == 401
+    assert not [name for name in app.state.mcp.tools if "funnel" in name or "connection" in name]
+
+
+@pytest.mark.parametrize("why", ["Tailscale is not installed", "Tailscale did not answer in time"])
+def test_an_unread_tailscale_is_no_error_kept_and_said_once(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale, why: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    now = [0.0]
+    app.state.connection.clock = lambda: now[0]
+    fake.unread = why
+    with caplog.at_level(logging.INFO, "muxtower.connection"):
+        for now[0] in (0.0, 30.0, 59.0):
+            assert get(client, auth)["tailnet"] is None
+        assert fake.reads == 1  # a failure is kept as long as an answer
+        now[0] = 61.0
+        get(client, auth)
+    assert fake.reads == 2 and [r.getMessage() for r in caplog.records] == [f"connection paths: {why}"]
+
+
+def test_funnel_off(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        answer = client.post(OFF, json={"url": URL}, headers=auth)
+        assert answer.status_code == 202, answer.text
+        finish(app)
+    assert fake.served == [(443, TARGET)]
+    path = get(client, auth)
+    assert path["tailnet"]["ports"] == [{"port": 443, "funnel": False}]  # its tailnet address stays
+    assert path["funnel_url"] is None and path["turn_off"] == {"state": "idle", "error": None, "message": None}
+    assert audited(app) == [("phone", "funnel-off asked", "port 443"), ("phone", "funnel-off done", "port 443")]
+    assert "tail0000" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("says", "works", "after", "error"),
+    [
+        (TurnOffError.NEEDS_OPERATOR, False, None, "needs_operator"),
+        (TurnOffError.TIMED_OUT, False, None, "timed_out"),
+        (None, False, None, "still_on"),  # it said it did: only the read after counts
+        (TurnOffError.TIMED_OUT, True, None, None),
+        (None, True, "Tailscale is not running", "unconfirmed"),
+    ],
+)
+def test_only_the_read_after_says_off(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale,
+    says: TurnOffError | None, works: bool, after: str | None, error: str | None,
+) -> None:  # fmt: skip
+    fake.says, fake.works, fake.after = says, works, after
+    assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 202
+    finish(app)
+    said = get(client, auth)["turn_off"]
+    assert said["error"] == error and said["state"] == ("failed" if error else "idle")
+    assert (said["message"] is None) == (error is None)
+    assert audited(app)[-1][1:] == (
+        ("funnel-off failed", f"port 443: {error}") if error else ("funnel-off done", "port 443")
+    )
+
+
+def refused(app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale, url: str = URL) -> None:
+    app.state.connection._read_at = None
+    assert client.post(OFF, json={"url": url}, headers=auth).status_code == 409
+    assert fake.served == [] and audited(app) == []
+
+
+def test_refused_where_it_would_touch_something_else(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale
+) -> None:
+    refused(app, client, auth, fake, url=f"{URL}:8443")
+    fake.config = serving(Services={"svc:web": {"TCP": {"443": {"HTTPS": True}}}})
+    refused(app, client, auth, fake)
+    path = get(client, auth)
+    assert path["funnel_url"] is None and path["funnel_steps"][2]["command"] == "tailscale funnel --https=443 off"
+    fake.config = serving(funnel=False)
+    refused(app, client, auth, fake)
+    fake.unread = "Tailscale is not running"
+    refused(app, client, auth, fake)
+
+
+@pytest.mark.parametrize(
+    ("proxy", "cli", "daemon", "can"),
+    [
+        (TARGET, (1, 52, 0), "1.52.0", True),
+        (TARGET, (1, 106, 0), "1.50.1", False),  # the command is new enough, tailscaled is not
+        (TARGET, (1, 50, 1), "1.106.0", False),
+        (TARGET, None, "1.106.0", False),
+        (TARGET, (1, 106, 0), "devel", False),
+        (f"http://localhost:{PORT}", (1, 106, 0), "1.66.0", False),
+        (f"http://localhost:{PORT}", (1, 70, 0), "1.70.0", True),
+        (f"http://[::1]:{PORT}", (1, 100, 0), "1.106.0", False),
+        (f"http://[::1]:{PORT}", (1, 106, 0), "1.106.0", True),
+    ],
+)
+def test_the_older_of_the_command_and_tailscaled_counts(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale,
+    proxy: str, cli: tuple[int, int, int] | None, daemon: str, can: bool,
+) -> None:  # fmt: skip
+    fake.config, fake.cli, fake.version = serving(proxy=proxy), cli, daemon
+    assert get(client, auth)["funnel_url"] == (URL if can else None)
+    if can:
+        assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 202
+        finish(app)
+        assert fake.served == [(443, proxy)]
+    else:
+        refused(app, client, auth, fake)
+
+
+def test_one_run_at_a_time(app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale) -> None:
+    go, serve = threading.Event(), fake.serve
+
+    def slow(https: int, proxy: str) -> TurnOffError | None:
+        assert go.wait(10)
+        return serve(https, proxy)
+
+    fake.serve = slow  # type: ignore[method-assign]
+    assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 202
+    assert get(client, auth)["turn_off"]["state"] == "running"
+    assert client.post(OFF, json={"url": URL}, headers=auth).status_code == 409
+    go.set()
+    finish(app)
+    assert fake.served == [(443, TARGET)] and get(client, auth)["turn_off"]["state"] == "idle"
+
+
+# --- the command itself, a script in its place ---------------------------------------------------------------
+
+SCRIPT = """#!/bin/sh
+echo "$@" >> "{dir}/calls"
+case "$1 $2" in
+  "status --json") cat "{dir}/status" ;;
+  "serve status") cat "{dir}/serve" ;;
+  "version ") echo "1.98.1"; echo "  commit 0000" ;;
+  "serve --bg") echo "secret words: {name}" >&2; {serve} ;;
+esac
+"""
+
+
+@pytest.fixture
+def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Path]:
+    def write(serve: str = "exit 0") -> Path:
+        file = tmp_path / "tailscale"
+        file.write_text(SCRIPT.format(dir=tmp_path, name=NAME, serve=serve))
+        file.chmod(0o755)
+        monkeypatch.setattr(adapter, "find_tailscale", lambda: str(file))
+        return tmp_path
+
+    return write
+
+
+def test_the_command_is_read(script: Callable[[str], Path]) -> None:
+    import json
+
+    folder = script("exit 0")
+    (folder / "status").write_text(json.dumps(status()))
+    (folder / "serve").write_text(json.dumps(serving()))
+    cli = TailscaleCli()
+    assert [(p.port, p.funnel) for p in cli.state(PORT).ports] == [(443, True)] and cli.cli_version() == (1, 98, 1)
+    assert cli.serve(443, TARGET) is None
+    assert (folder / "calls").read_text().splitlines()[-1] == f"serve --bg --https=443 {TARGET}"
+    (folder / "serve").write_text("null")
+    assert cli.state(PORT).ports == ()
+    for bad in ("[1]", "not json"):
+        (folder / "serve").write_text(bad)
+        with pytest.raises(TailscaleUnread, match="a form muxtower does not know"):
+            cli.state(PORT)
+    (folder / "status").write_text('{"BackendState": "Stopped"}')
+    with pytest.raises(TailscaleUnread, match="not running"):
+        cli.state(PORT)
+
+
+@pytest.mark.parametrize(
+    ("serve", "why"),
+    [
+        ("echo 'Access denied: serve config denied' >&2; exit 1", TurnOffError.NEEDS_OPERATOR),
+        ("echo 'failed to connect to local tailscaled' >&2; exit 1", TurnOffError.NOT_RUNNING),
+        ("exit 3", TurnOffError.STILL_ON),
+        ("exec sleep 30", TurnOffError.TIMED_OUT),
+    ],
+)
+def test_a_failure_becomes_fixed_words(
+    script: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch, serve: str, why: TurnOffError
+) -> None:
+    script(serve)
+    monkeypatch.setattr(adapter, "SERVE_SECONDS", 1.0)
+    assert TailscaleCli().serve(443, TARGET) is why
+
+
+def test_no_command_is_not_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(adapter, "find_tailscale", lambda: None)
+    with pytest.raises(TailscaleUnread, match="not installed"):
+        TailscaleCli().state(PORT)
+    assert TailscaleCli().cli_version() is None and TailscaleCli().serve(443, TARGET) is TurnOffError.NOT_RUNNING

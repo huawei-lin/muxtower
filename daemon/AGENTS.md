@@ -52,6 +52,10 @@ src/muxtower/
               (pure) says which private addresses to serve, live.py adds and removes listeners on the running
               uvicorn (`LanServer`), service.py is the loop (config file read again, fails closed, widening told),
               hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only
+  connection/ how a request reached the daemon, for display only (`GET /v1/connection`): registry.py (which headers mean
+              what, a table), classify.py (pure), serve_config.py (what this machine's Tailscale serves, pure), words.py;
+              service.py also turns Tailscale Funnel off. Nothing else may import it: a label is never an input to a
+              decision (`tests/test_connection_spoofing.py`)
   continuing/ Continue in terminal: a Remote Control session only (the Claude app's) archived on the account, read
               back so, then resumed (`claude --resume`) in a pane on its machine, here or on a node (asked
               `claude_conversation` for its transcript, whether a process still holds it, and whether the start would pass
@@ -179,7 +183,7 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
   incident (`security/`), and blocking is left to fail2ban or a gate in front. Code that answers 401/403 (or closes a
   socket 4401/4403) marks what it was (`security/middleware.py` `mark`, or `Unauthorized(…, mark)`): which credential
   was wrong, or why it is no guess; one left unmarked counts as `other` and is logged. A pairing request (`auth/requests.py`) is inert, kept in memory, and seen or decided only by a device (never the command's token: 409); its secrets travel in bodies only.
-- Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API.
+- Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API. One more fixed command may run for a device's request: `tailscale serve --bg --https=<port> <proxy>` (`connection/tailscale.py`, `POST /v1/connection/funnel/off`), its port and proxy taken from Tailscale's own state, never the request; it only narrows what is exposed. A device's token only: no MCP tool, not in `CLI_WRITES`.
 - Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
   trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime
   `shell_prefixes` (`!`): the agent would run it as a shell command, outside its tools (`sessions/shell_prefix.py`).

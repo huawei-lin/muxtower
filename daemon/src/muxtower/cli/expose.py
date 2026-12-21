@@ -8,7 +8,6 @@ code and iPhones accept the daemon's notifications. `--off` undoes both."""
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,14 +19,8 @@ from muxtower.cli.config_file import Value, with_key, write_keys
 from muxtower.cli.expose_lan import cmd_lan
 from muxtower.cli.lan_view import CAVEAT, lan_status
 from muxtower.config import config_path
+from muxtower.infra.tailscale import find_tailscale, proxies_to
 from muxtower.lan import ALL_IPV4, http_url, lan_addresses, private_ip
-
-# The Mac App Store app keeps its command line inside the app bundle, off PATH.
-TAILSCALE_APPS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
-
-
-def find_tailscale() -> str | None:
-    return shutil.which("tailscale") or next((p for p in TAILSCALE_APPS if os.access(p, os.X_OK)), None)
 
 
 def _json(tailscale: str, *args: str) -> Any:
@@ -71,22 +64,9 @@ def tailscale_url(port: int) -> str | None:
         if served_name != name or not (listen or "443").isdigit():
             continue
         https = int(listen or "443")
-        if _proxies_to(served(tailscale, name, https), port):
+        if proxies_to(served(tailscale, name, https), port):
             return f"https://{name}" + ("" if https == 443 else f":{https}")
     return None
-
-
-def _proxies_to(target: str | None, port: int) -> bool:
-    """A proxy target that is this machine's `port` (http://127.0.0.1:8731, localhost, or a bare port)."""
-    if not target:
-        return False
-    if target.isdigit():
-        return int(target) == port
-    parts = urlsplit(target if "://" in target else f"http://{target}")
-    try:
-        return parts.port == port and parts.hostname in ("127.0.0.1", "localhost", "::1")
-    except ValueError:
-        return False
 
 
 def served(tailscale: str, name: str, port: int) -> str | None:

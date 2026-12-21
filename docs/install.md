@@ -125,6 +125,17 @@ On the open internet, muxtower's own authentication is the lock (see [Security](
 
 **Behind a proxy on the same machine**, make it send `X-Forwarded-For`: muxtower trusts that header from `trusted_proxies` (loopback by default) and nothing else. A proxy that sends none makes every request look made on the daemon's own machine: rate limits count them all as one address, and a pairing request is shown as made on this computer. The daemon logs a warning when that happens.
 
+## Take it off the internet
+
+Settings › This device › How this device reaches each daemon says whether a path is public. How to close one:
+
+- **Tailscale Funnel**: Turn public exposure off, there. It keeps the tailnet address. Where muxtower cannot do it safely (something else on the same port, an older Tailscale), run `tailscale funnel --https=443 off`, which takes the tailnet address too, then `muxtower expose tailscale`.
+- **Cloudflare Tunnel**: remove its public hostname in Cloudflare, or stop the tunnel where it runs. muxtower cannot do either for you.
+- **Another proxy**: remove its route to muxtower, or let only your network use it.
+- **A listener on every interface**: `muxtower expose lan --off` removes the fixed ones; `host = "0.0.0.0"` (or `"::"`) in the config goes back to `127.0.0.1`. Restart muxtower after either.
+
+Removing `public_url` closes nothing: it is only the address muxtower tells devices.
+
 ## Run it as a service
 
 `muxtower setup` installs it (the Background service step), runs it at once when no other daemon holds the port, and removes it again (your sessions keep running in tmux either way):

@@ -256,6 +256,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Connection
+         * @description How this very request reached the daemon, to show. Display only: it rests partly on headers anyone could
+         *     have written, and the daemon decides nothing by it.
+         */
+        get: operations["get_connection_v1_connection_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connection/funnel/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Funnel Off
+         * @description Takes this daemon off the internet where Tailscale Funnel put it there; its tailnet address stays. Runs after
+         *     this answer (which may travel that way): `turn_off` and `tailnet` in GET say how it went. 409 when Tailscale's
+         *     state no longer has it so, when it cannot be done without touching something else, or while one runs.
+         */
+        post: operations["turn_funnel_off_v1_connection_funnel_off_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/continued/restore": {
         parameters: {
             query?: never;
@@ -3143,6 +3186,43 @@ export interface components {
             login?: components["schemas"]["LoginConflict"] | null;
             recovery?: components["schemas"]["RecoveryConflict"] | null;
         };
+        /** ConnectionPath */
+        ConnectionPath: {
+            /**
+             * Client
+             * @description the client's IP, `invalid` or `unknown`
+             */
+            client: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Funnel Steps
+             * @description how the owner turns Funnel off themselves; empty: it is not on
+             */
+            funnel_steps: components["schemas"]["Step"][];
+            /**
+             * Funnel Url
+             * @description the public address POST /v1/connection/funnel/off can close; null when it cannot, and for the muxtower command's token
+             */
+            funnel_url: string | null;
+            kind: components["schemas"]["PathKind"];
+            /** @description which of the daemon's listeners took the request */
+            listener: components["schemas"]["Listener"];
+            reach: components["schemas"]["Reach"];
+            /**
+             * Reported
+             * @description rests on headers alone: say it is reported by the proxy, not known
+             */
+            reported: boolean;
+            /**
+             * Steps
+             * @description how the owner turns this path off themselves; empty: nothing to turn off
+             */
+            steps: components["schemas"]["Step"][];
+            /** @description null: not known (no Tailscale here, or it could not be read) */
+            tailnet: components["schemas"]["Tailnet"] | null;
+            turn_off: components["schemas"]["TurnOff"];
+        };
         /** Continuation */
         Continuation: {
             /**
@@ -3577,6 +3657,14 @@ export interface components {
          * @enum {string}
          */
         FreshStartPhase: "clearing" | "handing_over";
+        /** FunnelOff */
+        FunnelOff: {
+            /**
+             * Url
+             * @description the `funnel_url` shown; 409 when it is no longer that
+             */
+            url: string;
+        };
         /**
          * GitPlace
          * @description Where a session's folder sits in git, read on the machine it runs on.
@@ -4087,6 +4175,11 @@ export interface components {
             attempts: number;
             kind: components["schemas"]["FailureKind"];
         };
+        /**
+         * Listener
+         * @enum {string}
+         */
+        Listener: "primary" | "lan" | "fixed" | "every_interface";
         /**
          * Listing
          * @description How a session is listed (`Session.listing`): the one place this is decided.
@@ -4706,6 +4799,11 @@ export interface components {
             url?: string | null;
         };
         /**
+         * PathKind
+         * @enum {string}
+         */
+        PathKind: "loopback" | "lan" | "direct" | "tailscale" | "funnel" | "cloudflare" | "proxy";
+        /**
          * PendingAction
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
          */
@@ -5049,6 +5147,12 @@ export interface components {
          * @enum {string}
          */
         Queue: "none" | "draft" | "ready";
+        /**
+         * Reach
+         * @description Who else could take this path. Never "private": only the app can say that (it knows the address it used).
+         * @enum {string}
+         */
+        Reach: "local" | "network" | "public" | "unknown";
         /** Recover */
         Recover: {
             /** Session Ids */
@@ -6332,6 +6436,13 @@ export interface components {
          * @enum {string}
          */
         StateSource: "hook" | "screen" | "default" | "remote" | "stale_hook";
+        /** Step */
+        Step: {
+            /** Command */
+            command?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * StreamPing
          * @description Is this connection still alive? Answered with a `pong` frame (a daemon older than this answers with an
@@ -6438,6 +6549,37 @@ export interface components {
         /** SummaryStatus */
         SummaryStatus: {
             state: components["schemas"]["SummaryState"];
+        };
+        /**
+         * Tailnet
+         * @description From this machine's own Tailscale, never from the request.
+         */
+        Tailnet: {
+            /**
+             * Addresses
+             * @description its tailnet addresses
+             */
+            addresses: string[];
+            /**
+             * Name
+             * @description this machine's name on its tailnet
+             */
+            name: string;
+            /** Ports */
+            ports: components["schemas"]["TailnetPort"][];
+        };
+        /** TailnetPort */
+        TailnetPort: {
+            /**
+             * Funnel
+             * @description Tailscale Funnel is on there: the internet reaches it too
+             */
+            funnel: boolean;
+            /**
+             * Port
+             * @description served at https://<name>:<port> and passed on to this daemon
+             */
+            port: number;
         };
         /**
          * TeamActivity
@@ -6806,6 +6948,27 @@ export interface components {
              */
             why_not?: string | null;
         };
+        /** TurnOff */
+        TurnOff: {
+            error?: components["schemas"]["TurnOffError"] | null;
+            /**
+             * Message
+             * @description what `error` means, in words to show
+             */
+            message?: string | null;
+            /** @default idle */
+            state: components["schemas"]["TurnOffState"];
+        };
+        /**
+         * TurnOffError
+         * @enum {string}
+         */
+        TurnOffError: "needs_operator" | "not_running" | "timed_out" | "still_on" | "unconfirmed";
+        /**
+         * TurnOffState
+         * @enum {string}
+         */
+        TurnOffState: "idle" | "running" | "failed";
         /**
          * TurnSummary
          * @description A short account of the latest turn, written by the agent's platform (Remote Control) or by us.
@@ -7638,6 +7801,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CliConfirmation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_connection_v1_connection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPath"];
+                };
+            };
+        };
+    };
+    turn_funnel_off_v1_connection_funnel_off_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FunnelOff"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
