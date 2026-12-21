@@ -92,6 +92,29 @@ class Marks:
             return None
         return data if data and _hash(data) == record.hashes[name] else None
 
+    def _resolve(self, name: str, data: bytes, digest: str, shape: str) -> tuple[Icon, Logo]:
+        source = vendor_sources.SOURCES.get(name)
+        if source and digest == source.sha256:
+            icon = source.display(data)
+            return icon, Logo(shape=shape, icon=icon.id, presentation=source.presentation)
+        # A record proves ownership only. Never lend another runtime its pin.
+        if any(item.sha256 == digest for item in vendor_sources.SOURCES.values()):
+            raise ValueError("mismatched vendor mark")
+        icon = static_icon(data)
+        logo = Logo(shape=shape, icon=icon.id)
+        if source and digest == source.legacy_color_sha256:
+            logo.presentation = "color"
+        return icon, logo
+
+    def _usable(self, name: str, data: bytes, digest: str, rt: Runtime) -> bool:
+        if not rt.icon:
+            return True
+        try:
+            self._resolve(name, data, digest, rt.icon.id)
+            return True
+        except (OSError, ValueError):
+            return False
+
     def status(self, icons: RuntimeIcons) -> VendorMarks:
         unavailable = [rt.config.label or name for name, rt in self.builtins.items() if name not in self.urls]
         record = self.read()
@@ -100,19 +123,7 @@ class Marks:
             try:
                 if not record.enabled or not rt.icon or not (data := self._owned(name, record)):
                     continue
-                digest = record.hashes[name]
-                source = vendor_sources.SOURCES.get(name)
-                if source and digest == source.sha256:
-                    icon = source.display(data)
-                    logo = Logo(shape=rt.icon.id, icon=icon.id, presentation=source.presentation)
-                else:
-                    # A record proves ownership only. Never lend another runtime its pin.
-                    if any(item.sha256 == digest for item in vendor_sources.SOURCES.values()):
-                        raise ValueError("mismatched vendor mark")
-                    icon = static_icon(data)
-                    logo = Logo(shape=rt.icon.id, icon=icon.id)
-                    if source and digest == source.legacy_color_sha256:
-                        logo.presentation = "color"
+                icon, logo = self._resolve(name, data, record.hashes[name], rt.icon.id)
                 icons.add(icon)
                 result.logos[name] = logo
             except (OSError, ValueError):
@@ -134,6 +145,16 @@ class Marks:
             return self.status(icons).model_copy(update={"error": "Could not save vendor logos."})
         return self.status(icons)
 
+    def _install(self, name: str, path: Path, old: Record, new: Record, *, replace: bool) -> None:
+        source = vendor_sources.SOURCES[name]
+        icon = source.verified(self.fetch(source.url).svg)
+        # Record ownership before publishing the file. Keep the hashes of
+        # earlier installs even if the process stops partway through the loop.
+        pending = Record(enabled=True, hashes=old.hashes | new.hashes | {name: _hash(icon.svg)})
+        _write(self.record, pending.model_dump_json().encode(), replace=True)
+        _write(path, icon.svg, replace=replace)
+        new.hashes[name] = pending.hashes[name]
+
     def _change(self, enabled: bool) -> None:
         old = self.read()
         new = Record(enabled=enabled)
@@ -142,19 +163,15 @@ class Marks:
             path = self._file(name)
             try:
                 if data := self._owned(name, old):
-                    if enabled:
-                        new.hashes[name] = _hash(data)
-                    else:
+                    digest = _hash(data)
+                    if not enabled:
                         path.unlink()
+                    elif name in self.urls and not self._usable(name, data, digest, rt) and not path.is_symlink():
+                        self._install(name, path, old, new, replace=True)
+                    else:
+                        new.hashes[name] = digest
                 elif enabled and name in self.urls and not os.path.lexists(path):
-                    source = vendor_sources.SOURCES[name]
-                    icon = source.verified(self.fetch(source.url).svg)
-                    # Record ownership before publishing the file. Keep the hashes of
-                    # earlier installs even if the process stops partway through the loop.
-                    pending = Record(enabled=True, hashes=old.hashes | new.hashes | {name: _hash(icon.svg)})
-                    _write(self.record, pending.model_dump_json().encode(), replace=True)
-                    _write(path, icon.svg)
-                    new.hashes[name] = pending.hashes[name]
+                    self._install(name, path, old, new, replace=False)
             except (ValueError, OSError):
                 if name in old.hashes:
                     new.hashes[name] = old.hashes[name]

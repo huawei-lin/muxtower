@@ -161,3 +161,51 @@ def test_wrong_resource_never_published_and_refresh_only_fetches_missing(
     assert not retry.error and set(retry.logos) == set(samples)
     assert len(calls) == len(samples) + 1 and calls[-1] == marks.urls[first]
     assert marks.change(True, icons) == retry and len(calls) == len(samples) + 1
+
+
+def test_refresh_replaces_unusable_managed_cache_but_keeps_owner_and_legacy_files(
+    tmp_path: Path, samples: dict[str, bytes]
+) -> None:
+    stale, wrong, legacy, owner = samples
+    stale_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="1em" style="flex:none"><path d="M1 1"/></svg>'
+    owner_bad = OWNER.replace(b"<circle", b'<circle style="fill:red"')
+    for name, data in [(stale, stale_svg), (wrong, samples[legacy]), (legacy, LEGACY), (owner, owner_bad)]:
+        (tmp_path / f"{name}.svg").write_bytes(data)
+    record = tmp_path / ".vendor-marks.json"
+    record.write_text(
+        json.dumps(
+            {
+                "enabled": True,
+                "hashes": {stale: digest(stale_svg), wrong: digest(samples[legacy]), legacy: digest(LEGACY)},
+            }
+        )
+    )
+    by_url = {source.url: samples[name] for name, source in vendor_sources.SOURCES.items()}
+    calls: list[str] = []
+
+    def fetch(url: str) -> Icon:
+        calls.append(url)
+        if url == vendor_sources.SOURCES[stale].url and calls.count(url) == 1:
+            raise ValueError("temporary failure")
+        return icon(by_url[url])
+
+    marks = Marks(tmp_path, fetch)
+    icons = RuntimeIcons()
+    # Before refresh: stale and wrong fail status validation; legacy remains usable.
+    before = marks.status(icons)
+    assert before.error and set(before.logos) == {legacy}
+
+    # First refresh heals `wrong`, keeps ownership of `stale` on transient error, and leaves `legacy` + `owner` intact.
+    partial = marks.change(True, icons)
+    assert partial.error and set(partial.logos) == {wrong, legacy}
+    assert marks.read().hashes[stale] == digest(stale_svg)
+    assert (tmp_path / f"{stale}.svg").read_bytes() == stale_svg
+    assert (tmp_path / f"{legacy}.svg").read_bytes() == LEGACY
+    assert (tmp_path / f"{owner}.svg").read_bytes() == owner_bad
+
+    # Second refresh succeeds for `stale`, clears error, and never re-fetches `wrong` or `legacy`.
+    healed = marks.change(True, icons)
+    assert not healed.error and set(healed.logos) == {stale, wrong, legacy}
+    assert (tmp_path / f"{stale}.svg").read_bytes() == samples[stale]
+    assert (tmp_path / f"{owner}.svg").read_bytes() == owner_bad
+    assert calls == [marks.urls[stale], marks.urls[wrong], marks.urls[stale]]
