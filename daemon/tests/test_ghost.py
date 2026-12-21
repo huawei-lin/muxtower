@@ -30,15 +30,32 @@ def claude() -> Runtime:
     return load_runtimes(None)["claude-code"]
 
 
+GREYS = "[submit.ghost]\ncolours = [90]\npalette = [244, 246, 248]\nrgb_grey = [96, 200]\n"
+
+
+@pytest.fixture(scope="module")
+def greys(tmp_path_factory: pytest.TempPathFactory) -> Runtime:
+    """Claude Code with an owner's overlay that declares grey colours too (none is shipped: none was seen)."""
+    folder = tmp_path_factory.mktemp("greys")
+    (folder / "claude-code.toml").write_text('name = "claude-code"\n' + GREYS)
+    return load_runtimes(folder)["claude-code"]
+
+
+# As Claude Code 2.1.353 was seen to draw them, and the structure around them a capture can have.
 GHOSTS = {
     "faint": GLYPH + "\x1b[2mwrite a test for the date parser\x1b[0m",
+    "inverse first grapheme, then faint": GLYPH + "\x1b[7mw\x1b[0;2mrite a test\x1b[0m",
+    "own blank cursor cell, then faint": GLYPH + "\x1b[7m \x1b[0m\x1b[2mwrite a test\x1b[0m",
+    "wide CJK": GLYPH + "\x1b[2m给日期解析补一个单元测试\x1b[0m",
+    "cut with an ellipsis, its reset on the next line": GLYPH + "\x1b[2mwrite a test for t…",
+}
+# Grey by colour: only a runtime that declares the colour reads these as ghosts.
+COLOUR_GHOSTS = {
     "bright black": GLYPH + "\x1b[90mwrite a test for the date parser\x1b[39m",
     "256 grey": GLYPH + "\x1b[38;5;246mwrite a test for the date parser\x1b[39m",
     "truecolour grey": GLYPH + "\x1b[38;2;153;153;153mwrite a test for the date parser\x1b[39m",
     "inverse first grapheme, then grey": GLYPH + "\x1b[7mw\x1b[0;38;5;244mrite a test\x1b[39m",
-    "own blank cursor cell, then faint": GLYPH + "\x1b[7m \x1b[0m\x1b[2mwrite a test\x1b[0m",
-    "wide CJK": GLYPH + "\x1b[38;5;248m给日期解析补一个单元测试\x1b[39m",
-    "cut with an ellipsis, its reset on the next line": GLYPH + "\x1b[2mwrite a test for t…",
+    "wide CJK grey": GLYPH + "\x1b[38;5;248m给日期解析补一个单元测试\x1b[39m",
 }
 
 
@@ -47,9 +64,20 @@ def test_a_ghost_with_the_cursor_on_its_first_cell_is_an_empty_box(claude: Runti
     assert claude.typed_text(screen(line), (2, BOX_ROW)) == ""
 
 
-def test_a_ghost_wrapped_over_two_lines_is_an_empty_box(claude: Runtime) -> None:
-    two = (GLYPH + "\x1b[38;5;246mwrite a test for the date parser and", "  \x1b[38;5;246mrun it\x1b[39m")
+def test_a_ghost_wrapped_over_two_lines_is_an_empty_box(claude: Runtime, greys: Runtime) -> None:
+    two = (GLYPH + "\x1b[2mwrite a test for the date parser and", "  \x1b[2mrun it\x1b[0m")
     assert claude.typed_text(screen(*two), (2, BOX_ROW)) == ""
+    grey = (GLYPH + "\x1b[38;5;246mwrite a test for the date parser and", "  \x1b[38;5;246mrun it\x1b[39m")
+    assert greys.typed_text(screen(*grey), (2, BOX_ROW)) == ""
+
+
+@pytest.mark.parametrize("line", COLOUR_GHOSTS.values(), ids=COLOUR_GHOSTS.keys())
+def test_grey_by_colour_is_typed_as_shipped_and_a_ghost_where_declared(
+    claude: Runtime, greys: Runtime, line: str
+) -> None:
+    """A draft in such a grey with the cursor moved to its start (Home) must not read as empty: no colour is shipped."""
+    assert claude.typed_text(screen(line), (2, BOX_ROW))
+    assert greys.typed_text(screen(line), (2, BOX_ROW)) == ""
 
 
 TYPED = {
@@ -68,18 +96,19 @@ TYPED = {
 
 
 @pytest.mark.parametrize("line", TYPED.values(), ids=TYPED.keys())
-def test_text_typed_there_still_holds_the_box(claude: Runtime, line: str) -> None:
+def test_text_typed_there_still_holds_the_box(claude: Runtime, greys: Runtime, line: str) -> None:
     assert claude.typed_text(screen(line), (2, BOX_ROW))
+    assert greys.typed_text(screen(line), (2, BOX_ROW))
 
 
-def test_a_long_typed_message_wrapped_over_lines_holds_the_box(claude: Runtime) -> None:
+def test_a_long_typed_message_wrapped_over_lines_holds_the_box(claude: Runtime, greys: Runtime) -> None:
     lines = (GLYPH + "please write a test for the date parser and", "  run it against the fixtures\x1b[7m \x1b[0m")
     assert (
         claude.typed_text(screen(*lines), (2, BOX_ROW))
         == "please write a test for the date parser and\n  run it against the fixtures "
     )
     grey_then_typed = (GLYPH + "\x1b[38;5;246mwrite a test for the date parser and", "  \x1b[39mrun it")
-    assert claude.typed_text(screen(*grey_then_typed), (2, BOX_ROW))
+    assert greys.typed_text(screen(*grey_then_typed), (2, BOX_ROW))
 
 
 @pytest.mark.parametrize(
@@ -87,11 +116,14 @@ def test_a_long_typed_message_wrapped_over_lines_holds_the_box(claude: Runtime) 
     [None, (34, BOX_ROW), (3, BOX_ROW), (2, BOX_ROW + 1), (2, BOX_ROW - 1)],
     ids=["unknown", "after the text", "one cell in", "a row below", "a row above"],
 )
-def test_grey_text_without_the_cursor_on_its_first_cell_is_typed(
-    claude: Runtime, cursor: tuple[int, int] | None
+def test_ghost_styled_text_without_the_cursor_on_its_first_cell_is_typed(
+    claude: Runtime, greys: Runtime, cursor: tuple[int, int] | None
 ) -> None:
-    """A draft can be grey too (a theme): only with the cursor where a ghost has it is it taken for one."""
-    assert claude.typed_text(screen(GHOSTS["256 grey"]), cursor) == "write a test for the date parser"
+    """A draft can be drawn so too: only with the cursor where a ghost has it is it taken for one (`placeholder`,
+    the shipped faint rule from before, still reads a faint line alone, as it did)."""
+    assert greys.typed_text(screen(COLOUR_GHOSTS["256 grey"]), cursor) == "write a test for the date parser"
+    faint_wrapped = (GLYPH + "\x1b[2mwrite a test for the date parser and", "  \x1b[2mrun it\x1b[0m")
+    assert claude.typed_text(screen(*faint_wrapped), cursor)
 
 
 def test_an_empty_box_is_empty(claude: Runtime) -> None:
@@ -161,7 +193,8 @@ def test_an_overlay_can_add_a_colour(tmp_path: Path) -> None:
     (tmp_path / "claude-code.toml").write_text('name = "claude-code"\n[submit.ghost]\npalette = [117]\n')
     runtime = load_runtimes(tmp_path)["claude-code"]
     assert runtime.typed_text(screen(GLYPH + "\x1b[38;5;117mwrite a test\x1b[39m"), (2, BOX_ROW)) == ""
-    assert runtime.typed_text(screen(GHOSTS["256 grey"]), (2, BOX_ROW)) == ""  # the shipped palette is kept
+    assert runtime.typed_text(screen(GHOSTS["faint"]), (2, BOX_ROW)) == ""  # the shipped faint is kept
+    assert runtime.typed_text(screen(COLOUR_GHOSTS["256 grey"]), (2, BOX_ROW))  # only what it declares
 
 
 def test_runtimes_without_a_ghost_read_grey_text_as_typed() -> None:
@@ -189,5 +222,8 @@ def test_a_ghost_in_the_box_lets_a_message_go_and_typed_text_refuses_it(
         pane.sent.clear()
         res = client.post(url, json={"text": CJK, "enter": True}, headers=auth)
         assert res.status_code == 409 and "already holds text" in res.json()["detail"] and pane.sent == []
-    pane.ansi, pane.cursor = screen(GHOSTS["256 grey"]), (34, BOX_ROW)  # grey, the cursor after it: a draft
+    pane.ansi, pane.cursor = screen(COLOUR_GHOSTS["256 grey"]), (2, BOX_ROW)  # grey by colour: not shipped
+    assert client.post(url, json={"text": CJK, "enter": True}, headers=auth).status_code == 409
+    faint_wrapped = (GLYPH + "\x1b[2mwrite a test for the date parser and", "  \x1b[2mrun it\x1b[0m")
+    pane.ansi, pane.cursor = screen(*faint_wrapped), (40, BOX_ROW + 1)  # faint, the cursor after it: a draft
     assert client.post(url, json={"text": CJK, "enter": True}, headers=auth).status_code == 409

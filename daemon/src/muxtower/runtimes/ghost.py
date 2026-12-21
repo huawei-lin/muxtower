@@ -106,6 +106,7 @@ class _Pen:
 
 def cells(text: str) -> int:
     """Terminal cells `text` takes: wide (CJK) 2, combining 0, else 1."""
+    # East Asian Ambiguous counts as 1: where tmux counts it as 2, the cursor test fails safe ("typed").
     width = 0
     for ch in text:
         if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
