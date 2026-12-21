@@ -2,6 +2,9 @@
 
 A syntax newer than the floor (3.12's `def f[T]`) once shipped and failed every import on 3.11. CI's `daemon` job
 runs the whole suite on the floor; this catches the syntax half of that on `make check`'s Python too.
+
+Best-effort: ast's feature_version catches PEP 695 generics and type aliases, but not PEP 701 f-strings or newer
+stdlib names; those are caught only by CI's 3.11 daemon job, so keep that job.
 """
 
 import ast
