@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
+import { useNavigate } from '@tanstack/react-router'
+import { useApproveHandoff } from '../model/approve-handoff'
+import { parseApproveLink } from '../model/request-link'
 import { parsePairLink, type PairTarget } from '../pair-link'
 import { PairEntry } from './pair-entry'
 import { PairClaim } from './pair-claim'
@@ -29,14 +32,26 @@ export function AddDaemonDialog({
   const [targets, setTargets] = useState<PairTarget[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [link, setLink] = useState('')
-  const accept = useCallback((text: string) => {
-    const found = parsePairLink(text)
-    if (found.length) {
-      setTargets(found)
-      setLink('')
-      setProblem(null)
-    } else setProblem('That is not a muxtower pairing link.')
-  }, [])
+  const navigate = useNavigate()
+  const accept = useCallback(
+    (text: string) => {
+      // A pairing request's QR (another screen asking in): its review, on the approve page.
+      const ticket = parseApproveLink(text)
+      if (ticket) {
+        useApproveHandoff.getState().hand(ticket)
+        onOpenChange(false)
+        void navigate({ to: '/pair/approve' })
+        return
+      }
+      const found = parsePairLink(text)
+      if (found.length) {
+        setTargets(found)
+        setLink('')
+        setProblem(null)
+      } else setProblem('That is not a muxtower pairing link.')
+    },
+    [navigate, onOpenChange],
+  )
 
   const close = (next: boolean) => {
     onOpenChange(next)

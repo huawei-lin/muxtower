@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CheckCheck, Rows3, Search, X } from 'lucide-react'
+import { CheckCheck, MonitorCheck, Rows3, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { HeaderButton } from '@/components/ui/header-link'
@@ -72,7 +72,7 @@ export function ListMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <HeaderButton icon={<Rows3 />} label="List options" title="Group by, mark read" size={size} />
+        <HeaderButton icon={<Rows3 />} label="List options" title="Group by, mark read, approve a device" size={size} />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuLabel>Group by</DropdownMenuLabel>
@@ -96,6 +96,10 @@ export function ListMenu({
           onSelect={() => unread.forEach((e) => markRead.mutate({ daemonId: e.daemon.id, sessionId: e.session.id, read: true }))}
         >
           <CheckCheck /> Mark {unread.length ? `${unread.length} ` : ''}as read
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/pair/approve' })}>
+          <MonitorCheck /> Approve a device
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

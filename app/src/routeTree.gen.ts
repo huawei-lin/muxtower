@@ -15,6 +15,7 @@ import { Route as PairRouteImport } from './routes/pair'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SessionsIndexRouteImport } from './routes/_sessions/index'
 import { Route as SessionsInboxRouteImport } from './routes/_sessions/inbox'
+import { Route as PairApproveRouteImport } from './routes/pair_.approve'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as SettingsCategoryRouteImport } from './routes/settings/$category'
 import { Route as DaemonsDaemonIdSettingsRouteImport } from './routes/daemons_.$daemonId.settings'
@@ -50,6 +51,11 @@ const SessionsInboxRoute = SessionsInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
   getParentRoute: () => SessionsRoute,
+} as any)
+const PairApproveRoute = PairApproveRouteImport.update({
+  id: '/pair_/approve',
+  path: '/pair/approve',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsIndexRoute = SettingsIndexRouteImport.update({
   id: '/',
@@ -90,6 +96,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/inbox': typeof SessionsInboxRoute
+  '/pair/approve': typeof PairApproveRoute
   '/settings/$category': typeof SettingsCategoryRoute
   '/settings/': typeof SettingsIndexRoute
   '/daemons/$daemonId/settings': typeof DaemonsDaemonIdSettingsRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/daemons': typeof DaemonsRoute
   '/pair': typeof PairRoute
   '/inbox': typeof SessionsInboxRoute
+  '/pair/approve': typeof PairApproveRoute
   '/settings/$category': typeof SettingsCategoryRoute
   '/': typeof SessionsIndexRoute
   '/settings': typeof SettingsIndexRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/_sessions/inbox': typeof SessionsInboxRoute
+  '/pair_/approve': typeof PairApproveRoute
   '/settings/$category': typeof SettingsCategoryRoute
   '/_sessions/': typeof SessionsIndexRoute
   '/settings/': typeof SettingsIndexRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/settings'
     | '/inbox'
+    | '/pair/approve'
     | '/settings/$category'
     | '/settings/'
     | '/daemons/$daemonId/settings'
@@ -143,6 +153,7 @@ export interface FileRouteTypes {
     | '/daemons'
     | '/pair'
     | '/inbox'
+    | '/pair/approve'
     | '/settings/$category'
     | '/'
     | '/settings'
@@ -157,6 +168,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/settings'
     | '/_sessions/inbox'
+    | '/pair_/approve'
     | '/settings/$category'
     | '/_sessions/'
     | '/settings/'
@@ -171,6 +183,7 @@ export interface RootRouteChildren {
   DaemonsRoute: typeof DaemonsRoute
   PairRoute: typeof PairRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  PairApproveRoute: typeof PairApproveRoute
   DaemonsDaemonIdSettingsRoute: typeof DaemonsDaemonIdSettingsRoute
 }
 
@@ -217,6 +230,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/inbox'
       preLoaderRoute: typeof SessionsInboxRouteImport
       parentRoute: typeof SessionsRoute
+    }
+    '/pair_/approve': {
+      id: '/pair_/approve'
+      path: '/pair/approve'
+      fullPath: '/pair/approve'
+      preLoaderRoute: typeof PairApproveRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/settings/': {
       id: '/settings/'
@@ -302,6 +322,7 @@ const rootRouteChildren: RootRouteChildren = {
   DaemonsRoute: DaemonsRoute,
   PairRoute: PairRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  PairApproveRoute: PairApproveRoute,
   DaemonsDaemonIdSettingsRoute: DaemonsDaemonIdSettingsRoute,
 }
 export const routeTree = rootRouteImport

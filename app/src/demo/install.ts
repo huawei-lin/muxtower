@@ -11,6 +11,7 @@ import { DEMO_DAEMON, NODE, demoSession } from './scenes/session'
 import { respond } from './server'
 import { DemoSocket } from './socket'
 import { promptKnob } from './prompt-knob'
+import { allowWaiting } from './pairing'
 import { installUploads } from './upload'
 import { type Step, World } from './world'
 
@@ -145,8 +146,14 @@ export function installDemo() {
     })
   }
 
+  // `?unpaired`: this browser is not paired yet: the page a daemon shows it (pairing by request), waiting until
+  // `window.muxtowerAllowPairing()`, as a phone's Allow, lets it in (e2e).
+  const unpaired = query.has('unpaired')
+  if (unpaired) Object.assign(window, { muxtowerAllowPairing: () => allowWaiting(world) })
+
   const laptop = { id: `${DEMO_DAEMON.id}~${NODE}`, name: NODE, url: DIRECT_URL, token: 'demo-direct', via: DEMO_DAEMON.id, node: NODE }
-  useDaemonsStore.setState({ daemons: [{ ...DEMO_DAEMON, streamAuth: 'subprotocol' }, ...(hubDown ? [laptop] : [])] })
+  const hub = { ...DEMO_DAEMON, streamAuth: 'subprotocol' as const, ...(unpaired ? { token: null } : {}) }
+  useDaemonsStore.setState({ daemons: [hub, ...(hubDown ? [laptop] : [])] })
 }
 
 type Listed = { id: string; node?: string | null }

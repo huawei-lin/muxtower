@@ -11,6 +11,7 @@ import { dictionary, saveDictionary } from './dictionary'
 import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
 import { securityRoute } from './security'
+import { pairRoute } from './pairing'
 import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
@@ -548,6 +549,16 @@ export async function respond(world: World, request: Request): Promise<Response>
       body = {} // a malformed body asks for nothing: the logos stay as they are
     }
     const answer = marksRoute(method, body)
+    if (answer) return answer
+  }
+  if (pathname.startsWith('/v1/pair/')) {
+    let body: Record<string, unknown> = {}
+    try {
+      body = JSON.parse((await request.text()) || '{}') as Record<string, unknown>
+    } catch {
+      return refuse(422, 'not JSON')
+    }
+    const answer = pairRoute(world, method, pathname, body)
     if (answer) return answer
   }
   const fixed = ROUTES[`${method} ${pathname}`]

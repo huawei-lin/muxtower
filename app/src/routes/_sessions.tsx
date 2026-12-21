@@ -1,12 +1,12 @@
-import { Link, Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
-import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX, Server } from 'lucide-react'
+import { Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
+import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 import { HeaderButton } from '@/components/ui/header-link'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { QuickApproval } from '@/features/approval/components/quick-approval'
-import { PairCodeForm } from '@/features/pairing/components/pair-code-form'
+import { Onboarding } from './-onboarding'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
 import { FirstVisitPrompt } from '@/features/settings/components/first-visit-prompt'
 import { ArchiveTools } from '@/features/sessions/components/archive-tools'
@@ -39,11 +39,10 @@ import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
-import { usePairDestination } from '@/lib/runtime-config'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
-import { ink, look } from '@/components/ui/intents'
+import { look } from '@/components/ui/intents'
 import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
@@ -278,35 +277,6 @@ function SessionsLayout() {
       </Drawer>
       <div className={cn('min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>
         <Outlet />
-      </div>
-    </div>
-  )
-}
-
-function Onboarding() {
-  const { target, isPending } = usePairDestination()
-  if (isPending) return <Loading />
-  return (
-    <div className="flex min-w-0 flex-1 justify-center overflow-y-auto p-4">
-      <div className="h-fit w-full min-w-0 max-w-md wrap-anywhere md:my-auto">
-        {target ? (
-          <EmptyState icon={<Server />} title={`Pair this device with ${target.name}`}>
-            <div className="flex flex-col items-center gap-3">
-              <p>
-                Run <code className={ink.code}>muxtower pair</code> on that machine and enter the code.
-              </p>
-              <PairCodeForm key={target.url} url={target.url} />
-            </div>
-          </EmptyState>
-        ) : (
-          <EmptyState icon={<Server />} title="No daemons yet">
-            Run <code className={ink.code}>muxtower pair</code> on the machine where your agents run, then{' '}
-            <Link to="/settings/$category" params={{ category: 'device' }} className={ink.link}>
-              add it here
-            </Link>
-            .
-          </EmptyState>
-        )}
       </div>
     </div>
   )
