@@ -245,7 +245,8 @@ class SettingsService:
             source: Source = "config_file"
             value = _get(self.settings, key)
         elif key in stored:
-            source, value = "app", stored[key]
+            # Launch drops unknown modes at startup. Do not offer or resubmit them with another agent’s choice.
+            source, value = "app", dict(self.settings.launch.mode) if key == MODE_KEY else stored[key]
         else:
             source, value = "default", default
         per_runtime = field.kind == "per_runtime"

@@ -350,3 +350,22 @@ def test_codex_menu_preserves_the_legacy_mode_and_the_permission_ranking() -> No
         4: "Read Only",
         0: "Custom (sandboxed, never ask)",
     }
+
+
+def test_removed_mode_does_not_come_back_in_the_settings_picker(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app()
+    saved = {"antigravity": "bypass", "codex": "on-request"}
+    with app.state.feature_settings.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO settings_values (key, value, updated_at, updated_by) VALUES ('launch.mode', ?, '2026', 'old')",
+            (json.dumps(saved),),
+        )
+    again = make_app()
+    client, auth = _client(again)
+    mode = _views(again)["launch.mode"]
+    assert mode.value == {"codex": "on-request"}
+    assert _stored(again)["launch.mode"] == saved
+    for rt in client.get("/v1/runtimes", headers=auth).json():
+        assert mode.value.get(rt["name"], "agent") == rt["default_mode"]
+    changed = {**mode.value, "claude-code": "plan"}
+    assert client.patch("/v1/settings", headers=auth, json={"values": {"launch.mode": changed}}).status_code == 200
