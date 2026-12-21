@@ -6,6 +6,23 @@ from pathlib import Path
 from muxtower.infra.libproc import libproc
 
 
+def _updated_executable(folder: Path, name: str, expected: str) -> bool:
+    """A running CLI can outlive an update that renamed and unlinked its executable."""
+    prefix, suffix = expected + ".", ".old (deleted)"
+    if not name.startswith(prefix) or not name.endswith(suffix):
+        return False
+    stamp = name[len(prefix) : -len(suffix)]
+    # A literal " (deleted)" is legal in a filename. Verify the kernel's link count
+    # and the original process name as well as the updater's nanosecond timestamp.
+    return (
+        len(stamp) == 19
+        and stamp.isascii()
+        and stamp.isdecimal()
+        and (folder / "exe").stat().st_nlink == 0
+        and (folder / "comm").read_bytes() == os.fsencode(expected) + b"\n"
+    )
+
+
 def pane_files(pid: int, binary: str, proc: Path) -> list[str] | None:
     """A fresh sample for the pane's own executable. Never use cached lsof or walk children."""
     if pid <= 0:
@@ -38,7 +55,8 @@ def pane_files(pid: int, binary: str, proc: Path) -> list[str] | None:
 
     try:
         original = identity()
-        if Path(original[0]).name != expected:
+        name = Path(original[0]).name
+        if name != expected and not _updated_executable(folder, name, expected):
             return None
         # A descriptor may disappear between enumeration and readlink. Resample the
         # whole set once, never turn a partial set into proof of a unique lock.
