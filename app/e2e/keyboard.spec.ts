@@ -13,14 +13,14 @@ const KEYBOARD_DOWN = 860
 /** The conversations played: a short one, every row in the page; and a long one (400 items), drawn only
  *  where it is seen (`VirtualRows`). */
 const SCENES = [
-  { name: 'short', path: '#/d/demo/s/web-app', pick: true },
-  { name: 'long', path: '?long=400#/d/demo/s/plan-launch', pick: false },
+  { name: 'short', path: '#/d/demo/s/web-app', pick: true, prompt: true }, // waits on a question
+  { name: 'long', path: '?long=400#/d/demo/s/plan-launch', pick: false, prompt: false },
 ]
 let scene = SCENES[0]!
 
 async function conversation(browser: Browser, height: number) {
   const page = await openDemo(browser, scene.path, { viewport: { width: WIDTH, height }, hasTouch: true, isMobile: true })
-  await messageBox(page)
+  await messageBox(page, { prompt: scene.prompt })
   if (scene.pick) await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()

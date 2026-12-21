@@ -69,6 +69,7 @@ export function launch(long = 0): Scene {
         bang_commands: false,
         holds_dialog_input: false,
         left_backgrounds: false,
+        digits_pick: false,
         submit_checked: false,
         linked_thread: false,
         interrupt: false,

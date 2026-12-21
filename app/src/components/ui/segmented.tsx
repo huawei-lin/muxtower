@@ -19,7 +19,7 @@ const SIZE: Record<ControlSize, string> = { sm: 'h-8', md: 'h-10 px-3' }
 /** A row of mutually exclusive choices (e.g. a list's view or a pane's mode). A label never leaves its
  *  segment: when the labels do not fit the row at the normal size (measured on an invisible copy, so it
  *  holds for any font and text size), the row takes a smaller one, and if even that is too wide, the
- *  segments keep their labels' width and the row scrolls sideways. */
+ *  segments keep their labels' width and the row scrolls sideways, keeping the chosen one in view. */
 export function Segmented<T extends string>({
   value,
   options,
@@ -52,6 +52,18 @@ export function Segmented<T extends string>({
     observer.observe(full)
     return () => observer.disconnect()
   }, [])
+
+  // A row that scrolls sideways shows the chosen segment whole, however it was chosen (a tap, or a form's Next).
+  // Only sideways: the page around it never moves.
+  useLayoutEffect(() => {
+    const row = root.current
+    const on = row?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+    if (!row || !on) return
+    const start = on.offsetLeft
+    const end = start + on.offsetWidth
+    if (start < row.scrollLeft) row.scrollLeft = start
+    else if (end > row.scrollLeft + row.clientWidth) row.scrollLeft = end - row.clientWidth
+  }, [value, small])
 
   return (
     <div

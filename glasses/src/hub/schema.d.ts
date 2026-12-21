@@ -2697,6 +2697,12 @@ export interface components {
              */
             conversation: boolean;
             /**
+             * Digits Pick
+             * @description its dialogs pick an option by its number (its runtime's `[approve] digits_pick`): a digit sent as a key while one shows answers it; false (an older daemon too): digits are not offered as keys
+             * @default false
+             */
+            digits_pick: boolean;
+            /**
              * Fresh Start
              * @description it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field
              * @default false

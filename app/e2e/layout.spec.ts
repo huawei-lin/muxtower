@@ -11,7 +11,7 @@ import { messageBox } from './message-box'
 async function start(browser: Browser, width: number, height: number, touch = false) {
   // A session open (the list leaves only beside one), by its URL: a name like "web-app" matches a project too.
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width, height }, hasTouch: touch })
-  await messageBox(page)
+  await messageBox(page, { prompt: true })
   return page
 }
 
@@ -173,7 +173,7 @@ for (const [width, height] of [
 ] as const) {
   test(`touch ${width}: a session open, nothing overflows; the header's controls, ⋯ included, in their pane`, async ({ browser }) => {
     const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width, height }, hasTouch: true, isMobile: true })
-    await messageBox(page)
+    await messageBox(page, { prompt: true })
     const pane = page.locator(LEFTMOST['Session only']!).first()
     const header = pane.locator('header').first()
     await expect(header.getByRole('button', { name: 'More actions' })).toBeVisible()

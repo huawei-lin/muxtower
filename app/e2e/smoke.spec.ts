@@ -15,7 +15,7 @@ test('desktop: open a session from the list, send a message, answer a permission
   await list.locator('a[data-row-link][href$="/s/web-app"]').click()
   await expect(page).toHaveURL(/\/s\/web-app$/)
   // It waits on a question, docked in the message box's place: Reply brings the box back.
-  const box = await messageBox(page)
+  const box = await messageBox(page, { prompt: true })
   await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()
@@ -38,7 +38,7 @@ test('desktop: open a session from the list, send a message, answer a permission
 
 test('phone: the list opens in its drawer, and the sidebar over it', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  await messageBox(page)
+  await messageBox(page, { prompt: true })
   await page.getByRole('button', { name: /^Show sessions/ }).click()
   const list = page.getByRole('dialog', { name: 'Sessions' })
   await expect(list).toHaveAttribute('aria-modal', 'true')

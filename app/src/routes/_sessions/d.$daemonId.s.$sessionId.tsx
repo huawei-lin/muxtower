@@ -18,6 +18,7 @@ import { SelectionAction } from '@/components/ui/selection-action'
 import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { AsideLine, DockedPrompt, promptTitle } from '@/features/approval/components/docked-prompt'
+import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
@@ -266,6 +267,16 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
   const [asideFor, setAsideFor] = useState<string | null>(null)
+  // Never over a message box in use: a prompt that comes while it has the focus, holds a draft or takes Live's
+  // words starts aside (its line over the box), so the focus stays, a digit typed stays text, and Live's chip
+  // stays in sight. Decided once per prompt, as it comes (while rendering: no frame shows the box covered).
+  const [composerFocused, setComposerFocused] = useState(false)
+  const draftHeld = useDraftHeld(daemonId, session.id)
+  const [promptSeen, setPromptSeen] = useState<string | null>(null)
+  if (promptId !== promptSeen) {
+    setPromptSeen(promptId)
+    if (promptId && writable && (composerFocused || draftHeld || liveOn)) setAsideFor(promptId)
+  }
   const aside = docked && writable && asideFor === promptId
   const coversComposer = docked && !aside && !prompt.takes_text
   const termItems = view === 'terminal' && !!screen
@@ -455,6 +466,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
 
       {docked && !aside ? (
         <DockedPrompt
+          key={promptId} // each prompt its own: its digits armed anew
           daemonId={daemonId}
           session={session}
           pending={prompt}
@@ -477,7 +489,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               liveOn && dictation.available ? { label: 'Add to dictionary', icon: BookPlus, onAction: setDictionaryWord } : null,
             ]}
           />
-          <FooterBar className={coversComposer ? 'hidden' : undefined}>
+          <FooterBar
+            className={coversComposer ? 'hidden' : undefined}
+            onFocus={() => setComposerFocused(true)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setComposerFocused(false)}
+          >
             {dictation.error ? (
               <Banner tone="error" aligned>
                 {dictation.error}
@@ -538,6 +554,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               commands={commands}
               guard={guardKey}
               promptKeys={inTerminal && writable ? promptId : null}
+              promptDigits={!!session.capabilities.digits_pick} // its runtime's dialogs pick by number
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />

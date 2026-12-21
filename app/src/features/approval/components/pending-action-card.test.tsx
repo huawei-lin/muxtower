@@ -6,6 +6,7 @@ import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { PendingActionCard } from './pending-action-card'
 import { QuickApproval } from './quick-approval'
+import { promptArmed } from '@/test/prompt-armed'
 
 const held: PendingAction = {
   state: 'needs_permission',
@@ -156,6 +157,7 @@ describe('a usage limit the agent shows', () => {
 })
 
 describe('docked (headed, by number)', () => {
+  afterEach(() => vi.restoreAllMocks())
   const tool: PendingAction = {
     state: 'needs_permission',
     request_id: 'r1',
@@ -188,6 +190,8 @@ describe('docked (headed, by number)', () => {
     )
     expect(screen.queryByText('Bash')).toBeNull()
     expect(screen.getByRole('button', { name: /^Yes, and don't ask again/ }).getAttribute('aria-keyshortcuts')).toBe('2')
+    fireEvent.keyDown(document.body, { key: '2' }) // as it appears: meant for what was there before
+    promptArmed()
     fireEvent.keyDown(document.body, { key: '4' }) // no fourth option
     fireEvent.keyDown(document.body, { key: '2' })
     await waitFor(() => expect(picked).toEqual([{ option: '2', expected: 'r1' }]))
@@ -204,6 +208,7 @@ describe('docked (headed, by number)', () => {
       </Wrapper>,
     )
     expect(screen.getByText('Bash')).toBeInTheDocument()
+    promptArmed()
     fireEvent.keyDown(document.body, { key: '1' })
     expect(approve).not.toHaveBeenCalled()
   })

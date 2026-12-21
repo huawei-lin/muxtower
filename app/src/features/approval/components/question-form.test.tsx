@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PendingQuestion } from '@/lib/api/types'
 import { QuestionForm, needsForm } from './question-form'
+import { promptArmed } from '@/test/prompt-armed'
 
 const fruit: PendingQuestion = {
   question: 'Which fruits?', header: 'Fruit', multi_select: true,
@@ -82,10 +83,23 @@ it('one question taking several answers: pick any, then Submit, no tabs', () => 
 })
 
 describe('by number (the prompt in front)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('not as it appears: a key pressed in its first moments was meant for what was there before', () => {
+    const submit = vi.fn()
+    render(<QuestionForm questions={[highlight]} busy={false} onSubmit={submit} byNumber />)
+    fireEvent.keyDown(document.body, { key: '1' })
+    expect(submit).not.toHaveBeenCalled()
+    promptArmed()
+    fireEvent.keyDown(document.body, { key: '1' })
+    expect(submit).toHaveBeenCalledWith([['Accent bar + tint (Recommended)']])
+  })
+
   it('a digit picks the option it numbers; a single choice is answered by it', () => {
     const submit = vi.fn()
     render(<QuestionForm questions={[highlight]} busy={false} onSubmit={submit} byNumber />)
     expect(screen.getByRole('button', { name: /Outline card/ }).getAttribute('aria-keyshortcuts')).toBe('3')
+    promptArmed()
     fireEvent.keyDown(document.body, { key: '7' }) // no seventh option
     expect(submit).not.toHaveBeenCalled()
     fireEvent.keyDown(document.body, { key: '3' })
@@ -95,6 +109,7 @@ describe('by number (the prompt in front)', () => {
   it('in a form: a digit picks in the tab shown, a single choice goes on, and the arrows step between tabs', () => {
     const submit = vi.fn()
     render(<QuestionForm questions={[fruit, size]} busy={false} onSubmit={submit} byNumber />)
+    promptArmed()
     fireEvent.keyDown(document.body, { key: '2' }) // Banana
     fireEvent.keyDown(document.body, { key: 'ArrowRight' })
     fireEvent.keyDown(document.body, { key: '2' }) // Large, and on to the review
@@ -111,6 +126,7 @@ describe('by number (the prompt in front)', () => {
         <QuestionForm questions={[highlight]} busy={false} onSubmit={submit} byNumber />
       </>,
     )
+    promptArmed()
     fireEvent.keyDown(screen.getByLabelText('elsewhere'), { key: '1' })
     unmount()
     render(<QuestionForm questions={[highlight]} busy={false} onSubmit={submit} />)

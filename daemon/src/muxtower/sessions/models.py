@@ -176,6 +176,11 @@ class Capabilities(BaseModel):
     left_backgrounds: bool = Field(
         default=False, description="the Left key at its empty prompt moves the conversation to the background"
     )
+    digits_pick: bool = Field(
+        default=False,
+        description="its dialogs pick an option by its number (its runtime's `[approve] digits_pick`): a digit sent "
+        "as a key while one shows answers it; false (an older daemon too): digits are not offered as keys",
+    )
     headless: bool = Field(
         default=False,
         description="it runs without a terminal, started by muxtower in the agent's own app-server (its source says)",

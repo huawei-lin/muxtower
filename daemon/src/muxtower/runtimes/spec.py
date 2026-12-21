@@ -225,6 +225,10 @@ class ApproveConfig(BaseModel):
     up_key: str = "Up"
     down_key: str = "Down"
     confirm_key: str = "Enter"
+    # Its dialogs pick an option by its number: a digit typed while one shows answers it (the app then sends the
+    # digits 1-9 as keys from the terminal view's empty message box, `Capabilities.digits_pick`). Off unless a
+    # runtime's dialogs were seen to work so: a digit that does something else there would answer wrongly.
+    digits_pick: bool = False
 
 
 class DenyConfig(BaseModel):

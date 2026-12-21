@@ -81,6 +81,10 @@ export const CHIP_TEAM_KEYS = ['1', '2', '3', '4', '5', '6'] as const
  *  and, as keys to the agent, from the terminal's message box. */
 export const PROMPT_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
 
+/** How long a prompt is on screen before its digits pick (in the sheet) or go as keys (from the terminal's
+ *  box): a key pressed as it appears was meant for whatever was there before (a message being typed). */
+export const PROMPT_ARM_MS = 500
+
 const letter = (l: string): Chord => ({ code: `Key${l.toUpperCase()}` })
 
 export const SHORTCUTS = {

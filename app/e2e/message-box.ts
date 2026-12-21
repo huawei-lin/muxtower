@@ -1,15 +1,17 @@
 import { expect, type Page } from '@playwright/test'
 
 /**
- * The open session's message box, shown. A session waiting on its agent's prompt has the prompt docked in the
- * box's place (`DockedPrompt`): Reply brings the box back, as the owner would. Waits for one or the other first,
- * the page opened (`openDemo`).
+ * The open session's message box, shown. Each spec says its scene: `prompt` when the session waits on its
+ * agent's prompt, docked in the box's place (`DockedPrompt`), which Reply puts aside, as the owner would; or
+ * not, when the box must show at once with no prompt docked. The page opened (`openDemo`) first.
  */
-export async function messageBox(page: Page) {
+export async function messageBox(page: Page, { prompt }: { prompt: boolean }) {
   const box = page.getByPlaceholder('Message the agent')
-  const prompt = page.getByRole('region', { name: 'Needs you' })
-  await expect(box.or(prompt).first()).toBeVisible()
-  if (await prompt.isVisible()) await prompt.getByRole('button', { name: 'Reply', exact: true }).click()
+  const docked = page.getByRole('region', { name: 'Needs you' })
+  if (prompt) {
+    await expect(docked).toBeVisible()
+    await docked.getByRole('button', { name: 'Reply', exact: true }).click()
+  } else await expect(docked).toHaveCount(0)
   await expect(box).toBeVisible()
   return box
 }

@@ -1,8 +1,10 @@
 import type { PendingAction, Session } from '@/lib/api/types'
 
 /** `?prompt=<kind>`: the shop-api session waits on a prompt of that kind (a permission, a single choice, a
- *  multi-select, a form of several questions), to see the docked prompt on each (e2e, screenshots). Made-up
- *  text, some of it CJK, long enough to wrap. */
+ *  multi-select, a form of several questions), to see the docked prompt on each (e2e, screenshots). With
+ *  `&later=<id>`, that session gets it, only when `window.muxtowerAsk()` is called (a prompt arriving while
+ *  the owner types).
+ *  Made-up text, some of it CJK, long enough to wrap. */
 const OPTION = (label: string, description?: string) => ({ label, description: description ?? null, preview: null })
 
 const PROMPTS: Record<string, PendingAction> = {

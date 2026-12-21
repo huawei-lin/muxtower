@@ -11,7 +11,8 @@ import { settled } from './settled'
 async function start(browser: Browser, width: number, touch: boolean, query = '', path = '/d/demo/s/web-app') {
   const page = await openDemo(browser, `${query}#${path}`, { viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(touch)
-  if (path.startsWith('/d/')) await messageBox(page)
+  // web-app waits on a question in the demo, unless it is working through its queue.
+  if (path.startsWith('/d/')) await messageBox(page, { prompt: !query.includes('queued=web-app') })
   return page
 }
 

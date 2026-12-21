@@ -40,7 +40,7 @@ const knobFields = (query: URLSearchParams, id: string): Partial<Session> => {
   return Object.assign(
     {},
     ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
-    prompt?.id === id ? prompt.fields : {},
+    prompt?.id === id && !query.has('later') ? prompt.fields : {},
   )
 }
 
@@ -69,6 +69,11 @@ export function installDemo() {
   // `?latency=<ms>`: every answer that long in coming, as over a real connection (measuring, e2e).
   const latency = Number(new URLSearchParams(location.search).get('latency') ?? 0)
   const later = <T>(answer: () => Promise<T>) => (latency > 0 ? new Promise<T>((r) => setTimeout(() => r(answer()), latency)) : answer())
+
+  // `?prompt=<kind>&later=<id>`: `window.muxtowerAsk()` brings that session that prompt now (`promptKnob`).
+  const asked = promptKnob(query)
+  const askedLater = query.get('later')
+  if (asked && askedLater) Object.assign(window, { muxtowerAsk: () => world.mark(askedLater, asked.fields) })
 
   // `?restart`: `window.muxtowerRestart(ms)` restarts the hub: its sockets close, and for `ms` it knows no
   // session yet (a conversation read or subscribed to is refused), as just after a real restart (e2e).

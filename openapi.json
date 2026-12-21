@@ -537,6 +537,12 @@
             "title": "Conversation",
             "type": "boolean"
           },
+          "digits_pick": {
+            "default": false,
+            "description": "its dialogs pick an option by its number (its runtime's `[approve] digits_pick`): a digit sent as a key while one shows answers it; false (an older daemon too): digits are not offered as keys",
+            "title": "Digits Pick",
+            "type": "boolean"
+          },
           "fresh_start": {
             "default": false,
             "description": "it can start an empty conversation in place, told its role after (POST /fresh-start): its runtime has a clear command, it runs in a pane with hooks; false from a daemon before this field",

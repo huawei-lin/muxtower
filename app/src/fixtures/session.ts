@@ -43,6 +43,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
       bang_commands: false,
       holds_dialog_input: false,
       left_backgrounds: false,
+      digits_pick: false,
       submit_checked: false,
       linked_thread: false,
       interrupt: true,
