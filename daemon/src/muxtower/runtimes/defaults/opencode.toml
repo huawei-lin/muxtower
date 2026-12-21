@@ -10,6 +10,7 @@ prompt_args = ["--prompt={prompt}"]
 # Its conversations, once a pane has ended: read from its own database (sessions/transcript_formats.py)
 transcript = "opencode-db"
 # Started again (an archived or interrupted session): its conversation, by the `ses_…` its link said it showed.
+sleep_empty_box = '^ *┃ *\n *┃ *\n *┃ *\n *┃ +[^\n]+\n *╹▀{20,} *$'
 resume = ["--session"]
 # Its slash commands (/compact, /new, /sessions…) are its TUI's: typed into its terminal, not sent over the link.
 slash_via_terminal = true

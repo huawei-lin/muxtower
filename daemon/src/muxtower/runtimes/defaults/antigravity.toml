@@ -3,6 +3,8 @@ label = "Antigravity CLI"
 binary = "agy"
 icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
+# A single empty line, optionally showing the mode hint. Never a wrapped draft.
+sleep_empty_box = '^>(?: | +Auto mode: edits & safe commands auto-approved \(shift\+tab to cycle\))?\n─{8,} *$'
 resume = ["--conversation"]
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]

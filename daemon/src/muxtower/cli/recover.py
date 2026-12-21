@@ -50,7 +50,7 @@ def _pick(sessions: list[Session], answer: str) -> list[Session] | None:
 
 def offer(daemon: Daemon, sessions: list[Session]) -> None:
     """Below the status: the interrupted ones, numbered, and (in a terminal) whether to start them again."""
-    waiting = [s for s in sessions if s.interrupted_at]
+    waiting = [s for s in sessions if s.interrupted_at and not s.sleeping]
     if not waiting:
         return
     print(f"\n{len(waiting)} session{'s' if len(waiting) != 1 else ''} interrupted by a restart:")
