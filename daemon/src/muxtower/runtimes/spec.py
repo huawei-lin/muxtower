@@ -1294,21 +1294,35 @@ class Runtime:
         description). A redraw can leave two highlights, duplicate numbers or a missing row. Never navigate a
         partial list."""
         cursor = self.config.menu.cursor
-        # A second cursor above the list can be the start of a draft quoting the entire dialog.
-        if sum(line.lstrip().startswith(cursor) for line in dialog) != 1:
+        # Verify the captured choice block itself has a single highlight; past user messages above the
+        # dialog (e.g. Antigravity's `> prompt`) also start with `>` and must not suppress an active dialog.
+        if sum(row.lstrip().startswith(cursor) for row in rows) != 1:
             return None
-        if len(rows) % choice_lines:
+        if choice_lines > 1:
+            if len(rows) % choice_lines:
+                return None
+            labels = rows[::choice_lines]
+            highlighted = [i for i, row in enumerate(labels) if row.lstrip().startswith(cursor)]
+            if len(highlighted) != 1 or len(labels) < 2:
+                return None
+            menu = self._menu_at(labels, highlighted[0], cursor)
+            if menu is None or len(menu.options) != len(labels):
+                return None
+            if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
+                return None
+            return _described(menu, rows, choice_lines)
+        highlighted = [i for i, row in enumerate(rows) if row.lstrip().startswith(cursor)]
+        if len(highlighted) != 1 or len(rows) < 2:
             return None
-        labels = rows[::choice_lines]
-        highlighted = [i for i, row in enumerate(labels) if row.lstrip().startswith(cursor)]
-        if len(highlighted) != 1 or len(labels) < 2:
+        menu = self._menu_at(rows, highlighted[0], cursor)
+        if menu is None or len(menu.options) < 2:
             return None
-        menu = self._menu_at(labels, highlighted[0], cursor)
-        if menu is None or len(menu.options) != len(labels):
+        choice_starts = sum(1 for row in rows if row.lstrip().startswith(cursor) or bool(_NUMBERED.match(row.lstrip())))
+        if len(menu.options) != choice_starts:
             return None
         if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
             return None
-        return _described(menu, rows, choice_lines)
+        return menu
 
     def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With
