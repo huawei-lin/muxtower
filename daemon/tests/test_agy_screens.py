@@ -76,7 +76,6 @@ def test_current_dialog(
         screens.AGY_QUESTION.replace("  2.", "  3."),
         screens.AGY_QUESTION.replace("Debug", "[ ] Debug"),
         screens.AGY_QUESTION.replace("enter Submit", "space Toggle · enter Submit"),
-        screens.AGY_QUESTION.replace("1/1", "1/2"),
         screens.AGY_COMMAND.replace("  3.", "  2."),
         screens.AGY_EDIT.rsplit("\n", 1)[0],
         screens.AGY_TOOL + "\n" + screens.AGY_EDIT.rsplit("\n", 1)[0],
@@ -245,6 +244,69 @@ def test_side_question(runtime: Runtime) -> None:
 def test_only_current_question_supplies_detail(runtime: Runtime) -> None:
     text = "Question 1/1: Old question\n  1. Old choice\n" + screens.AGY_QUESTION
     assert runtime.classify(text).detail == "Pick a build"
+
+
+def test_multi_question_blank_line_wrapped_cjk_and_multiselect_dialogs(runtime: Runtime) -> None:
+    """Real Antigravity 1.6 multi-question dialogs (blank line after heading, column-0 wrapped CJK options,
+    → Next / ← Prev / ctrl+r Review footers) and multi-select checkbox dialogs must classify as needs_answer
+    instead of falling through to `working` (esc to cancel)."""
+    q1 = (
+        "Question 1/2: 这个中途修改 permission 的按钮希望放在界面哪里？\n\n"
+        "> 1. (Recommended) Session 顶部 Header 独立按钮（显示盾牌/当前权限模式，点击直接下拉选择）\n"
+        "  2. Session 右上角「…」更多菜单中新增子项（与 Auto-approve prompts 相邻）\n"
+        "  3. 底部输入框 Composer 工具栏内按钮\n"
+        "  4. Write-in...\n\n"
+        "  ↑/↓ Navigate · → Next · enter Select · esc Skip · ctrl+r Review\n"
+        "esc to cancel\n"
+    )
+    found = runtime.classify(q1)
+    assert found.state == AgentState.NEEDS_ANSWER and found.rule == "question"
+    assert found.detail == "Question 1/2: 这个中途修改 permission 的按钮希望放在界面哪里？"
+    assert found.menu is not None and found.menu.cursor == 0
+    assert [o.key for o in found.options] == ["1", "2", "3", "4"]
+    assert found.options[3].label == "Write-in..."
+
+    # Column-0 wrapped CJK prose + Q2/2 footer with ← Prev and enter Submit All.
+    q2 = (
+        "Question 2/2: 切换 permission 模式的底层方式更倾向哪一种？\n\n"
+        "  1. (Recommended) 混合模式：TUI 原生支持秒切的模式直接无重启切换（Claude/Antigravity\n"
+        "用 Shift+Tab、Codex 用 /permissions）\n"
+        "> 2. 统一用 resume 原地重启切换\n"
+        "  3. Write-in...\n\n"
+        "  ↑/↓ Navigate · ← Prev · enter Submit All · esc Skip · ctrl+r Review\n"
+        "esc to cancel\n"
+    )
+    found2 = runtime.classify(q2)
+    assert found2.state == AgentState.NEEDS_ANSWER and found2.rule == "question"
+    assert found2.detail == "Question 2/2: 切换 permission 模式的底层方式更倾向哪一种？"
+    assert found2.menu is not None and found2.menu.cursor == 1
+    assert "Shift+Tab" in found2.options[0].label
+
+    # Multi-select question alerts as needs_answer (dialog, no auto-generated Enter buttons on checkboxes).
+    multi = (
+        "Question 1/2: Select targets\n\n"
+        "> 1. [ ] Linux node\n"
+        "  2. [x] macOS node\n"
+        "  3. Write-in...\n\n"
+        "  ↑/↓ Navigate · → Next · space Toggle · enter Select · esc Skip · ctrl+r Review\n"
+        "esc to cancel\n"
+    )
+    found_multi = runtime.classify(multi)
+    assert found_multi.state == AgentState.NEEDS_ANSWER and found_multi.rule == "question-multiselect"
+    assert found_multi.kind == "dialog" and not found_multi.options
+    assert found_multi.detail == "Question 1/2: Select targets"
+
+    # Ready rule stays idle even with Goal + multiple background tasks or Agent(...) subagents in the tray.
+    tray_ready = (
+        f"{screens.RULE}\n>\n{screens.RULE}\n"
+        "  ● Goal: Verify PR #69\n"
+        "  ● [11:57:36] claude -p review ... running\n"
+        "  ● Agent(self: Reviewer) · Gemini Neon  Generating · 1m10s\n"
+        f"{screens.RULE}\n"
+        "? for shortcuts   auto · 2 task(s) · 1 subagent(s)\n"
+    )
+    ready_cls = runtime.classify(tray_ready)
+    assert ready_cls.state == AgentState.IDLE and ready_cls.rule == "ready"
 
 
 # --- the quota limit: a dialog under the box, the banner on its own (made-up plan and ids) ----------------

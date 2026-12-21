@@ -87,37 +87,63 @@ pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trus
 [[rules]]
 name = "file-edit"
 state = "needs_permission"
-last_lines = 18
-pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 24
+pattern = '(?m)^ *Accept this file edit\?\n\n?(?P<choices>[> ] 1\. Yes, accept this change(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Accept this file edit\?)$']
 
 [[rules]]
 name = "tool-permission"
 state = "needs_permission"
-last_lines = 24
-pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 28
+pattern = '(?m)^ *Allow calling this tool\?\n\n?(?P<choices>[> ] 1\. Yes, allow [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Allow calling this tool\?)$']
 
 [[rules]]
 name = "command"
 state = "needs_permission"
-last_lines = 24
-pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
+last_lines = 30
+pattern = '(?m)^ *Run this command\?\n\n?(?P<choices>[> ] 1\. Yes, run command(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · [^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Run this command\?)$']
 
 [[rules]]
 name = "permission"
 state = "needs_permission"
-last_lines = 24
-pattern = '(?m)^ *(?:🔓 *)?(?:Allow (?:creation of this file|sandbox bypass for command execution|access to this (?:file|URL)|administrator elevation)|Grant requested permission|Do you want to proceed)\?\n(?P<choices>[> ] 1\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · (?!.*tab Complete)[^\n]*esc (?:dismiss|cancel)[^\n]*\Z|(?: · (?!.*tab Complete)[^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z)'
+last_lines = 30
+pattern = '(?m)^ *(?:🔓 *)?(?:Allow (?:creation of this file|sandbox bypass for command execution|access to this (?:file|URL)|administrator elevation)|Grant requested permission|Do you want to proceed)\?\n\n?(?P<choices>[> ] 1\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-5]\. Yes, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,3}\n[> ] [2-6]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [3-8]\. No, [^\n]+(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){0,2})\n\n *↑/↓ [Nn]avigate(?: · (?!.*tab Complete)[^\n]*esc (?:dismiss|cancel)[^\n]*\Z|(?: · (?!.*tab Complete)[^\n]+)?\n *esc to cancel(?:  +[^\n]+)?\Z)'
 detail = ['(?m)^ *(?:🔓 *)?((?:Allow (?:creation of this file|sandbox bypass for command execution|access to this (?:file|URL)|administrator elevation)|Grant requested permission|Do you want to proceed)\?)$']
 
 [[rules]]
 name = "question"
 state = "needs_answer"
-last_lines = 20
-pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*(?:\n {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+){0,3}){1,8})\n\n *↑/↓ [Nn]avigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^Question 1/1: ([^\n]+)\n[> ] 1\. ']
+last_lines = 36
+pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+\n\n?(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n(?: {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+|(?![> ]|\d+\. |─{8,}|esc to cancel)\S[^\n]*)){0,4}(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*(?:\n(?: {2,}(?![> ]|\d+\. |\s*↑/↓)[^\n]+|(?![> ]|\d+\. |─{8,}|esc to cancel)\S[^\n]*)){0,4}){1,8})\n\n *↑/↓ [Nn]avigate · (?:← Prev · )?(?:→ Next · )?enter (?:Select|Submit(?: All)?) · esc Skip(?: · ctrl\+r Review)?\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = [
+  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+)\n\n?[> ] 1\. ',
+  '(?m)^Question 1/1: ([^\n]+)\n\n?[> ] 1\. ',
+]
+
+# Multi-select questions ([ ]/[x] with space Toggle) and multi-question Review screens must alert as
+# needs_answer instead of falling through to `working` (esc to cancel), without sending Enter on checkboxes.
+[[rules]]
+name = "question-multiselect"
+state = "needs_answer"
+kind = "dialog"
+deny = []
+last_lines = 36
+pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+\n\n?[> ] 1\. \[.\][^\n]*(?:\n[^\n]*){1,28}\n\n *↑/↓ [Nn]avigate · (?:← Prev · )?(?:→ Next · )?space Toggle · enter (?:Select|Submit(?: All)?) · esc Skip(?: · ctrl\+r Review)?\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = [
+  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+)\n\n?[> ] 1\. ',
+  '(?m)^Question 1/1: ([^\n]+)\n\n?[> ] 1\. ',
+]
+
+[[rules]]
+name = "question-review"
+state = "needs_answer"
+kind = "dialog"
+deny = []
+last_lines = 24
+pattern = '(?m)^ *(?:Review(?: your)? answers|Submit answers|Write-in[^\n]*)\n(?:\n|[^\n]*\n){0,18} *↑/↓ [Nn]avigate[^\n]*(?:enter (?:Submit|Select)|esc (?:Back|Skip|Cancel))[^\n]*\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Review(?: your)? answers|Submit answers|Write-in[^\n]*)']
 
 # The quota dialog draws under the input box, which stays above it. Each choice has its description on
 # the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.
@@ -188,8 +214,8 @@ pattern = '^ *(?:[Ee]sc to (?:cancel|interrupt)(?: |$)|Thinking(?:\.\.\.|…) \(
 [[rules]]
 name = "ready"
 state = "idle"
-last_lines = 5
-pattern = '(?m)^>[^\n]*\n─{8,}\n(?:  ● \[\d\d:\d\d:\d\d\] [^\n]+\n─{8,}\n)?\? for shortcuts(?: [^\n]*)?\Z'
+last_lines = 14
+pattern = '(?m)^>[^\n]*\n─{8,}\n(?:(?:[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+[^\n]+\n){1,8}─{8,}\n)?\? for shortcuts(?: [^\n]*)?\Z'
 
 # A queued follow-up replaces the cancel hint. Require the spinner and queued preview directly above the empty box.
 [[rules]]
