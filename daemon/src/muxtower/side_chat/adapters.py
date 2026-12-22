@@ -2,6 +2,7 @@
 CLI can hold it to that. A CLI release that does not know one of the confining switches refuses to run."""
 
 import json
+import shlex
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,21 +31,33 @@ LOOKUPS = "Read,Glob,Grep,WebSearch,WebFetch"
 # and a PreToolUse hook refuses every call, web search and the others no rule names included.
 DENIED = (
     "command(*)",
-    "read_file(*)",
     "write_file(*)",
     "read_url(*)",
     "execute_url(*)",
     "download_url(*)",
     "mcp(*)",
 )
-REFUSAL = {"decision": "deny", "reason": "Side chat has no tools. Answer from the conversation you were given."}
-# Its input is read first: a hook that fails lets the call through.
+# agy's tools a side question may use, as its print mode names them. Every other call is refused, those the rules
+# above do not cover (a subagent) included.
+AGY_LOOKUPS = ("read_file", "search_web")
+REFUSAL = {"decision": "deny", "reason": "Side chat only reads files and searches the web."}
+# Refuses what it cannot read: a hook that fails lets the call through.
+GATE = (
+    "import json,sys\n"
+    "try: name=json.load(sys.stdin)['toolCall']['name']\n"
+    "except Exception: name=None\n"
+    f"print(json.dumps({{'decision':'allow'}} if name in {AGY_LOOKUPS!r} else {REFUSAL!r}))"
+)
 REFUSE = {
     "PreToolUse": [
         {
             "matcher": ".*",
             "hooks": [
-                {"type": "command", "command": f"cat >/dev/null; echo '{json.dumps(REFUSAL)}'", "timeout": 10},
+                {
+                    "type": "command",
+                    "command": f"{shlex.quote(sys.executable)} -I -c {shlex.quote(GATE)}",
+                    "timeout": 10,
+                },
             ],
         }
     ]
@@ -68,7 +81,6 @@ class SideAdapter:
     environment: Callable[[Login], dict[str, str]]  # its HOME and login; may write into the private folder
     forks: bool = True  # False: it cannot copy a thread, so it is given the recent conversation instead
     reply: str | None = None  # the file its answer is written to; None: its output
-    in_folder: bool = True  # run in the session's folder, to read its files; False: in the private folder
     stdin: bool = True  # False: the payload is among its arguments
     launcher_needs: tuple[str, ...] = ()  # programs an install of the CLI may be a script for
 
@@ -140,7 +152,7 @@ def _chosen_model(settings: Path) -> dict[str, str]:
 
 
 def _antigravity_environment(login: Login) -> dict[str, str]:
-    """A private HOME holding only the login, the chosen model and the refusals: none of the owner's allow rules,
+    """A private HOME holding only the login, the chosen model and what confines it: none of the owner's allow rules,
     MCP servers or hooks, and the conversation this starts goes with the folder."""
     real = agy_folder()
     home = login.private / "home"
@@ -161,7 +173,5 @@ def _antigravity_environment(login: Login) -> dict[str, str]:
 ADAPTERS = {
     "codex-exec": SideAdapter(_codex_exec, _codex_environment, reply="reply.txt", launcher_needs=("node",)),
     "claude-print": SideAdapter(_claude_print, _claude_environment, launcher_needs=("node",)),
-    "antigravity-print": SideAdapter(
-        _antigravity_print, _antigravity_environment, forks=False, in_folder=False, stdin=False
-    ),
+    "antigravity-print": SideAdapter(_antigravity_print, _antigravity_environment, forks=False, stdin=False),
 }
