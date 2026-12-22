@@ -486,6 +486,25 @@ def test_a_log_numbered_again_by_a_restart_is_told_from_its_own_place(
     assert '"three"' in line and f"after={latest})" in line
 
 
+def test_a_reply_of_a_machine_whose_clock_is_ahead_is_not_told_again_once_renumbered(
+    concierge: Callable[[], ConciergeService], world: World
+) -> None:
+    world.numbering = "a"
+    world.add(Kind.PROMPT, "x")
+    world.item(Kind.REPLY, "one", at=world.now + timedelta(seconds=31))
+    world.text = "one"
+    concierge().watch("w")
+    world.later(5)
+    world.renumber(40)
+    service = concierge()
+    assert service.updates() == [] and service.updates() == []
+    world.later()
+    world.add(Kind.REPLY, "two")
+    world.text = "two"
+    [line] = service.updates()
+    assert '"two"' in line
+
+
 def test_a_log_not_read_back_yet_is_waited_for(concierge: Callable[[], ConciergeService], world: World) -> None:
     world.numbering = "a"
     world.add(Kind.REPLY, "one", False)

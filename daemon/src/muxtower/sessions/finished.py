@@ -178,6 +178,8 @@ class Turns:
         mark.told.at = self.clock().timestamp()
         if log is not None and log.replies and log.replies[-1].digest == mark.told.reply:
             mark.told.awaited = False  # it is there already: the next with that text is another turn's
+            # Its machine's clock can be ahead of this one's: not newer than itself.
+            mark.told.at = max(mark.told.at, log.replies[-1].at or 0)
         self._moved(mark, "", (log.id, log.latest) if log else None)
         return mark
 
