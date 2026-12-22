@@ -66,6 +66,19 @@ option_values = [
 prompt = '^›(?!\s*\d+\.)'
 prompt_last_lines = 4
 
+[layout]
+# Its composer opens with "›" ("»" at one effort level; "!" is its shell mode, where a message would run as a command)
+# and everything under it is indented: the draft's other lines, the footer, the status line. A menu's highlighted
+# choice opens the same way, so a draft that begins "1. " cannot be told from one: then no composer is known to show.
+bottom = '[›»!]'
+under = '[ \t]|$|─{8,}[ \t]*$'
+composer = '[›»](?![ \t]*\d+\.)'
+# A dialog right under a message echoed above it: a cursor on a numbered choice, or its footer of keys.
+not_composer = '^[ \t]*[›>][ \t]*\d+\.|(?i:enter\s+(?:to\s+)?(?:submit|confirm|continue)|esc\s+(?:to\s+)?cancel)'
+item = '(?:[■•◦›»⚠✔✗✘]|─+[ \t])[ \t]*\S'
+# What waits to be sent, drawn between the conversation and the composer.
+aside = '•\s+(?:Messages\s+to\s+be\s+submitted|Queued\s+follow-up\s+inputs)[^↳]*\n[ \t]+↳'
+
 [[rules]]
 # Codex asks at startup to trust hooks it does not know yet; muxtower trusts its own, so this means a
 # hook of the owner's or one Codex hashes differently. Approving continues without trusting them.
@@ -144,20 +157,20 @@ state = "plan_review"
 pattern = 'Implement\s+this\s+plan\?'
 
 [[rules]]
-# "• Working (12s • esc to interrupt)" above the composer. Only near the bottom: the conversation may
-# quote it.
+# "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet
+# blinks (or is missing, animations off) and its key can be another.
 name = "working"
 state = "busy"
-pattern = 'esc\s+to\s+interrupt'
-last_lines = 40
+pattern = '(?m)^\S[^()\n]*\(\d+[hms][^()]*\sto\s+interrupt\)'
+last_item = true
 
 [[rules]]
-# Codex's red "■" lines: the turn failed (interrupting one is not a failure). Only while nothing but the
-# composer and the status line follow it (blank lines between: the viewport is not full), so a failure
-# long scrolled up does not hold a session in error.
+# Codex's red "■" lines: the turn failed (interrupting one is not a failure). Only as the last item of
+# the conversation, so one it went on from, or one quoted, holds no session in error.
 name = "error"
 state = "error"
-pattern = '(?m)^■ (?!Conversation interrupted)[^\n]*\n(?:[ \t]*\n)*(?:[^\n]*\n){0,5}[^\n]*\Z'
+pattern = '\A■\s+(?!Conversation\s+interrupted)\S'
+last_item = true
 
 [context]
 # What a dialog asks about, for whoever approves it away from the screen (when no hook said); only the

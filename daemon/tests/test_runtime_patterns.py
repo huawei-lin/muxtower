@@ -194,7 +194,7 @@ def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_readi
 # What an override copy gives itself, read from the screen it describes or naming it: a copy that leaves one
 # out means it. Every other field a shipped file sets away from its default is marked `Shipped`.
 OWN = {
-    "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines",
+    "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines", "layout",
     "panel_rule", "panel_lines", "menu", "context", "suggestion", "send_queued", "approve", "deny",
     "panel", "permission_modes", "trust", "interaction",
 }  # fmt: skip

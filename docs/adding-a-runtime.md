@@ -16,7 +16,9 @@ against the installed CLI and its documented interfaces.
    Capture a fresh prompt, work in progress, permission and trust dialogs, and a completed
    turn on an isolated tmux socket. Recreate their layout with fictional text in
    `daemon/tests/screens.py`. Match the input box with `prompt`, restrict footer rules
-   with `last_lines`, and test quoted dialogs in replies. First match wins. Read choices
+   with `last_lines`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`, and give a rule
+   about the last thing said or done (working, failed) `last_item`, never a number of lines: add its fixtures to
+   `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins. Read choices
    only through `Runtime.dialog_lines`. A trust dialog is always state `needs_trust`, and a
    shipped runtime never lists it in `auto_approve_states` (only an owner's own copy may). When structured state exists, screens are a fallback and cross-check.
 3. **Start and control a turn.** Follow `runtimes/defaults/codex.toml` for

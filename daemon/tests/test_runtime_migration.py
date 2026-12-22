@@ -224,9 +224,25 @@ def test_a_new_runtime_still_says_its_own_concierge(tmp_path: Path) -> None:
 
 
 def test_a_rule_key_a_copy_lacks_is_told_as_d1_with_the_rule(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    text = _sub("pattern = 'esc\\s+to\\s+interrupt'\nlast_lines = 40\n", "pattern = 'esc\\s+to\\s+interrupt'\n")(
-        text_of("codex")
-    )
+    start, rest = text_of("codex").split('name = "working"\n', 1)
+    text = start + 'name = "working"\n' + _sub("last_item = true\n", "")(rest)
     runtime = load(with_marks(tmp_path), "codex", text, caplog)
-    assert next(r for r in runtime.config.rules if r.name == "working").last_lines == 40  # the shipped value
-    assert "D1 rules.working.last_lines" in caplog.text
+    assert next(r for r in runtime.config.rules if r.name == "working").last_item  # the shipped value
+    assert "D1 rules.working.last_item" in caplog.text
+
+
+def test_a_copy_from_when_working_and_failed_were_told_by_lines_counted_still_reads_them(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = """name = "codex"
+[[rules]]
+name = "working"
+pattern = 'esc\\s+to\\s+interrupt'
+last_lines = 40
+[[rules]]
+name = "error"
+pattern = '(?m)^■ (?!Conversation interrupted)[^\\n]*\\n(?:[ \\t]*\\n)*(?:[^\\n]*\\n){0,5}[^\\n]*\\Z'
+"""
+    runtime = load(with_marks(tmp_path), "codex", text, caplog)
+    for last, state in [("• Working (3s • esc to interrupt)", "busy"), ("■ It broke.", "error"), ("• Done.", "idle")]:
+        assert runtime.classify(f"› hi\n\n{last}\n\n› draft\n\n  status").state == state

@@ -35,6 +35,7 @@ from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
+from muxtower.runtimes.layout import Layout, LayoutConfig
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.runtimes.resets import reset_time, usable_formats
@@ -90,6 +91,9 @@ class RuleConfig(BaseModel):
     # Look only at what is above the input box (`RuntimeConfig.prompt`), while it shows: the end of the
     # conversation, for a sign that only counts as the last thing said (an error the agent ended on).
     above_prompt: bool = False
+    # Look only at the last item of the conversation (`RuntimeConfig.layout`), wherever it is and however long: for a
+    # sign that only counts as the last thing said or done. With it `last_lines` does nothing.
+    last_item: StrictBool = False
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
@@ -157,6 +161,11 @@ class RuleConfig(BaseModel):
             raise ValueError("trust_option and scope_repository are for a team_trust rule")
         if self.below_prompt and (self.state not in APPROVABLE_STATES or self.replaces_prompt or self.above_prompt):
             raise ValueError("below_prompt is for a dialog under the input box: a dialog state, not replaces_prompt")
+        if self.last_item and (self.above_prompt or self.state in APPROVABLE_STATES):
+            raise ValueError("last_item is a place of its own, and not a dialog's: no above_prompt")
+        if self.last_item and self.last_lines:  # an owner's file from when the shipped rule counted lines
+            logger.info("rule %s: last_lines does nothing with last_item", self.name)
+            self.last_lines = 0
         # A reset time is a detail of the rule: what cannot read one drops (logged), never the rule or its file.
         self.resets_formats = usable_formats(self.resets_formats, f"rule {self.name}")
         if bool(self.resets) != bool(self.resets_formats):
@@ -677,6 +686,10 @@ class RuntimeConfig(BaseModel):
     # or a diff above the box, do not make one.
     prompt: str | None = None
     prompt_last_lines: int = Field(default=12, ge=1)
+    # Where the input box and the conversation's last item are, by what their lines look like (`runtimes/layout.py`).
+    # With it, whether the box shows (`Classification.box_shown`) is read so; the rules for dialogs still go by
+    # `prompt` and `prompt_last_lines`.
+    layout: Annotated[LayoutConfig | None, MERGE_TABLE] = None
     panel_rule: str | None = None  # a line that frames the box and a panel above it, e.g. '^─{8,}\s*$'
     panel_lines: int = Field(default=25, ge=1)  # the tallest such panel
     menu: Annotated[MenuConfig, MERGE_TABLE] = Field(default_factory=MenuConfig)
@@ -865,6 +878,8 @@ class Runtime:
         self.context_detail = each("context.detail", context.detail)
         self.not_choices = each("menu.not_choices", config.menu.not_choices)
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
+        self.layout = Layout(config.name, config.layout) if config.layout else None
+        self.layout_patterns = self.layout.patterns() if self.layout else []  # for what walks the patterns
         self.interaction = Interaction(config.name, config.interaction)
         # Kept here too, so whatever walks a runtime's patterns (their timing test) finds them.
         self.interaction_patterns = [*self.interaction.hints, *self.interaction.not_footer, *self.interaction.chrome]
@@ -978,7 +993,9 @@ class Runtime:
     def classify(self, screen: str, now: datetime | None = None) -> Classification:
         """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives."""
         classification = self._classified(screen, now)
-        classification.box_shown = None if self.prompt is None else not classification.box_missing
+        classification.box_shown = (
+            None if self.prompt is None and self.layout is None else not classification.box_missing
+        )
         return classification
 
     def _classified(self, screen: str, now: datetime | None) -> Classification:
@@ -988,7 +1005,8 @@ class Runtime:
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
         framed_dialog = self.dialog_lines(lines, box)
         above = lines[:box] if isinstance(box, int) else lines
-        missing = self.prompt is not None and not isinstance(box, int)
+        read = self.layout.read(lines) if self.layout else None
+        missing = read.composer is None if read else self.prompt is not None and not isinstance(box, int)
         slowest: tuple[str, float] | None = None
         for index, (rule, pattern) in enumerate(self.rules):
             if index == self.interaction_at and (live := self._interaction(screen, framed_dialog, missing)):
@@ -1000,6 +1018,8 @@ class Runtime:
             else:
                 dialog = framed_dialog
             seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
+            if rule.last_item:
+                seen = read.last_item if read else None
             if seen is None:
                 continue
             started = time.perf_counter()

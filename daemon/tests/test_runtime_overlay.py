@@ -108,9 +108,22 @@ def test_a_rule_named_as_a_shipped_one_merges_into_it(tmp_path: Path) -> None:
     runtime = load(tmp_path, "codex", 'name = "codex"\n[[rules]]\nname = "working"\npattern = "busy now"\n')
     working = next(r for r in runtime.config.rules if r.name == "working")
     shipped = next(r for r in SHIPPED["codex"].config.rules if r.name == "working")
-    assert working == shipped.model_copy(update={"pattern": "busy now"})  # last_lines, state: shipped
+    assert working == shipped.model_copy(update={"pattern": "busy now"})  # last_item, state: shipped
     assert rule_names(runtime) == rule_names(SHIPPED["codex"]) and runtime.origins["working"] == "shipped+user"
-    assert runtime.classify("x\nbusy now\n").rule == "working"
+    assert runtime.classify("• x\n\n• busy now\n\n› hi\n").rule == "working"
+
+
+def test_a_count_of_lines_kept_for_a_rule_that_counts_none_any_more_does_nothing(tmp_path: Path) -> None:
+    runtime = load(tmp_path, "codex", 'name = "codex"\n[[rules]]\nname = "working"\nlast_lines = 60\n')
+    working = next(r for r in runtime.config.rules if r.name == "working")
+    assert working == next(r for r in SHIPPED["codex"].config.rules if r.name == "working")
+
+
+def test_one_field_of_a_layout_is_changed_alone(tmp_path: Path) -> None:
+    runtime = load(tmp_path, "codex", "name = \"codex\"\n[layout]\nbottom = '[›»!>]'\ncomposer = '>'\n")
+    shipped = SHIPPED["codex"].config.layout
+    assert shipped and runtime.config.layout == shipped.model_copy(update={"bottom": "[›»!>]", "composer": ">"})
+    assert runtime.classify("• x\n\n> hi\n").box_shown
 
 
 def test_a_new_rule_is_added_and_a_disabled_one_dropped(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

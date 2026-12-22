@@ -11,6 +11,7 @@ from muxtower.agents.codex.processes import CodexProcesses
 from muxtower.agents.codex.rollout import RolloutBuilder
 from muxtower.agents.processes import AgentProcesses
 from muxtower.sessions.claude_processes import ClaudeProcesses
+from muxtower.sessions.models import ConversationItemKind, ItemStatus
 from muxtower.sessions.transcripts import Transcripts
 
 THREAD = "01a17a59-dab8-7653-8913-a86ab262d3c2"
@@ -50,6 +51,35 @@ def test_a_rollout_reads_as_prompts_replies_tool_runs_and_results() -> None:
         ("result", None, "done", None),
     ]
     assert builder.last_reply == "One test fails."
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        ({"message": "Please sign in again.", "codex_error_info": "unauthorized"}, "Please sign in again."),
+        (
+            {"message": "It broke.", "codex_error_info": {"http_connection_failed": {"http_status_code": 502}}},
+            "It broke.",
+        ),
+        ({"message": " ", "codex_error_info": "other"}, "the turn failed"),
+        ({}, "the turn failed"),
+        ("odd", "odd"),
+        (None, None),
+    ],
+)
+def test_a_turn_that_ended_in_an_error_is_no_done_one(error: object, said: str | None) -> None:
+    builder = RolloutBuilder()
+    ended = rec("event_msg", type="task_complete", turn_id="t1", last_agent_message=None, error=error)
+    lines = rec("event_msg", type="user_message", message="run the tests") + ended
+    lines += rec("event_msg", type="user_message", message="again") + rec(
+        "event_msg", type="task_complete", turn_id="t2"
+    )
+    builder.feed_lines(lines.encode().split(b"\n"))
+    results = [i for i in builder.after(0, 50) if i.kind == ConversationItemKind.RESULT]
+    assert [(i.text, i.status) for i in results] == [
+        (said, ItemStatus.ERROR if said else ItemStatus.DONE),
+        (None, ItemStatus.DONE),  # the turn after it
+    ]
 
 
 def item(kind: str, **fields: object) -> str:

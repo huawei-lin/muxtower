@@ -174,10 +174,8 @@ def test_codex_plan_error_and_interrupt_screens() -> None:
     assert rt.choose_option(plan.state, plan.options) == "1"  # not "clear context and implement"
     assert rt.classify(screens.CODEX_ERROR).state == AgentState.ERROR
     assert rt.classify(screens.CODEX_INTERRUPTED).state == AgentState.IDLE  # interrupting is not failing
-    older = screens.CODEX_ERROR.replace(
-        "› Ask Codex", "\n".join(f"  later line {n}" for n in range(8)) + "\n› Ask Codex"
-    )
-    assert rt.classify(older).state == AgentState.IDLE  # a failure scrolled up does not hold the session
+    older = screens.CODEX_ERROR.replace("› Ask Codex", "› try again\n\n• Done.\n\n› Ask Codex")
+    assert rt.classify(older).state == AgentState.IDLE  # a failure it went on from does not hold the session
     assert rt.classify(screens.CODEX_ERROR + "\n• Working (3s • esc to interrupt)").state == AgentState.BUSY
     assert set(rt.config.auto_approve_states) == {AgentState.NEEDS_PERMISSION}  # trust: the owner's
 

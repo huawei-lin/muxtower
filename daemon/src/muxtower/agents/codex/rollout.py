@@ -4,7 +4,8 @@ Codex writes each session to `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<threa
 `{timestamp, type, payload}` per line. What the owner and the agent said are `event_msg`s
 (`user_message`, `agent_message`); tool calls are `response_item`s (`function_call`, `custom_tool_call`,
 `local_shell_call`, `web_search_call`) whose output arrives later under the same `call_id`; a turn ends
-with `task_complete` (or `turn_complete`, `turn_aborted`). Approval prompts are never written down, so
+with `task_complete` (or `turn_complete`, `turn_aborted`), whose `error` (Codex 0.145 on) says it failed
+and why. Approval prompts are never written down, so
 the file cannot tell a waiting turn from a working one: the screen does.
 
 In "code mode" a tool call is a script (`custom_tool_call` named `exec`) that calls the real tools, as
@@ -111,6 +112,16 @@ def tool_of(payload: dict[str, Any]) -> tuple[str, str | None]:
     return name, truncate(str(args)) if args else None
 
 
+def failure_of(payload: dict[str, Any]) -> str | None:
+    """Why a turn that ended failed, as its `error` says (Codex 0.145 on); None for one that did not. One whose
+    `error` cannot be read failed all the same."""
+    error = payload.get("error")
+    if error is None:
+        return None
+    said = error.get("message") if isinstance(error, dict) else error
+    return said.strip() if isinstance(said, str) and said.strip() else "the turn failed"
+
+
 class RolloutBuilder(LocatedImages):
     """Rollout lines → conversation items, in the order written; a tool call's item is sent again once
     its output tells how it ended."""
@@ -210,6 +221,8 @@ class RolloutBuilder(LocatedImages):
             if sub == "exec_command_end" and payload.get("exit_code") not in (0, None):
                 return self._finish(payload.get("call_id"), ItemStatus.ERROR)
             if sub in TURN_ENDS:
+                if (why := failure_of(payload)) is not None:
+                    return [self._item(ConversationItemKind.RESULT, at, text=why, status=ItemStatus.ERROR)]
                 return [self._item(ConversationItemKind.RESULT, at, status=ItemStatus.DONE)]
             if sub in ABORTED:
                 reason = str(payload.get("reason") or "interrupted")

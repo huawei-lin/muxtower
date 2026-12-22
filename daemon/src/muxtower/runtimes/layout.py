@@ -1,0 +1,85 @@
+"""Where things are on an agent's screen, found by what lines are, never by how many there are (`[layout]` of a runtime
+file): the block at the bottom (the input box, or a menu drawn the same way), and the last item of the conversation
+above it. The same words read the same at any width or height, however long the draft, the status bar or the error.
+
+A line that fits nothing means "not known", not a guess: no input box, then."""
+
+from dataclasses import dataclass
+
+from pydantic import BaseModel, field_validator
+
+from muxtower.matching import TIMED_OUT
+from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
+
+
+class LayoutConfig(BaseModel):
+    """`bottom`, `under` and `item` are matched at the start of one line each; `composer`, `not_composer` and `aside`
+    against a whole block, where a wrapped line's break is any other space."""
+
+    bottom: str  # the line the block at the bottom opens with: the last such line
+    under: str  # what every line below it looks like, down to the last: else it is no block at the bottom
+    composer: str  # matched at the block's start: it is the input box
+    not_composer: str | None = None  # searched in the block: a dialog drawn like one (a cursor on a choice, its keys)
+    item: str  # the line an item of the conversation starts with
+    aside: str | None = None  # matched at an item's start: no item, drawn like one (messages waiting to be sent)
+
+    @field_validator("bottom", "under", "composer", "not_composer", "item", "aside")
+    @classmethod
+    def not_empty(cls, pattern: str | None) -> str | None:
+        if pattern == "":
+            raise ValueError("an empty pattern fits every line")
+        return pattern
+
+
+@dataclass(frozen=True)
+class Read:
+    composer: int | None  # the line the input box starts on; None: it does not show, or that is not known
+    last_item: list[str]  # the conversation's last item, down to what is no part of it; its end, where it starts above
+
+
+def _fits(pattern: ScreenPattern, text: str) -> bool:
+    found = pattern.match(text)
+    return found is not None and found is not TIMED_OUT
+
+
+class Layout:
+    def __init__(self, runtime: str, config: LayoutConfig) -> None:
+        def one(field: str, pattern: str) -> ScreenPattern:
+            return ScreenPattern(f"{runtime}: layout.{field}", pattern, MULTILINE)
+
+        self.bottom, self.under = one("bottom", config.bottom), one("under", config.under)
+        self.composer, self.item = one("composer", config.composer), one("item", config.item)
+        self.not_composer = one("not_composer", config.not_composer) if config.not_composer else None
+        self.aside = one("aside", config.aside) if config.aside else None
+
+    def patterns(self) -> list[ScreenPattern]:
+        found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.aside]
+        return [p for p in found if p is not None]
+
+    def read(self, lines: list[str]) -> Read:
+        block = self._block(lines)
+        composer = block if block is not None and self._is_composer("\n".join(lines[block:])) else None
+        return Read(composer, self._last_item(lines[:block]))
+
+    def _block(self, lines: list[str]) -> int | None:
+        for at in range(len(lines) - 1, -1, -1):
+            if _fits(self.bottom, lines[at]):
+                return at
+            if not _fits(self.under, lines[at]):
+                return None
+        return None
+
+    def _is_composer(self, block: str) -> bool:
+        if not _fits(self.composer, block):
+            return False
+        return self.not_composer is None or self.not_composer.search(block) is None  # out of time: not known
+
+    def _last_item(self, lines: list[str]) -> list[str]:
+        end = len(lines)
+        for at in range(len(lines) - 1, -1, -1):
+            if not _fits(self.item, lines[at]):
+                continue
+            if self.aside is None or not _fits(self.aside, "\n".join(lines[at:end])):
+                return lines[at:end]
+            end = at
+        return lines[:end]
