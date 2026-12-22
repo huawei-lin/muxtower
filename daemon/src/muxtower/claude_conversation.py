@@ -141,6 +141,7 @@ class ConversationBuilder(Finding):
     _local: set[int] = field(default_factory=set)  # prompts (item seq) that ran a local command: no reply asked
     _last_prompt: int | None = None  # the newest prompt's item seq, while no turn ended since
     failed: tuple[str, str | None] | None = None  # the last turn ended on an API error: its code, its text
+    failed_at: datetime | None = None
     _error: tuple[str, str | None] | None = None  # the main thread's newest message is one
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
 
@@ -358,7 +359,7 @@ class ConversationBuilder(Finding):
 
         elif kind == "result":
             self._last_prompt = None  # its turn ended: what comes later says nothing of it
-            self.failed, self._error = self._error, None
+            self.failed, self._error, self.failed_at = self._error, None, at
             ok = payload.get("subtype") == "success" and not payload.get("is_error")
             out.append(
                 ConversationItem(

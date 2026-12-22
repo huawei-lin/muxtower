@@ -110,7 +110,9 @@ def to_session(rc: RcSession, environments: dict[str, str], errors: Errors | Non
         state = AgentState.BUSY
     elif rc.builder.failed is not None:
         state, (code, text) = AgentState.ERROR, rc.builder.failed
-        pending = failed(errors, 0.0, text, code, "transcript").pending()
+        pending = failed(
+            errors, 0.0, text, code, "transcript", rc.builder.failed_at or _when(rc.raw.get("last_event_at"))
+        ).pending()
     else:
         state = AgentState.IDLE
     raw_turn = detail.get("post_turn_summary")

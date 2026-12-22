@@ -17,7 +17,7 @@ import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { AsideLine, DockedPrompt, promptTitle } from '@/features/approval/components/docked-prompt'
+import { AsideLine, DockedPrompt, keepsComposer, promptTitle } from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
@@ -275,10 +275,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const [promptSeen, setPromptSeen] = useState<string | null>(null)
   if (promptId !== promptSeen) {
     setPromptSeen(promptId)
-    if (promptId && writable && (composerFocused || draftHeld || liveOn)) setAsideFor(promptId)
+    if (promptId && !keepsComposer(prompt!) && writable && (composerFocused || draftHeld || liveOn)) setAsideFor(promptId)
   }
   const aside = docked && writable && asideFor === promptId
-  const coversComposer = docked && !aside && !prompt.takes_text
+  const coversComposer = docked && !aside && !keepsComposer(prompt)
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
   // conversation's Markdown), come in a render of their own right after, which React does in the

@@ -3584,6 +3584,11 @@ export interface components {
             type: "error";
         };
         /**
+         * ErrorKind
+         * @enum {string}
+         */
+        ErrorKind: "login_required" | "subscription" | "usage_limit" | "rate_limited" | "connection" | "unknown";
+        /**
          * FailureKind
          * @description Which credential was wrong.
          * @enum {string}
@@ -3862,7 +3867,7 @@ export interface components {
          * @description Why a held task waits.
          * @enum {string}
          */
-        HeldReason: "prompt" | "input_box" | "fresh_start";
+        HeldReason: "prompt" | "input_box" | "error" | "fresh_start";
         /** HideSession */
         HideSession: {
             /**
@@ -4815,6 +4820,8 @@ export interface components {
         PendingAction: {
             /** Detail */
             detail?: string | null;
+            /** @description state error: why its last turn failed. null from a node older than this field */
+            error?: components["schemas"]["TurnError"] | null;
             /**
              * Kind
              * @description peer_message: a message from another agent session, held for the owner (`detail` is the message, `sender` who sent it); approve with its Deliver or Deny option, there is no default. dialog: a dialog of the agent's known only as one (`detail` its title). panel: the agent's own panel the owner opened (its settings, status, usage), asking nothing: the state is the agent's, nothing needs the owner, no options; deny closes it (Esc), and what is typed waits until it closes
@@ -6996,6 +7003,20 @@ export interface components {
              * @description off, key (missing or refused), cap, quota
              */
             why_not?: string | null;
+        };
+        /**
+         * TurnError
+         * @description Why a session's last turn failed; it stands until a later turn.
+         */
+        TurnError: {
+            /** @description login_required: signed out there. subscription: its plan or account does not allow it. usage_limit: used up until it resets (`resets_at`, where said). rate_limited, connection: passes by itself. unknown: `detail` says what the agent said */
+            kind: components["schemas"]["ErrorKind"];
+            /**
+             * Since
+             * Format: date-time
+             * @description when that turn failed
+             */
+            since: string;
         };
         /** TurnOff */
         TurnOff: {

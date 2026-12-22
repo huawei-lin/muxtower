@@ -3,7 +3,7 @@ import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, Wi
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
-import { DIALOG_KIND, dialogReason, runtimeLabel } from '@/lib/agent-state'
+import { DIALOG_KIND, dialogReason, errorWords, runtimeLabel } from '@/lib/agent-state'
 import type { Belongings } from '../model/belongs'
 import { folderLeast, wholeName, type FolderSplit } from '../model/folder-split'
 import {
@@ -76,6 +76,7 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
     const reason = dialogReason(runtimeLabel(session))
     return { text: pending.detail ? `${reason}: ${pending.detail}` : reason, asking: true }
   }
+  if (pending?.state === 'error') return { text: [errorWords(pending).title, pending.detail].filter(Boolean).join(': '), asking: true }
   if (pending?.detail || pending?.tool_name) return { text: [pending.tool_name, pending.detail].filter(Boolean).join(': '), asking: true }
   const trigger = session.trigger_approvals?.[0]
   if (trigger)

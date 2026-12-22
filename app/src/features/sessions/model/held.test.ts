@@ -12,6 +12,9 @@ describe('heldLine', () => {
     expect(heldLine({ status: 'held', held_reason: 'prompt' }, 'worker')).toBe(
       'worker is waiting on you (a prompt): the task goes once that is answered.',
     )
+    expect(heldLine({ status: 'held', held_reason: 'error' }, 'worker')).toBe(
+      'worker’s last turn failed: the task goes once its error has passed.',
+    )
     expect(heldLine({ status: 'held', held_reason: 'fresh_start' }, 'worker')).toBe(
       'worker is starting fresh: the task goes once its new conversation has its handover.',
     )

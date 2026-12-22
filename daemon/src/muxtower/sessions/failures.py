@@ -5,14 +5,14 @@ merges it)."""
 
 import json
 import time
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from muxtower.agent_text import truncate
 from muxtower.runtimes.errors import ErrorKind, Errors
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.models import PendingAction
+from muxtower.sessions.models import PendingAction, TurnError
 
 if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
@@ -26,6 +26,11 @@ ENDS = frozenset({"UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "Int
 WORKS = frozenset({"PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"})
 
 
+def on_clock(at: float) -> datetime:
+    """A monotonic time as the clock's."""
+    return datetime.fromtimestamp(time.time() - (time.monotonic() - at), UTC)
+
+
 @dataclass(frozen=True)
 class FailedTurn:
     kind: ErrorKind
@@ -34,13 +39,19 @@ class FailedTurn:
     code: str | None = None  # its own code for it
     resets_at: datetime | None = None
     source: str = "hook"  # hook | link | transcript | screen
+    since: datetime = field(default_factory=lambda: datetime.now(UTC))  # `at` on the clock, the same at every reading
 
     def pending(self) -> PendingAction:
-        return PendingAction(state=AgentState.ERROR, detail=self.text, resets_at=self.resets_at)
+        return PendingAction(
+            state=AgentState.ERROR,
+            detail=self.text,
+            resets_at=self.resets_at,
+            error=TurnError(kind=self.kind, since=self.since),
+        )
 
     def dump(self) -> str:
-        """JSON for storage; the monotonic time as the clock's, so it survives a restart."""
-        at = time.time() - (time.monotonic() - self.at)
+        """JSON for storage, with the clock's time, which survives a restart."""
+        at = self.since.timestamp()
         resets = self.resets_at.isoformat() if self.resets_at else None
         data = {"kind": self.kind, "at": at, "text": self.text, "code": self.code, "resets_at": resets}
         return json.dumps({**data, "source": self.source}, ensure_ascii=False)
@@ -52,8 +63,10 @@ class FailedTurn:
             data = json.loads(raw)
             at = time.monotonic() - max(0.0, time.time() - float(data["at"]))
             resets = datetime.fromisoformat(data["resets_at"]) if data.get("resets_at") else None
-            return cls(ErrorKind(data["kind"]), at, data.get("text"), data.get("code"), resets, str(data["source"]))
-        except (ValueError, KeyError, TypeError):
+            since = datetime.fromtimestamp(float(data["at"]), UTC)
+            kind, text, code = ErrorKind(data["kind"]), data.get("text"), data.get("code")
+            return cls(kind, at, text, code, resets, str(data["source"]), since)
+        except (ValueError, KeyError, TypeError, OverflowError):
             return None
 
 
@@ -69,12 +82,14 @@ class TurnMark:
     code: str | None = None
 
 
-def failed(errors: Errors | None, at: float, text: str | None, code: str | None, source: str) -> FailedTurn:
+def failed(
+    errors: Errors | None, at: float, text: str | None, code: str | None, source: str, since: datetime | None = None
+) -> FailedTurn:
+    """`since`: `at` on the clock, where it is known better."""
     said = errors.read(code, text) if errors else None
     text = truncate(text) if text else None
-    return FailedTurn(
-        said.kind if said else ErrorKind.UNKNOWN, at, text, code, said.resets_at if said else None, source
-    )
+    kind, resets = (said.kind, said.resets_at) if said else (ErrorKind.UNKNOWN, None)
+    return FailedTurn(kind, at, text, code, resets, source, since or on_clock(at))
 
 
 def after_event(failure: FailedTurn | None, event: "HookEvent", errors: Errors | None, now: float) -> FailedTurn | None:
@@ -115,7 +130,8 @@ def after_mark(
         return failure
     if failure is not None and failure.source not in ("screen", "transcript"):
         return failure  # the agent said so itself, with what it knows
-    return failed(errors, at, mark.text, mark.code, "transcript")
+    since = datetime.fromtimestamp(mark.at, UTC) if mark.at is not None else None
+    return failed(errors, at, mark.text, mark.code, "transcript", since)
 
 
 def after_screen(
@@ -139,4 +155,4 @@ def after_screen(
     found = failed(errors, at, seen.detail, None, "screen")
     resets = seen.resets_at or found.resets_at
     kind = ErrorKind.USAGE_LIMIT if found.kind == ErrorKind.UNKNOWN and seen.resets_at else found.kind
-    return FailedTurn(kind, at, found.text, None, resets, "screen")
+    return replace(found, kind=kind, resets_at=resets)

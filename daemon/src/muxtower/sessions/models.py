@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, PendingQuestion, Queue
 from muxtower.sessions.images import is_video, shown_images, shown_media
 from muxtower.sessions.name_rules import SessionName
@@ -43,6 +44,23 @@ class TriggerAsk(BaseModel):
     instruction: str | None = Field(default=None, description="what its events ask the agent to do")
 
 
+class TurnError(BaseModel):
+    """Why a session's last turn failed; it stands until a later turn."""
+
+    kind: ErrorKind = Field(
+        description="login_required: signed out there. subscription: its plan or account does not allow it. "
+        "usage_limit: used up until it resets (`resets_at`, where said). rate_limited, connection: passes by itself. "
+        "unknown: `detail` says what the agent said"
+    )
+    since: datetime = Field(description="when that turn failed")
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _known(cls, kind: object) -> object:
+        """A newer node's kind reads as unknown: never a session refused whole."""
+        return kind if not isinstance(kind, str) or kind in set(ErrorKind) else ErrorKind.UNKNOWN
+
+
 class PendingAction(BaseModel):
     """What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen."""
 
@@ -73,6 +91,9 @@ class PendingAction(BaseModel):
         default=None,
         description="a usage limit the agent shows: when it lifts, as its screen says (read in that machine's local "
         "time); null: not said",
+    )
+    error: TurnError | None = Field(
+        default=None, description="state error: why its last turn failed. null from a node older than this field"
     )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")

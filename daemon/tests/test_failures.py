@@ -18,7 +18,15 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
+from muxtower.sessions.failures import (
+    FailedTurn,
+    TurnMark,
+    after_event,
+    after_linked,
+    after_mark,
+    after_screen,
+    on_clock,
+)
 from muxtower.sessions.live import LiveSession, ScreenState, merge
 from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
@@ -341,7 +349,8 @@ def test_a_failure_is_kept_across_a_restart_until_its_transcript_says_a_turn_sta
 
 def test_a_kept_failure_reads_back_as_it_was() -> None:
     resets = datetime(2026, 1, 5, 15, tzinfo=UTC)
-    failure = FailedTurn(ErrorKind.RATE_LIMITED, time.monotonic() - 60, "Slow down…", "rate_limit", resets, "link")
+    at = time.monotonic() - 60
+    failure = FailedTurn(ErrorKind.RATE_LIMITED, at, "Slow down…", "rate_limit", resets, "link", on_clock(at))
     back = FailedTurn.load(failure.dump())
     assert back and back.at == pytest.approx(failure.at, abs=0.5)
     assert dataclasses.replace(back, at=failure.at) == failure
@@ -356,6 +365,13 @@ def test_a_turn_end_without_an_error_does_not_clear_an_error_only_the_screen_tel
     assert after_mark(failure, ended, None, None, now) == failure
     assert after_mark(dataclasses.replace(failure, source="hook"), ended, None, None, now) is None
     assert after_mark(failure, started, None, None, now) is None
+
+
+def test_a_failure_read_late_says_when_it_happened() -> None:
+    now = time.monotonic()
+    screen = ScreenState(RUNTIMES["codex"].classify("› hi\n\n■ Odd.\n\n" + CODEX_BOX), "", now - 90)
+    failure = after_screen(None, None, screen, RUNTIMES["codex"].errors, now)
+    assert failure and abs((datetime.now(UTC) - failure.since).total_seconds() - 90) < 5
 
 
 # --- sources with no pane ---------------------------------------------------------------------

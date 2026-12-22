@@ -61,6 +61,12 @@ it('the menu denies only what is pending', () => {
   const nav = { ...initialNav(), stack: [{ screen: 'session' as const, id: 'a' }] }
   expect(menuAct(appState([waiting('a', '2026-10-18T11:00:00Z')], { nav }), 1).command).toEqual({ type: 'deny', id: 'a' })
   expect(menuAct(appState([session('a')], { nav }), 1).notice).toBe('Nothing to deny')
+  const failed = waiting('a', '2026-10-18T11:00:00Z', {
+    state: 'error',
+    pending: { state: 'error', detail: 'Slow down.', error: { kind: 'rate_limited', since: '2026-10-18T11:00:00Z' } },
+  })
+  expect(menuAct(appState([failed], { nav }), 1).notice).toBe('Nothing to deny')
+  expect(layout(failed).lines[0]).toBe('Rate limited: Slow down.')
   expect(menuAct(appState([session('a')]), 2).notice).toBe('Open a session first')
 })
 

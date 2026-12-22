@@ -44,6 +44,7 @@ class CodexThread:
     status: dict[str, Any] = field(default_factory=dict)
     turn_id: str | None = None  # the turn in flight
     error: dict[str, Any] | None = None  # why its last turn failed, until another starts
+    failed_at: datetime | None = None
     requests: dict[str, Message] = field(default_factory=dict)  # waiting on the owner, oldest first
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -69,7 +70,7 @@ class CodexThread:
                 self.turn_id = str(turn.get("id"))
             else:
                 self.items.turn_ended(turn)
-            self.error = turn_error(turn)
+            self.error, self.failed_at = turn_error(turn), when(turn.get("completedAt"))
 
 
 @dataclass
@@ -109,7 +110,7 @@ def apply(thread: CodexThread, message: Message) -> Applied:
         thread.error = None
     elif method == "turn/completed" and isinstance(params.get("turn"), dict):
         thread.turn_id = None
-        thread.error = turn_error(params["turn"])
+        thread.error, thread.failed_at = turn_error(params["turn"]), when(params["turn"].get("completedAt"))
         result.attention = thread.error is not None
         result.add(thread.items.turn_ended(params["turn"]))
     elif method in ("item/started", "item/completed") and isinstance(params.get("item"), dict):
@@ -184,7 +185,8 @@ def to_session(thread: CodexThread, shared: bool = False, errors: Errors | None 
     if pending is None and state == AgentState.ERROR:
         error = thread.error or {}
         text = str(error.get("message") or "").strip() or None
-        pending = failed(errors, 0.0, text, error_code(error.get("codexErrorInfo")), "transcript").pending()
+        code, since = error_code(error.get("codexErrorInfo")), thread.failed_at or thread.updated_at
+        pending = failed(errors, 0.0, text, code, "transcript", since).pending()
     return Session(
         id=thread.id,
         name=str(name)[:80],

@@ -1982,6 +1982,18 @@
         "title": "ErrorFrame",
         "type": "object"
       },
+      "ErrorKind": {
+        "enum": [
+          "login_required",
+          "subscription",
+          "usage_limit",
+          "rate_limited",
+          "connection",
+          "unknown"
+        ],
+        "title": "ErrorKind",
+        "type": "string"
+      },
       "FailureKind": {
         "description": "Which credential was wrong.",
         "enum": [
@@ -2565,6 +2577,7 @@
         "enum": [
           "prompt",
           "input_box",
+          "error",
           "fresh_start"
         ],
         "title": "HeldReason",
@@ -4679,6 +4692,17 @@
               }
             ],
             "title": "Detail"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "state error: why its last turn failed. null from a node older than this field"
           },
           "kind": {
             "anyOf": [
@@ -9406,6 +9430,27 @@
           "styles"
         ],
         "title": "TtsStatus",
+        "type": "object"
+      },
+      "TurnError": {
+        "description": "Why a session's last turn failed; it stands until a later turn.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind",
+            "description": "login_required: signed out there. subscription: its plan or account does not allow it. usage_limit: used up until it resets (`resets_at`, where said). rate_limited, connection: passes by itself. unknown: `detail` says what the agent said"
+          },
+          "since": {
+            "description": "when that turn failed",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ],
+        "title": "TurnError",
         "type": "object"
       },
       "TurnOff": {

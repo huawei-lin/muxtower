@@ -1,5 +1,5 @@
 import type { BadgeTone } from '@/components/ui/badge'
-import type { AgentState } from '@/lib/api/types'
+import type { AgentState, PendingAction } from '@/lib/api/types'
 
 export const STATE_LABEL: Record<AgentState, string> = {
   needs_permission: 'Needs approval',
@@ -32,6 +32,21 @@ export function dialogReason(label?: string | null): string {
 /** The agent's own panel the owner opened (`pending.kind`: Claude Code's /config, /status, /usage): it asks
  *  nothing, so it never needs the owner; what is typed waits until it closes, and Deny closes it (Esc). */
 export const PANEL_KIND = 'panel'
+
+type ErrorKind = NonNullable<PendingAction['error']>['kind']
+
+/** Why a session's last turn failed (`pending.error.kind`), and what ends it. */
+const ERROR_KIND: Record<ErrorKind, { title: string; then: string }> = {
+  login_required: { title: 'Signed out', then: 'Sign in there, then send a message.' },
+  subscription: { title: 'Its plan doesn’t allow this', then: 'Change its plan or account, then send a message.' },
+  usage_limit: { title: 'Usage limit reached', then: 'It can go on once the limit resets.' },
+  rate_limited: { title: 'Rate limited', then: 'This usually passes by itself. Send a message to go on.' },
+  connection: { title: 'Connection problem', then: 'This usually passes by itself. Send a message to go on.' },
+  unknown: { title: 'Its last turn failed', then: 'Send a message to go on.' },
+}
+
+/** That, in words; a daemon from before `error`, or a kind newer than this app, is told as unknown. */
+export const errorWords = (pending: Pick<PendingAction, 'error'>) => ERROR_KIND[pending.error?.kind ?? 'unknown'] ?? ERROR_KIND.unknown
 
 /** A state's name, or "In a dialog" for such a dialog. */
 export function stateLabel(state: AgentState, kind?: string | null): string {

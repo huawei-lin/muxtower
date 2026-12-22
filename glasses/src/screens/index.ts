@@ -46,7 +46,7 @@ export function menuAct(state: AppState, item: number): Outcome {
   const session = place.screen === 'session' ? findSession(state, place.id) : undefined
   if (!session) return { nav, notice: 'Open a session first' }
   if (item === 1) {
-    if (!session.needs_attention || !session.pending) return { nav, notice: 'Nothing to deny' }
+    if (!session.needs_attention || !session.pending || session.state === 'error') return { nav, notice: 'Nothing to deny' }
     return { nav: { ...nav, armed: null }, notice: 'Denying…', command: { type: 'deny', id: session.id } }
   }
   if (item === 2) {

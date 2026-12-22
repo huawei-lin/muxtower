@@ -35,7 +35,7 @@ from muxtower.runtimes.models import (
     Queue,
 )
 from muxtower.runtimes.spec import Classification
-from muxtower.sessions.failures import FailedTurn, TurnMark, after_screen
+from muxtower.sessions.failures import FailedTurn, TurnMark, after_screen, on_clock
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
 
@@ -234,7 +234,8 @@ def merge(
     failure: FailedTurn | None = None,
 ) -> Effective:
     if failure is None and hook is not None and hook.state == AgentState.ERROR:
-        failure = FailedTurn(ErrorKind.UNKNOWN, hook.at, hook.detail)  # kept from before a restart
+        since = on_clock(hook.at).replace(microsecond=0)  # nearly the same at every reading
+        failure = FailedTurn(ErrorKind.UNKNOWN, hook.at, hook.detail, since=since)  # stored before failures were
     if linked:
         return _failed(failure, None, StateSource.REMOTE) if _stands(failure, hook) else _linked(hook)
     if screen is not None and screen.classification.kind == PANEL:

@@ -145,6 +145,8 @@ describe('a usage limit the agent shows', () => {
     show({ ...quota, state: 'error', kind: null, options: [], detail: banner, resets_at: new Date(NOW + 90 * 60_000).toISOString() })
     expect(screen.getByText(banner)).toBeInTheDocument()
     expect(screen.getByText(/^Resets in 1h 30m · /)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull() // nothing to choose, nothing to deny
+    expect(screen.queryByText(/Waiting for the choices/)).toBeNull()
   })
 
   it('says nothing when the reset is not said, from an older daemon, or has passed', () => {

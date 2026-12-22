@@ -89,6 +89,8 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
         return box_note(name, receiver)
     if task.held_reason == HeldReason.PROMPT:
         return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
+    if task.held_reason == HeldReason.ERROR:
+        return f"{name}'s last turn failed: it gets the task once its error has passed"
     if task.held_reason == HeldReason.FRESH_START:
         return f"{name} is starting a fresh conversation: it gets the task after it is told its role again"
     return None

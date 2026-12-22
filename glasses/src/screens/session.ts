@@ -7,7 +7,7 @@ import type { PendingAction, PendingQuestion, Session } from '@/hub/types'
 import type { Action } from '@/input/gestures'
 import { back, findSession, placeKey, type AppState, type Draft, type Nav, type Outcome } from '@/state/model'
 import { linkLabel } from './chrome'
-import { age, plain, stateLabel } from './format'
+import { age, failedLine, plain, stateLabel } from './format'
 import { answer, draftFor, oneTap, questionLayout, questionsOf, type Choice } from './questions'
 
 const READING = 'read'
@@ -60,6 +60,7 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
     lines.push(...asking.lines, '')
     choices = asking.choices
   }
+  if (session.state === 'error') lines.push(...wrap(failedLine(session.pending), TEXT_WIDTH), '')
   // A trigger its agent made, waiting for approval: said with its instruction, never approved here (in the app).
   for (const ask of session.trigger_approvals ?? []) {
     lines.push(...wrap(`Trigger approval: ${ask.name}`, TEXT_WIDTH))
@@ -74,7 +75,8 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
   if (session.held_not_sent)
     lines.push(...wrap(`${session.held_not_sent} held message${session.held_not_sent === 1 ? ' was' : 's were'} not sent`, TEXT_WIDTH), '')
   // Its last turn ended with no reply to the owner's message (an error, or nothing at all): Retry is in the app.
-  if (session.unanswered) lines.push(...wrap('No reply: the agent ended the turn without answering. Retry in the app.', TEXT_WIDTH), '')
+  if (session.unanswered && session.state !== 'error')
+    lines.push(...wrap('No reply: the agent ended the turn without answering. Retry in the app.', TEXT_WIDTH), '')
   // Under the question, what led to it. Summary first: what the agent needs (its platform's turn summary),
   // then the hub's short version of the reply (or the platform's one-liner); the full reply follows for
   // whoever pages on.

@@ -5,7 +5,7 @@ import { Clamp } from '@/components/ui/clamp'
 import { OptionNumber } from '@/components/ui/prompt-sheet'
 import { cn } from '@/lib/cn'
 import { useControlSize } from '@/lib/use-control-size'
-import { DIALOG_KIND, dialogReason } from '@/lib/agent-state'
+import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
@@ -47,6 +47,7 @@ export function PendingActionCard({
   usePickByNumber(options.length, (n) => !busy && approve.mutate(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message')
     return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
+  if (pending.state === 'error') return <FailedTurn pending={pending} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
 
   return (
@@ -116,6 +117,19 @@ function ResetsLine({ at }: { at?: string | null }) {
     <p className={ink.hint}>
       Resets in {timeLeft(until, now, true)} · {clockAt(until, now)}
     </p>
+  )
+}
+
+/** Its last turn failed: why, in the agent's words, and how it goes on. Nothing to choose or deny. */
+function FailedTurn({ pending, headed }: { pending: PendingAction; headed: boolean }) {
+  const { title, then } = errorWords(pending)
+  return (
+    <div className="flex flex-col gap-3">
+      {headed ? null : <p className={ink.eyebrow}>{title}</p>}
+      {pending.detail ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
+      <ResetsLine at={pending.resets_at} />
+      <p className={ink.hint}>{then}</p>
+    </div>
   )
 }
 
