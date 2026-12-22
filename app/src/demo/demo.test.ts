@@ -425,6 +425,22 @@ describe('the demo stream', () => {
     expect(socket.readyState).toBe(DemoSocket.CLOSED)
   })
 
+  it('says a machine’s new name in every list from then on: at once, and in a frame sent for something else', async () => {
+    const { w, frames } = world()
+    const label = () => {
+      const last = frames.findLast((f) => f.type === 'sessions')
+      return last?.type === 'sessions' ? last.sessions.find((s) => s.machine === 'laptop')?.machine_label : undefined
+    }
+    expect((await call(w, 'PATCH', '/v1/machines/laptop', { label: 'Studio' })).status).toBe(200)
+    expect(label()).toBe('Studio')
+    w.mark('docs', { pinned: true })
+    expect(label()).toBe('Studio')
+    const listed = (await (await call(w, 'GET', '/v1/sessions')).json()) as Session[]
+    expect(listed.find((s) => s.machine === 'laptop')?.machine_label).toBe('Studio')
+    await call(w, 'PATCH', '/v1/machines/laptop', { label: null })
+    expect(label()).toBeNull()
+  })
+
   it('sends the session list whole, then what changed to a reader that takes changes, else whole again', () => {
     vi.useFakeTimers()
     const { w } = world()

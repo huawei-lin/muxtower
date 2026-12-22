@@ -53,6 +53,8 @@ export class World {
   /** Each pane's width, once a screen sized it (`WIDTH` until then). */
   private readonly widths = new Map<string, number>()
   private readonly schedule: Schedule
+  /** The owner's label for each machine, by its name (`nodes/labels.py`), shown in place of it. */
+  private readonly labels = new Map<string, string>()
 
   constructor(scenes: Scene[], schedule: Schedule = (run, ms) => void setTimeout(run, ms)) {
     for (const scene of scenes) {
@@ -76,7 +78,19 @@ export class World {
    *  the owner (its prompt, or such a trigger). */
   private listed(session: Session): Session {
     const asks = asksOf(this, session.id)
-    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0 })
+    const machine_label = this.machineLabel(session.machine)
+    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0, machine_label })
+  }
+
+  machineLabel(machine: string | null | undefined): string | null {
+    return (machine && this.labels.get(machine)) || null
+  }
+
+  /** Labels a machine (null, or its name: none), and the lists are sent again, as a hub does. */
+  labelMachine(machine: string, label: string | null) {
+    if (label && label !== machine) this.labels.set(machine, label)
+    else this.labels.delete(machine)
+    this.sessionsChanged()
   }
 
   /** Something the lists show changed outside a scene (a trigger decided): they are sent again. */

@@ -177,7 +177,7 @@ function namesOf(world: World, id: string, current: Session) {
 const SESSION_ROUTES: Record<string, Handler> = {
   'GET ': (world, id) => {
     const session = world.session(id)
-    return session ? json(labelled(session)) : refuse(404, 'no such session')
+    return session ? json(session) : refuse(404, 'no such session')
   },
   'GET screen': (world, id) => {
     const screen = world.screen(id)
@@ -327,14 +327,8 @@ function freshStart(world: World, id: string): Response {
   return json({ session_id: id, message: lines.filter(Boolean).join(' ') })
 }
 
-const MACHINE_LABELS = new Map<string, string>()
-const labelled = (s: Session): Session => {
-  const label = s.machine ? MACHINE_LABELS.get(s.machine) : undefined
-  return label ? { ...s, machine_label: label } : s
-}
-
 const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: URL) => Response> = {
-  'GET /v1/me': () => json({ ...ME, machine_label: MACHINE_LABELS.get(DEMO_DAEMON.name) ?? null }),
+  'GET /v1/me': (world) => json({ ...ME, machine_label: world.machineLabel(DEMO_DAEMON.name) }),
   'GET /v1/chip-groups': (world) => json({ groups: chipGroups(world) }),
   'GET /v1/tasks/latest': (world, _, url) =>
     json(
@@ -399,7 +393,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     )
     return json({ hits: hits.slice(0, 12), late: [], off: false, took_ms: 1 })
   },
-  'GET /v1/sessions': (world) => json(world.sessions().map(labelled)),
+  'GET /v1/sessions': (world) => json(world.sessions()),
   'POST /v1/sessions': start,
   'GET /v1/runtimes': () => json(RUNTIMES),
   // `?look=update`: the laptop runs an older version than the hub, so Settings wants a look (its dot, e2e).
@@ -409,7 +403,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     return json(
       NODES.map((n) => ({
         ...n,
-        label: MACHINE_LABELS.get(n.name) ?? null,
+        label: world.machineLabel(n.name),
         ...countsOf(world.sessions().filter((s) => s.node === n.name)),
         ...(update ? { update: '9.9.9' } : {}),
       })),
@@ -523,9 +517,8 @@ export async function respond(world: World, request: Request): Promise<Response>
     const machine = decodeURIComponent(labelled[1]!)
     if (machine !== DEMO_DAEMON.name && !NODES.some((n) => n.name === machine)) return refuse(404, `no machine named ${machine}`)
     const label = ((await request.json()) as { label?: string | null }).label?.trim() || null
-    if (label && label !== machine) MACHINE_LABELS.set(machine, label)
-    else MACHINE_LABELS.delete(machine)
-    return json({ name: machine, label: MACHINE_LABELS.get(machine) ?? null })
+    world.labelMachine(machine, label)
+    return json({ name: machine, label: world.machineLabel(machine) })
   }
   const security = securityRoute(method, pathname, url, VISIT_START)
   if (security) return security
