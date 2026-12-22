@@ -5,6 +5,7 @@ import { scenes } from './scenes'
 import { DEMO_ANSWER, DEMO_DAEMON, demoSession } from './scenes/session'
 import { WIDTH, plain } from './scenes/terminal'
 import { respond } from './server'
+import { applyChanges } from '@/lib/api/sessions-base'
 import { DemoSocket } from './socket'
 import { World } from './world'
 
@@ -422,6 +423,29 @@ describe('the demo stream', () => {
     expect(got.map((f) => f.type)).toEqual(['screen'])
     socket.close()
     expect(socket.readyState).toBe(DemoSocket.CLOSED)
+  })
+
+  it('sends the session list whole, then what changed to a reader that takes changes, else whole again', () => {
+    vi.useFakeTimers()
+    const { w } = world()
+    const reader = (changes: boolean) => {
+      const socket = new DemoSocket(w)
+      const got: ServerFrame[] = []
+      socket.onmessage = (event) => got.push(JSON.parse(String(event.data)))
+      vi.runAllTimers()
+      socket.send(JSON.stringify({ type: 'subscribe', topic: 'sessions', history: 0, changes }))
+      vi.runAllTimers()
+      return got
+    }
+    const [whole, changed] = [reader(false), reader(true)]
+    w.mark('docs', { pinned: true })
+    vi.runAllTimers()
+    expect(whole.map((f) => f.type)).toEqual(['sessions', 'sessions'])
+    expect('seq' in whole[0]!).toBe(false)
+    const [first, next] = changed
+    if (first?.type !== 'sessions' || next?.type !== 'sessions_changes') throw new Error('not a list, then changes')
+    expect([next.base, next.changed.map((s) => s.id)]).toEqual([first.seq, ['docs']])
+    expect(applyChanges(first.sessions, next)).toEqual(JSON.parse(JSON.stringify(w.sessions())))
   })
 })
 

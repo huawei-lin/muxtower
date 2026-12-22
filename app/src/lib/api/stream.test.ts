@@ -137,6 +137,28 @@ describe('stream reconnects', () => {
     stream.stop()
   })
 
+  it('asks in another way until the socket closes, then as it was asked for', async () => {
+    const stream = await connected()
+    const held = { type: 'subscribe', topic: 'sessions', history: 0, changes: true } as const
+    const asked = (ws: FakeSocket) =>
+      ws.sent.filter((m) => m.includes('sessions')).map((m) => (JSON.parse(m) as { changes: boolean }).changes)
+    stream.insteadForNow({ ...held, changes: false }) // not held: nothing
+    stream.subscribe(held)
+    stream.resubscribe(held)
+    stream.insteadForNow({ ...held, changes: false })
+    stream.resubscribe(held) // asked again on the same socket: still the other way
+    expect(asked(FakeSocket.made[0])).toEqual([true, true, false, false])
+    FakeSocket.made[0].drop()
+    stream.insteadForNow({ ...held, changes: false }) // no socket to last as long as
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(FakeSocket.made).toHaveLength(2))
+    FakeSocket.made[1].open()
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe('open'))
+    stream.resubscribe(held)
+    expect(asked(FakeSocket.made[1])).toEqual([true, true])
+    stream.stop()
+  })
+
   it('says a subscription dropped only when its last holder lets go of it', async () => {
     const dropped: string[] = []
     const stream = await connected({ onUnsubscribe: (m) => dropped.push(`${m.topic}:${m.session_id}`) })

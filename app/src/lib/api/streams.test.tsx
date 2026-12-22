@@ -5,19 +5,19 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 import { useOutbox } from '@/lib/outbox'
 import { daemonKey, queryClient } from '@/lib/query'
 import type { StreamStatus } from './stream-status'
-import type { ServerFrame, StreamSubscribe } from './types'
+import type { ServerFrame, Session, StreamSubscribe } from './types'
 
 type Handlers = {
   onStatus: (status: StreamStatus) => void
   onFrame: (frame: ServerFrame) => void
   onUnsubscribe: (message: StreamSubscribe) => void
 }
-const made: (Handlers & { resubscribed: StreamSubscribe[] })[] = []
+const made: (Handlers & { resubscribed: StreamSubscribe[]; instead: StreamSubscribe[] })[] = []
 vi.mock('./stream', () => ({
   DaemonStream: class {
-    private readonly made: Handlers & { resubscribed: StreamSubscribe[] }
+    private readonly made: Handlers & { resubscribed: StreamSubscribe[]; instead: StreamSubscribe[] }
     constructor(_daemon: unknown, handlers: Handlers) {
-      this.made = { ...handlers, resubscribed: [] }
+      this.made = { ...handlers, resubscribed: [], instead: [] }
       made.push(this.made)
     }
     subscribe() {
@@ -25,6 +25,9 @@ vi.mock('./stream', () => ({
     }
     resubscribe(message: StreamSubscribe) {
       this.made.resubscribed.push(message)
+    }
+    insteadForNow(message: StreamSubscribe) {
+      this.made.instead.push(message)
     }
     start() {}
     stop() {}
@@ -144,5 +147,79 @@ it('tells a conversation started again by its thread, when the frame and the one
   expect(refetch).toHaveBeenCalledWith({ queryKey: key, exact: true }) // newer seq, but another conversation
   expect(useOutbox.getState().sent[`${id}/s1`]?.map((m) => m.text)).toEqual(['and the budget?']) // /clear went in
   expect(queryClient.getQueryData<unknown[]>(key)).toHaveLength(2)
+  unmount()
+})
+
+const session = (id: string, name = id) => ({ id, name }) as unknown as Session
+const changed = (base: number, seq: number, ...sessions: Session[]): ServerFrame => ({
+  type: 'sessions_changes',
+  base,
+  seq,
+  changed: sessions,
+  removed: [],
+  order: null,
+})
+
+async function listing() {
+  const { useDaemonStreams } = await import('./streams')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const stream = made.at(-1)!
+  const key = daemonKey(id, 'sessions')
+  const names = () => queryClient.getQueryData<Session[]>(key)?.map((s) => s.name)
+  return { stream, key, names, unmount }
+}
+
+it('builds the session list on what the stream brought, never on what the page read or changed itself', async () => {
+  const { stream, key, names, unmount } = await listing()
+  act(() => stream.onFrame({ type: 'sessions', sessions: [session('a'), session('b')], seq: 1 }))
+  queryClient.setQueryData<Session[]>(key, (list) => list?.map((s) => (s.id === 'a' ? session('a', 'mine') : s))) // an edit shown early
+  act(() => stream.onFrame(changed(1, 2, session('b', 'B'))))
+  expect(names()).toEqual(['a', 'B'])
+  queryClient.setQueryData(key, [session('b', 'as read before')]) // a slow answer to a request
+  const read = queryClient.getQueryState(key)!.dataUpdatedAt
+  await new Promise((done) => setTimeout(done, 5))
+  act(() => stream.onFrame(changed(2, 3))) // nothing changed since: shown all the same
+  expect(names()).toEqual(['a', 'B'])
+  const shown = queryClient.getQueryState(key)!.dataUpdatedAt
+  expect(shown).toBeGreaterThan(read)
+  await new Promise((done) => setTimeout(done, 5))
+  act(() => stream.onFrame(changed(3, 4)))
+  expect(queryClient.getQueryState(key)!.dataUpdatedAt).toBeGreaterThan(shown) // when it came, an equal one too
+  expect(stream.resubscribed).toEqual([])
+  unmount()
+})
+
+it('asks for the whole session list when changes do not fit, and for no more changes when that goes on', async () => {
+  const { resetDiagnostics, snapshot } = await import('@/lib/diagnostics')
+  resetDiagnostics()
+  const { stream, names, unmount } = await listing()
+  const held = { type: 'subscribe', topic: 'sessions', history: 0, changes: true }
+  for (const seq of [10, 20]) {
+    act(() => stream.onFrame({ type: 'sessions', sessions: [session('a', `whole ${seq}`)], seq }))
+    act(() => stream.onFrame(changed(seq + 5, seq + 6, session('a', 'wrong'))))
+    act(() => stream.onFrame(changed(seq + 6, seq + 7, session('a', 'wrong')))) // on its way since: not asked for twice
+    expect(names()).toEqual([`whole ${seq}`])
+  }
+  expect([stream.resubscribed, stream.instead]).toEqual([[held, held], []])
+  act(() => stream.onFrame({ type: 'sessions', sessions: [session('a')], seq: 30 }))
+  act(() => stream.onFrame(changed(35, 36)))
+  expect(stream.resubscribed).toHaveLength(2)
+  expect(stream.instead).toEqual([{ ...held, changes: false }])
+  expect(snapshot().sessionResyncs).toBe(3)
+  act(() => stream.onFrame({ type: 'sessions', sessions: [session('a', 'whole')] })) // whole ones, without a number
+  expect(names()).toEqual(['whole'])
+  unmount()
+})
+
+it('builds on no list from before the stream opened again', async () => {
+  const { stream, names, unmount } = await listing()
+  act(() => stream.onFrame({ type: 'sessions', sessions: [session('a')], seq: 1 }))
+  act(() => stream.onStatus('offline'))
+  act(() => stream.onStatus('open')) // perhaps another run of the daemon, with numbers of its own
+  act(() => stream.onFrame(changed(1, 2, session('a', 'wrong'))))
+  expect(names()).toEqual(['a'])
+  expect(stream.resubscribed).toHaveLength(1)
   unmount()
 })
