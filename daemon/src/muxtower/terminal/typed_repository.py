@@ -14,9 +14,13 @@ class SqliteTypedInputs:
         with self.db.connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO typed_inputs"
-                " (session_id, socket, pane_id, digest, lines, chars, images, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (row.session_id, row.socket, row.pane_id, row.digest, row.lines, row.chars, row.images, row.token),
-            )
+                " (session_id, socket, pane_id, digest, lines, chars, images, token, id, pushes)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    row.session_id, row.socket, row.pane_id, row.digest, row.lines, row.chars, row.images, row.token,
+                    row.id, row.pushes,
+                ),
+            )  # fmt: skip
 
     def drop(self, session_id: str) -> None:
         with self.db.connect() as conn:

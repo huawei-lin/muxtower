@@ -6,9 +6,11 @@ lines, its characters) is what was pasted, and, once seen, only as that very tok
 another."""
 
 import hashlib
+import hmac
 import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
+from uuid import uuid4
 
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.live import ScreenState
@@ -21,17 +23,21 @@ def flat(text: str) -> str:
     return "".join(text.split())
 
 
-def digest_of(flattened: str) -> str:
-    return hashlib.sha256(flattened.encode("utf-8", "surrogatepass")).hexdigest()
+def digest_of(flattened: str, key: bytes) -> str:
+    """Kept across a restart: keyed, as a short message ("yes") would be guessed from a plain hash."""
+    return hmac.new(key, flattened.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
 
 
 class Look(StrEnum):
-    """What the input box shows of a message typed into it."""
+    """What the input box shows of a message typed into it. GONE is said only on evidence: the box is empty, or it
+    holds something else and this message was recognised there before. A box that holds what cannot be told is
+    UNKNOWN: the message stays muxtower's own, as it may be drawn in a way nobody declared."""
 
     NO_BOX = "no box"  # none to read: a dialog covers it, or the screen could not be read
     HELD = "held"  # exactly that message
     JOINED = "joined"  # that message and more: someone typed around it
-    GONE = "gone"  # empty, or something else
+    UNKNOWN = "unknown"  # text that is not known to be it, nor known not to be
+    GONE = "gone"
 
 
 @dataclass
@@ -40,12 +46,18 @@ class Typed:
     expected: str | None  # what the box holds while it is unsent (`flat`), after its pictures; None: read back
     images: int  # pictures pasted ahead of it: each shows as the runtime's `image` token
     since: float  # when its last Enter was pressed (clock); infinite while it is being typed
+    key: bytes = b""  # of the digest
     digest: str = ""  # of `expected`
     prefix: str = ""  # the files' paths ahead of the words (`flat`): each a paste of its own, never collapsed with them
-    lines: int | None = None  # new lines in the words, when they were pasted (None: typed as keys)
+    lines: int | None = None  # new lines in the words as the agent gets them, when pasted (None: typed as keys)
     chars: int | None = None  # their characters, likewise
     token: str | None = None  # the token the box showed for them, once seen
+    known: bool = False  # recognised in the box once: a box without it no longer holds it
+    id: str = field(default_factory=lambda: uuid4().hex)  # what its sender knows it by (`SubmitChecks.proved`)
     presses: int = 0  # Enters pressed again
+    pushes: int = 0  # rounds of Enter before a later message (`SubmitChecks.push`)
+    left: float | None = None  # given up on, then gone from the box unseen: when (a hook may yet prove it sent)
+    blind: str | None = None  # the screen on which nothing could be told: looked at again once it changes
     unsent: UnsentInput | None = None
     seen: ScreenState | None = None  # the capture it was found unsent on: a later one may show it went
     seq: int = 0  # its place among the messages typed (`SubmitChecks.mark`)
@@ -54,26 +66,33 @@ class Typed:
 
     def __post_init__(self) -> None:
         if self.expected is not None and not self.digest:
-            self.digest = digest_of(self.expected)
+            self.digest = digest_of(self.expected, self.key)
 
     def is_prompt(self, prompt: str) -> bool:
         """Whether an agent's prompt, as its hook gives it, is (or holds) this message."""
         said = flat(prompt)
-        return self.expected in said if self.expected is not None else digest_of(said) == self.digest
+        return self.expected in said if self.expected is not None else digest_of(said, self.key) == self.digest
 
-    def look(self, runtime: Runtime, screen: str | None) -> Look:
-        """What the box shows of it, its pictures' tokens first. The token it shows collapsed as is kept (`token`)."""
-        box = runtime.typed_in(screen) if screen is not None else None
+    def look(self, runtime: Runtime, box: str | None) -> Look:
+        """What the box (its text; None: no box shows) says of it. The token it shows collapsed as is kept."""
         if box is None:
             return Look.NO_BOX
+        if not box.strip():
+            return Look.GONE
+        found = self._find(runtime, box)
+        self.known = self.known or found is Look.HELD
+        return Look.GONE if found is Look.UNKNOWN and self.known else found
+
+    def _find(self, runtime: Runtime, box: str) -> Look:
+        """HELD, JOINED or UNKNOWN: its pictures' tokens first, then its words or the token for them."""
         for _ in range(self.images):
             box = box.lstrip()
             image = runtime.submit_image.match(box) if runtime.submit_image else None
             if not image:
-                return Look.GONE
+                return Look.UNKNOWN
             box = box[image.end() :]
         shown = flat(box)
-        if digest_of(shown) == self.digest:
+        if digest_of(shown, self.key) == self.digest:
             return Look.HELD
         if (found := self._collapsed(runtime, " ".join(box.split()))) is not None:
             token, around = found
@@ -81,7 +100,7 @@ class Typed:
                 self.token = token
                 return Look.HELD
             return Look.JOINED
-        return Look.JOINED if self.expected and self.expected in shown else Look.GONE
+        return Look.JOINED if self.expected and self.expected in shown else Look.UNKNOWN
 
     def _collapsed(self, runtime: Runtime, box: str) -> tuple[str, str] | None:
         """The token in the box that stands for this message, and what is around it."""
@@ -102,10 +121,27 @@ class Typed:
             at = end
         return None
 
+    def miscounted(self, runtime: Runtime, box: str | None) -> tuple[int, int] | None:
+        """Right after its paste: (what the box's token counts, what was pasted) when they differ. Its counting is
+        then not as declared (`SubmitConfig.pasted`), and the message is never recognised."""
+        if self.lines is None or self.chars is None or self.token or box is None or runtime.submit_pasted is None:
+            return None
+        found = runtime.submit_pasted.search(" ".join(box.split()))
+        if not found:
+            return None
+        said = found.groupdict()
+        by_chars = "chars" in said
+        shown, pasted = int(said.get("chars" if by_chars else "lines") or 0), self.chars if by_chars else self.lines
+        return (shown, pasted) if shown != pasted else None
+
     def stored(self, session_id: str) -> StoredTyped:
         socket, pane_id = self.pane.socket, self.pane.pane_id
-        return StoredTyped(session_id, socket, pane_id, self.digest, self.lines, self.chars, self.images, self.token)
+        return StoredTyped(session_id, socket, pane_id, self.digest, self.lines, self.chars, self.images, self.token,
+                           self.id, self.pushes)  # fmt: skip
 
     @classmethod
-    def read_back(cls, row: StoredTyped, pane: PaneRef, now: float) -> "Typed":
-        return cls(pane, None, row.images, now, row.digest, lines=row.lines, chars=row.chars, token=row.token)
+    def read_back(cls, row: StoredTyped, pane: PaneRef, now: float, key: bytes) -> "Typed":
+        return cls(
+            pane, None, row.images, now, key, row.digest, lines=row.lines, chars=row.chars, token=row.token,
+            known=row.token is not None, id=row.id, pushes=row.pushes,
+        )  # fmt: skip

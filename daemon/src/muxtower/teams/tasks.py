@@ -14,7 +14,8 @@ nothing is typed into an agent still loading (READY_SECONDS at most, then as any
 A task that cannot be delivered (its receiver archived, or gone for MISSING_SECONDS: a session a source has not
 listed again yet after a restart, or a node's not reported yet, is waited for) is never dropped unsaid: its sender,
 when a session still there, gets a task back saying so (`bounce`, headed as muxtower's event); else the owner is
-told (`undelivered`: a push, set by the app).
+told (`undelivered`: a push, set by the app). One told so as its Enter was not taken, then sent after all, is set
+delivered and whoever was told is told that too (`proved`).
 Why a task waits is kept on it (`held_reason`, cleared when a send fails for another reason) and said wherever it
 shows (`held_note` for agents; the app words it itself). A send that fails stays held for the next round, and a
 restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
@@ -28,6 +29,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
@@ -56,10 +58,6 @@ PREFIX = TASK
 TEXT_CHARS = 20000
 CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
-# How long `send` waits for the loop to say what became of its task: past the longest wait for a typed message's
-# verdict with the shipped runtimes (`SessionDirectory.sent_after`: `SubmitConfig.verdict_after` + 3 s, 13 s for
-# Codex), so a task that goes is said delivered, not queued. A loop busy with other receivers can still take longer.
-ANSWER_SECONDS = 14.0
 MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before its task is undeliverable
 EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
 BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)
@@ -114,6 +112,17 @@ def undelivered_text(task: Task, why: str) -> tuple[str, str]:
     return f"Task not delivered to {task.to_id}", f"{why}. From {task.from_label}: {excerpt(task.text)}"
 
 
+def corrected_text(task: Task) -> tuple[str, str]:
+    """The owner's push once a task said not delivered went (`TaskService.corrected`)."""
+    return f"Task delivered to {task.to_id} after all", f"From {task.from_label}: {excerpt(task.text)}"
+
+
+def stuck_text(session_id: str) -> tuple[str, str]:
+    """The owner's push about a message in an input box that no Enter sends (`SubmitChecks.stuck`)."""
+    said = "A message muxtower typed there cannot be sent: send or clear it in its terminal. Its tasks wait."
+    return f"{session_id}'s input box is stuck", said
+
+
 def from_owner(task: Task) -> bool:
     """Sent by a device (the owner's app or glasses), not by a session, a trigger, the Inbox, muxtower, or the
     `muxtower` command's token (`mcp/caller.py` `cli`: an agent can read it). A device's name is its own, so
@@ -135,7 +144,8 @@ class TaskService:
         self.teams = teams
         self.directory = directory
         self.repo = repo
-        self.answer_seconds = ANSWER_SECONDS
+        self.answer_seconds: float | None = None  # set by a test; else `answer_wait`
+        self._proved: list[str] = []  # messages sent after all, by id: settled by the loop
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
         self._answers: dict[int, Future[str]] = {}  # what became of a task its sender waits on
@@ -146,7 +156,45 @@ class TaskService:
         # gone): (the task, why). Set by the app (a push); unset: logged only.
         self.undelivered: Callable[[Task, str], None] = lambda task, why: None
         self.clock: Callable[[], float] = time.monotonic
+        # The owner told that a task said not delivered went after all (set by the app: a push).
+        self.corrected: Callable[[Task], None] = lambda task: None
         self.changed: Callable[[], None] = lambda: None  # a task added, or what became of one: set by the app
+
+    def answer_wait(self) -> float:
+        """How long `send` waits for the loop to say what became of its task: past the longest wait for a typed
+        message's verdict, so one that goes is said delivered, not queued. A loop busy with others can take longer."""
+        return self.directory.longest_verdict() if self.answer_seconds is None else self.answer_seconds
+
+    def proved(self, typed_id: str) -> None:
+        """From any thread, never blocking: a message told as not sent went after all. The loop sets its task right."""
+        with self._lock:
+            self._proved.append(typed_id)
+        self.wake()
+
+    def _set_right(self) -> None:
+        with self._lock:
+            proved, self._proved = self._proved, []
+        for typed_id in proved:
+            task = self.repo.undelivered_as(typed_id)
+            if task is None:
+                continue  # the owner's, an agent's message: no task
+            task.status, task.delivered_at, task.typed_id = "delivered", datetime.now(UTC), None
+            self.repo.update(task)
+            logger.info("task %s to %s delivered after all", task.id, task.to_id)
+            told = f"Your task {task.id} to {task.to_id}, said not delivered, was sent after all: do not send it again."
+            self._say(task, told, partial(self.corrected, task))
+            self.changed()
+
+    def _say(self, task: Task, told: str, owner: Callable[[], None]) -> None:
+        """About a task: `told` to its sender, a session still there (a task back), else the owner is."""
+        sender = self.directory.find(task.from_id) if task.from_id else None
+        try:
+            if sender is not None and not sender.archived_at and sender.id != task.to_id:
+                self.bounce(sender.id, told)
+            else:
+                owner()
+        except Exception:  # noqa: BLE001 - the loop must go on; the task's status says it
+            logger.exception("could not tell anyone what became of task %s", task.id)
 
     def after_start(self, session_id: str, seconds: float = READY_SECONDS) -> None:
         """Its agent was just started (again): its tasks wait until it is first idle, `seconds` at most. Kept in
@@ -232,7 +280,7 @@ class TaskService:
         try:
             if not self.wake() or not wait:
                 return task, receiver, "queued"  # no loop runs (yet): it sends once one does
-            return task, receiver, answer.result(self.answer_seconds)
+            return task, receiver, answer.result(self.answer_wait())
         except FutureTimeout:
             return task, receiver, "queued"
         finally:
@@ -249,6 +297,7 @@ class TaskService:
     def deliver(self) -> None:
         """Blocking; the delivery loop's only, which alone sends. Each receiver's held tasks in order: one
         that cannot go now (its receiver waits on the owner, or the send failed) keeps the later ones back."""
+        self._set_right()
         queues: dict[str, list[Task]] = defaultdict(list)
         for task in self.repo.held():
             queues[task.to_id].append(task)
@@ -300,12 +349,13 @@ class TaskService:
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
         if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
-            # Not typed again: once the owner sends it from the box, a second copy would go too.
+            # Not typed again: once it is sent from the box, a second copy would go too.
+            task.typed_id = self.directory.typed_id(session.id)
             return self._undeliverable(
                 task,
-                f"it was typed into {session.name}'s input box, but its Enter was not taken: it waits there "
-                "unsent, for the owner to send",
-                " Do not send it again: it is in the box, and the owner's Send delivers it.",
+                f"it was typed into {session.name}'s input box, but its Enter was not taken: it waits there unsent",
+                " Do not send it again: muxtower presses Enter on it again before the next message, the owner can "
+                "send it too, and you are told if it goes.",
             )
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         self.repo.update(task)
@@ -320,15 +370,8 @@ class TaskService:
         task.status = "undeliverable"
         self.repo.update(task)
         logger.warning("task %s to %s undeliverable: %s", task.id, task.to_id, why)
-        sender = self.directory.find(task.from_id) if task.from_id else None
-        try:
-            if sender is not None and not sender.archived_at and sender.id != task.to_id:
-                told = f"Your task {task.id} to {task.to_id} was not delivered: {why}. It said: {said}{then}"
-                self.bounce(sender.id, told)
-            else:
-                self.undelivered(task, why)
-        except Exception:  # noqa: BLE001 - the loop must go on; the task's status says it
-            logger.exception("could not tell anyone task %s was not delivered", task.id)
+        told = f"Your task {task.id} to {task.to_id} was not delivered: {why}. It said: {said}{then}"
+        self._say(task, told, lambda: self.undelivered(task, why))
         self.changed()
         return "undeliverable"
 

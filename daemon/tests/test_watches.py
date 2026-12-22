@@ -152,7 +152,7 @@ def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_befo
     directory: Any = SimpleNamespace(
         find=lambda sid: SimpleNamespace(archived_at=None, needs_attention=False, remote_id=None),
         refuse_unowned_text=refuse,
-        send_input=lambda sid, body: typed.append(body.text),
+        send_input=lambda sid, body, push: typed.append(body.text),
     )
     watches = SessionWatches(directory)
     watcher = Watcher()

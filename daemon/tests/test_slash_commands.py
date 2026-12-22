@@ -13,8 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.infra.install_key import InstallKey
 from muxtower.sessions.models import CreateSession
-from muxtower.slash.key import SlashKey
 from muxtower.slash.models import MAX_ARGUMENT
 from muxtower.slash.service import SlashMemory, parse
 from muxtower.slash.store import SlashCommandStore
@@ -208,17 +208,17 @@ async def test_the_hub_answers_a_node(make_app: Callable[..., FastAPI]) -> None:
 def test_a_candidate_is_keyed_by_the_hub_and_its_key_kept_private(tmp_path: Path) -> None:
     store = SlashCommandStore.__new__(SlashCommandStore)  # no table needed: digests only
     path = tmp_path / "state" / "slash_command_key"
-    first = SlashMemory(store, SlashKey(path))
+    first = SlashMemory(store, InstallKey(path, "the key"))
     full = "/model opus"
     assert first.digest(full) == first.digest(full)  # a repeat matches under the same key
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert len(path.read_text()) == 64 and full not in path.read_text()
-    again = SlashMemory(store, SlashKey(path))  # the hub started again: the same key
+    again = SlashMemory(store, InstallKey(path, "the key"))  # the hub started again: the same key
     assert again.digest(full) == first.digest(full)
-    other = SlashMemory(store, SlashKey(tmp_path / "other" / "slash_command_key"))
+    other = SlashMemory(store, InstallKey(tmp_path / "other" / "slash_command_key", "the key"))
     assert other.digest(full) != first.digest(full)  # another key, another digest
     path.write_text("not a key")
-    remade = SlashMemory(store, SlashKey(path))  # unreadable: a new key, old candidates never match
+    remade = SlashMemory(store, InstallKey(path, "the key"))  # unreadable: a new key, old candidates never match
     assert remade.digest(full) != first.digest(full)
     assert len(bytes.fromhex(path.read_text())) == 32 and stat.S_IMODE(path.stat().st_mode) == 0o600
     assert not [p for p in path.parent.iterdir() if p.name.startswith(".")]  # nothing left half-written
@@ -229,7 +229,7 @@ def test_a_key_of_the_wrong_length_is_said_and_replaced(tmp_path: Path, caplog: 
     for wrong in ("ab" * 16, "zz" * 32):  # 16 bytes; not hex
         path.write_text(wrong)
         with caplog.at_level(logging.WARNING, logger="muxtower.slash"):
-            key = SlashKey(path)()
+            key = InstallKey(path, "the key")()
         assert len(key) == 32 and path.read_text() == key.hex()
         assert any("unreadable: making a new one" in r.getMessage() for r in caplog.records)
         assert not any(key.hex() in r.getMessage() or wrong in r.getMessage() for r in caplog.records)
@@ -240,7 +240,7 @@ def test_a_key_not_written_leaves_no_copy_behind(tmp_path: Path, monkeypatch: py
     def fail(*_: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("muxtower.slash.key.os.replace", fail)
+    monkeypatch.setattr("muxtower.infra.install_key.os.replace", fail)
     with pytest.raises(OSError, match="disk full"):
-        SlashKey(tmp_path / "slash_command_key")()
+        InstallKey(tmp_path / "slash_command_key", "the key")()
     assert list(tmp_path.iterdir()) == []

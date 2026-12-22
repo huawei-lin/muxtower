@@ -49,12 +49,14 @@ class TerminalService:
         ansi = self.sessions.tmux.capture(record.pane, ansi=True, history=history)
         return Screen(session_id=session_id, text=text, ansi=ansi)
 
-    def send(self, session_id: str, body: SendInput) -> None:
+    def send(self, session_id: str, body: SendInput, push: bool = False) -> None:
+        """`push`: a message muxtower typed there before and gave up on is sent first (`SubmitChecks.push`): for what
+        agents and muxtower type. Never for the owner's own, who sees it waiting and decides."""
         record = self.sessions.record(session_id)
         checked = False
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:
-            self._box_empty(record, push=True)
+            self._box_empty(record, push)
             text = self._words(record, body, bool(files))
             if body.enter:  # known as muxtower's own before a key of it goes in, whatever fails on the way
                 pasted = _is_pasted(text)
@@ -63,9 +65,12 @@ class TerminalService:
                 )
         try:
             self._type(record, body, files, checked)
-        finally:
+        except Exception:
             if checked:
-                self.submits.pressed(session_id)
+                self.submits.failed(session_id, self.sessions.runtime_of(record))
+            raise
+        if checked:
+            self.submits.pressed(session_id)
         self.monitor.wake()  # what was typed shows at once, not at the next tick
 
     def _type(self, record: SessionRecord, body: SendInput, files: list[Path], checked: bool) -> None:
@@ -89,6 +94,8 @@ class TerminalService:
                 delay = runtime.config.enter_delay if runtime else 0.0
                 if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
                     time.sleep(pause)
+                if pasted and checked and runtime is not None:
+                    self.submits.pasted(record.id, runtime)
                 try:
                     tmux.send_key(record.pane, "Enter")
                 except Exception:
@@ -96,7 +103,7 @@ class TerminalService:
                         raise
                     # The words are in the box: failing here would have them typed again after themselves. The
                     # check presses it again, or says they were not sent.
-                    logger.warning("session %s: Enter failed, looked at again", record.id, exc_info=True)
+                    logger.warning("session %s: Enter failed, looked at again", record.id)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
 

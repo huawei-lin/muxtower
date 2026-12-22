@@ -1,6 +1,6 @@
-"""The hub's own key for slash commands' candidates (`service.py`): 32 random bytes, made on first use and kept as
-hex in a 0600 file in the state dir, as the stream cookie's secret is. Missing, unreadable or not a key: a new one
-is made, and candidates kept under the old one simply never match again. Never logged."""
+"""A key of this install's own: 32 random bytes, made on first use and kept as hex in a 0600 file in the state dir, as
+the stream cookie's secret is. Missing, unreadable or not a key: a new one is made, and what was kept under the old
+one simply never matches again (slash commands' candidates, messages typed and not proved sent). Never logged."""
 
 import logging
 import os
@@ -8,14 +8,15 @@ import secrets
 import threading
 from pathlib import Path
 
-logger = logging.getLogger("muxtower.slash")
+logger = logging.getLogger("muxtower.install_key")
 
 KEY_BYTES = 32
 
 
-class SlashKey:
-    def __init__(self, path: Path) -> None:
+class InstallKey:
+    def __init__(self, path: Path, what: str) -> None:
         self.path = path
+        self.what = what  # how the log calls it
         self._key: bytes | None = None
         self._lock = threading.Lock()
 
@@ -33,8 +34,8 @@ class SlashKey:
             return None
         except (OSError, ValueError):
             key = b""
-        if len(key) != KEY_BYTES:  # unreadable, not hex, or not a key's length: the same to the hub
-            logger.warning("the slash commands' key at %s is unreadable: making a new one", self.path)
+        if len(key) != KEY_BYTES:  # unreadable, not hex, or not a key's length: all the same
+            logger.warning("%s at %s is unreadable: making a new one", self.what, self.path)
             return None
         return key
 

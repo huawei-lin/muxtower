@@ -102,7 +102,7 @@ src/muxtower/
   terminal/   capture, input, resize, stream frames; submit.py: a typed message proved sent (a hook, its box), else
               Enter again, a few times, else "typed but not sent" (`Session.unsent`), and sent before the next message;
               typed.py: whether the box holds that message (as text, or as the agent's token for a long paste), kept
-              across a restart as a digest (typed_repository.py), so it never passes for the owner's draft
+              across a restart as a keyed digest (typed_repository.py), so it never passes for the owner's draft
   approval/   pending actions, approve/deny, auto-approve policy
   runtimes/   one adapter per agent (claude_code, codex, generic) + screen-rule engine + default rule TOMLs
   hooks/      agent hooks: one harness per agent (ports.py HookHarness; claude_code.py, codex.py, listed in
@@ -171,6 +171,9 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - One capture loop serves every consumer (list, stream, push, auto-approve) through a shared in-memory cache owned by `terminal/`; consumers never call tmux on their own cadence. A session source works the same way: one poll loop fills its cache, everything else reads it. A cache shared by a loop thread and request threads is guarded by a lock that is never held across I/O.
 - A source routes nothing itself: `sessions/directory.py` checks capabilities and dispatches; routes call the directory, never a source.
 - Anything that sends keys or answers a prompt re-reads live state immediately before sending.
+- A box look that can't recognise our own message says NO_BOX or UNKNOWN and keeps it as ours, never GONE: GONE needs
+  an empty box, or one that showed the message before and no longer does (`terminal/typed.py`). A runtime with
+  `[submit]` adds how it draws a paste to `RENDERINGS` (`tests/test_delivery_wedge.py`), as seen on the real agent.
 - Text the daemon types into a session, or starts one with, that the owner did not write opens with muxtower's
   own head (`teams/heads.py`: a teammate's, an event's, a trigger's), so the conversation tells it from the
   owner's words; a head the text brings is taken off first (`strip_brought`). `scripts/check-daemon-writes.py`

@@ -163,7 +163,7 @@ class SessionWatches:
                 continue
             text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)
             try:
-                self.directory.send_input(watcher_id, SendInput(text=text, enter=True))
+                self.directory.send_input(watcher_id, SendInput(text=text, enter=True), push=True)
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)
                 continue

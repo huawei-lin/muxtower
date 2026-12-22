@@ -2,7 +2,10 @@
 "[Pasted text #1 +5 lines]"), it is sent again, or said not sent, and never taken for the owner's draft, which would
 hold back every task after it. The owner's own text there stays theirs."""
 
+import math
+import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +14,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.runtimes.spec import SubmitConfig
+from muxtower.sessions.models import CreateSession
+from muxtower.teams.ports import Task
 from muxtower.terminal.models import SendInput
+from muxtower.terminal.ports import PaneRef
+from muxtower.terminal.submit import PUSH_ROUNDS, PUSH_WAITS
+from muxtower.terminal.typed import Look, Typed, flat
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
 from tests.test_submit import Clock, after, box, given_up, launch, send, unsent
+from tests.test_teams import until
 
 ENTER = ("key", "Enter")
 REPORT = "The upload retries are in.\n\nTests:\n- a failed chunk\n- a chunk that gives up\nNothing else changed."  # 5
@@ -246,6 +255,7 @@ def test_a_restart_still_knows_it_as_its_own(
         after(app, clock, 1.6)
     [row] = app.state.terminal.submits.store.load()
     assert (row.lines, row.token) == (5, TOKEN if seen else None) and "upload" not in repr(row)
+    assert (tmp_path / "state" / "typed_input_key").stat().st_mode & 0o777 == 0o600  # what its digest is keyed with
     pane.sent.clear()
 
     app = make_app()
@@ -277,3 +287,247 @@ def test_codex_collapses_by_characters(
 def test_a_token_pattern_must_say_how_much() -> None:
     with pytest.raises(ValueError, match="lines or chars"):
         SubmitConfig(box="x", pasted=r"\[Pasted text #\d+\]")
+
+
+# --- how each shipped runtime draws a paste -----------------------------------------------------------------------
+
+# Seen with Claude Code 2.1.354 and Codex 0.177.3 (made-up words, pasted as muxtower pastes, Enter not pressed):
+# Claude Code counts new lines, CRLF as two (tmux pastes each of its characters as a return), a trailing one too, and
+# says none for one long line; Codex counts characters (code points), and shows a short paste as it is (not looked at
+# there: assumed).
+LINE = "Check the build 检查构建 🛠️ 👩\u200d💻 again and report. "
+SIX = [LINE] * 6
+CLAUDE_BOX = "{rule}\n❯ {shown}\n{rule}\n  ⏵⏵ bypass permissions on\n"
+CODEX_BOX = "› {shown}\n\n  ? for shortcuts\n"
+RENDERINGS = {
+    "claude-code": (
+        CLAUDE_BOX,
+        [
+            ("\n".join(SIX), "[Pasted text #1 +5 lines]"),
+            ("\n".join(SIX) + "\n", "[Pasted text #2 +6 lines]"),
+            ("\n".join(SIX) + "\n\n\n", "[Pasted text #3 +8 lines]"),
+            ("\r\n".join(SIX), "[Pasted text #4 +10 lines]"),
+            (LINE * 30, "[Pasted text #5]"),
+        ],
+    ),
+    "codex": (
+        CODEX_BOX,
+        [
+            (LINE * 30, f"[Pasted Content {len(LINE * 30)} chars]"),
+            ("\n".join([LINE * 4] * 60), f"[Pasted Content {len(LINE) * 240 + 59} chars]"),
+            ("\n".join(SIX), "\n  ".join(SIX)),
+        ],
+    ),
+}
+
+
+def test_every_shipped_runtime_recognises_a_paste_in_its_box(app: FastAPI) -> None:
+    """A runtime that checks its box (`[submit]`) says here how it draws a paste; one that does not is typed into
+    as before."""
+    runtimes = app.state.sessions.runtimes
+    shipped = {name: rt for name, rt in runtimes.items() if rt.from_shipped and rt.config.submit}
+    assert set(shipped) == set(RENDERINGS)
+    for name, runtime in shipped.items():
+        screen, pastes = RENDERINGS[name]
+        for text, shown in pastes:
+            typed = message(text)
+            box_text = runtime.typed_text(screen.format(rule="─" * 60, shown=shown))
+            assert typed.look(runtime, box_text) is Look.HELD, (name, shown)
+            assert typed.miscounted(runtime, box_text) is None
+            assert typed.look(runtime, "") is Look.GONE and typed.look(runtime, None) is Look.NO_BOX
+            other = message(text)
+            assert other.look(runtime, "an owner's draft") is Look.UNKNOWN  # never seen there: not said gone
+            assert typed.look(runtime, "an owner's draft") is Look.GONE  # it was there, and is not
+
+
+def message(text: str) -> Typed:
+    lines = text.count("\n") + text.count("\r")
+    return Typed(PaneRef("s", "%1"), flat(text), 0, 0.0, b"k", lines=lines, chars=len(text))
+
+
+def test_a_paste_drawn_as_nobody_declared_stays_its_own(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    submits = app.state.terminal.submits
+    agent(tmux, pane, monkeypatch, "[Pasted text #1 +7 lines]", loses=9)
+    send(client, auth, sid, REPORT)
+    assert "counts a paste as 7, muxtower as 5" in caplog.text
+    given_up(app, clock)
+    assert pane.sent == [("paste", REPORT), ENTER]  # it cannot be told from the owner's: no key
+    assert sid in submits._typed and submits._typed[sid].went is None  # and not said sent
+    pane.screen = box("")
+    after(app, clock, 1.0)
+    assert sid not in submits._typed
+
+
+# --- told not sent, then sent after all -----------------------------------------------------------------------------
+
+
+def stuck_task(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    sender: str | None = None,
+) -> tuple[str, FakePane]:  # fmt: skip
+    """A task typed, its Enters lost, said undeliverable."""
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    tasks, submits = app.state.team_tasks, app.state.terminal.submits
+    submits.verdicts = lambda: True
+    tasks.send(sender, "phone", sid, REPORT, wait=False)
+    thread = threading.Thread(target=tasks.deliver)
+    thread.start()
+    until(lambda: ENTER in pane.sent and sid in submits._typed and submits._typed[sid].since < math.inf)
+    pane.screen = box(TOKEN)
+    given_up(app, clock)
+    thread.join(10)
+    submits.verdicts = lambda: False
+    assert status(client, auth, sid) == [("undeliverable", None)]
+    return sid, pane
+
+
+@pytest.mark.parametrize("how", ["push", "send", "hook"])
+def test_a_task_told_undeliverable_and_sent_after_all_is_set_right(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, how: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    tasks = app.state.team_tasks
+    corrected: list[Any] = []
+    tasks.corrected = corrected.append
+    sid, pane = stuck_task(app, client, auth, tmux, tmp_path, clock)
+    if how == "push":
+        key = tmux.send_key
+
+        def goes(ref: Any, name: str) -> None:
+            key(ref, name)
+            pane.screen = box("")
+
+        monkeypatch.setattr(tmux, "send_key", goes)
+        tasks.send(None, "phone", sid, "And its docs.", wait=False)
+        tasks.deliver()
+    elif how == "send":
+        said = unsent(client, auth, sid)
+        assert said is not None
+        assert client.post(f"/v1/sessions/{sid}/unsent/{said['id']}/send", headers=auth).status_code == 204
+        pane.screen = box("")
+        after(app, clock, 9.0)
+    else:  # sent from its terminal: the box is seen empty before the hook comes
+        pane.screen = box("")
+        after(app, clock, 1.0)
+        assert unsent(client, auth, sid) is None and corrected == []
+        app.state.terminal.submits.submitted(sid, f"[muxtower task from phone (a device, not a session)] {REPORT}")
+    tasks.deliver()
+    [task] = corrected
+    assert task.status == "delivered" and task.delivered_at is not None
+    assert status(client, auth, sid)[-1] == ("delivered", None)
+    tasks.deliver()
+    assert len(corrected) == 1  # said once
+
+
+def test_one_cleared_from_the_box_is_not_said_delivered(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = stuck_task(app, client, auth, tmux, tmp_path, clock)
+    pane.screen = box("")  # the owner cleared it: no hook
+    for _ in range(4):
+        after(app, clock, 3.0)
+    app.state.team_tasks.deliver()
+    assert status(client, auth, sid) == [("undeliverable", None)] and sid not in app.state.terminal.submits._typed
+
+
+def test_its_sender_is_told_it_went_after_all(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    lead = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="lead"))
+    tasks = app.state.team_tasks
+    sid, _ = launch(client, auth, tmux, tmp_path)
+    lead_pane = next(p for p in tmux.panes.values() if p.info.session_name == lead.tmux_session)
+    lead_pane.screen = box("")
+    task = Task(0, datetime.now(UTC), lead.id, "lead", sid, "Fix it.", "undeliverable", typed_id="m1")
+    tasks.repo.add(task)
+    tasks.repo.update(task)
+    tasks.proved("m1")
+    tasks.deliver()
+    [told] = [text for kind, text in lead_pane.sent if kind in ("text", "paste")]
+    assert told.endswith(f"Your task {task.id} to {sid}, said not delivered, was sent after all: do not send it again.")
+
+
+# --- whose send may press it, and how often -------------------------------------------------------------------------
+
+
+def test_the_owners_next_message_never_sends_it(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, REPORT)
+    pane.screen = box(TOKEN)
+    given_up(app, clock)
+    sent = pane.sent.copy()
+    res = client.post(f"/v1/sessions/{sid}/input", json={"text": "Wait", "enter": True}, headers=auth)
+    assert res.status_code == 409 and pane.sent == sent and unsent(client, auth, sid) is not None
+
+
+def test_an_enter_that_only_adds_a_line_is_not_pressed_for_ever(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    submits, tasks = app.state.terminal.submits, app.state.team_tasks
+    stuck: list[str] = []
+    submits.stuck = stuck.append
+    send(client, auth, sid, REPORT)
+    pane.screen = box(TOKEN, "", "")
+    given_up(app, clock)
+    tasks.send(None, "phone", sid, "And its docs.", wait=False)
+    for _ in range(PUSH_ROUNDS + 4):
+        tasks.deliver()
+    assert pane.sent.count(ENTER) == 3 + PUSH_ROUNDS * len(PUSH_WAITS)
+    assert stuck == [sid] and status(client, auth, sid) == [("held", "input_box")]
+    assert submits.store.load()[0].pushes == PUSH_ROUNDS  # not begun again by a restart
+
+
+def test_a_send_waits_past_every_shipped_runtimes_verdict(app: FastAPI) -> None:
+    submit = [r.config.submit for r in app.state.sessions.runtimes.values() if r.config.submit]
+    assert len(submit) == 2
+    assert app.state.team_tasks.answer_wait() >= max(s.verdict_after for s in submit) + sum(PUSH_WAITS)
+
+
+# --- before its Enter -----------------------------------------------------------------------------------------------
+
+
+def test_its_token_is_kept_before_its_enter(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    agent(tmux, pane, monkeypatch, TOKEN, loses=0)
+    key, kept = tmux.send_key, []
+
+    def pressed(ref: Any, name: str) -> None:
+        kept.extend(app.state.terminal.submits.store.load())
+        key(ref, name)
+
+    monkeypatch.setattr(tmux, "send_key", pressed)
+    send(client, auth, sid, REPORT)
+    assert [row.token for row in kept] == [TOKEN]
+
+
+def test_a_paste_that_failed_leaves_nothing_behind(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    submits = app.state.terminal.submits
+    drawn = [""]
+
+    def down(*_: Any) -> None:
+        pane.screen = box(drawn[0])
+        raise RuntimeError("tmux paste-buffer: no answer in 5 s")
+
+    monkeypatch.setattr(tmux, "paste", down)
+    with pytest.raises(RuntimeError):
+        app.state.terminal.send(sid, SendInput(text=REPORT, enter=True))
+    assert sid not in submits._typed and submits.store.load() == []
+    drawn[0] = TOKEN  # it failed, yet went in
+    with pytest.raises(RuntimeError):
+        app.state.terminal.send(sid, SendInput(text=REPORT, enter=True))
+    after(app, clock, 1.6)
+    assert pane.sent == [ENTER]

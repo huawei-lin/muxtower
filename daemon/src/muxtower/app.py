@@ -73,6 +73,7 @@ from muxtower.inbox.tools import InboxTools
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
+from muxtower.infra.install_key import InstallKey
 from muxtower.infra.login_tmux import LoginTmux
 from muxtower.infra.reaper import ProcfsReaper
 from muxtower.infra.restart import Restarter, sweep_children
@@ -141,7 +142,6 @@ from muxtower.shared.store import SharedStore
 from muxtower.side_chat.cli import CliSideChatRunner
 from muxtower.side_chat.repository import SqliteSideChatStore
 from muxtower.side_chat.service import SideChatService
-from muxtower.slash.key import SlashKey
 from muxtower.slash.service import SlashMemory
 from muxtower.slash.store import SlashCommandStore
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
@@ -153,7 +153,7 @@ from muxtower.teams.remote_places import RemotePlaces
 from muxtower.teams.renaming import ProjectRenames
 from muxtower.teams.repository import SqliteTaskRepository, SqliteTeamRepository
 from muxtower.teams.service import TeamService
-from muxtower.teams.tasks import TaskService, undelivered_text
+from muxtower.teams.tasks import TaskService, corrected_text, stuck_text, undelivered_text
 from muxtower.teamtrust.conversed import ConversedWatch
 from muxtower.teamtrust.marks import TeamFolders, TeamMarks
 from muxtower.teamtrust.service import TeamTrust
@@ -313,6 +313,7 @@ def create_app(
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
     monitor.input_lock = directory.input_lock
+    terminal.submits.key = InstallKey(settings.state_dir / "typed_input_key", "the typed messages' key")
     terminal.submits.read_back(SqliteTypedInputs(db))
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
@@ -546,6 +547,9 @@ def create_app(
     teams.changed = lambda: bus.publish("sessions", None)
     team_tasks.changed = lambda: bus.publish("sessions", None)  # the team diagram follows (activity)
     team_tasks.undelivered = lambda task, why: bus.publish(f"undelivered:{task.to_id}", undelivered_text(task, why))
+    team_tasks.corrected = lambda task: bus.publish(f"undelivered:{task.to_id}", corrected_text(task))
+    terminal.submits.proved = team_tasks.proved
+    terminal.submits.stuck = lambda sid: bus.publish(f"undelivered:{sid}", stuck_text(sid))
     if concierge is not None:  # events it was never told, dropped past KEEP_UNTOLD: the owner told, once an episode
         concierge.overflowed = lambda sid, dropped: bus.publish(f"undelivered:{sid or ''}", overflow_text(dropped))
     mcp = McpTools(
@@ -800,7 +804,9 @@ def create_app(
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
         incidents=incidents, security_events=security_events,
         side_chat=side_chat,
-        slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
+        slash_memory=SlashMemory(
+            SlashCommandStore(db), InstallKey(settings.state_dir / "slash_command_key", "the slash commands' key")
+        ),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,

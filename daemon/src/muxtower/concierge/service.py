@@ -253,7 +253,7 @@ class ConciergeService:
                 return
         text = ("\n" if concierge.remote_id else " | ").join(lines)
         try:
-            self.directory.send_input(concierge.id, SendInput(text=text, enter=True))
+            self.directory.send_input(concierge.id, SendInput(text=text, enter=True), push=True)
         except Conflict as exc:
             logger.warning("could not tell the concierge: %s", exc)
             return

@@ -158,6 +158,8 @@ class StoredTyped:
     chars: int | None
     images: int
     token: str | None
+    id: str
+    pushes: int
 
 
 class TypedStore(Protocol):

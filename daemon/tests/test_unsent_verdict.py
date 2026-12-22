@@ -143,4 +143,4 @@ def test_a_session_whose_task_stays_unsent_is_told_not_to_send_it_again(
     app.state.terminal.submits.verdicts = lambda: False  # the bounce's own verdict is not this test's
     tasks.deliver()
     [back] = [text for kind, text in lead_pane.sent if kind in ("text", "paste")]
-    assert back.endswith("It said: Fix it. Do not send it again: it is in the box, and the owner's Send delivers it.")
+    assert "It said: Fix it. Do not send it again: muxtower presses Enter on it again before the next message" in back

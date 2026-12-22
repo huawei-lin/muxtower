@@ -74,7 +74,7 @@ from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
-from muxtower.terminal.submit import GONE
+from muxtower.terminal.submit import GONE, PUSH_SECONDS
 from muxtower.tokens.models import SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
 
@@ -583,8 +583,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.get(session_id).capabilities.resize:  # nothing to give back otherwise
             self.terminal.release(session_id)
 
-    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False) -> None:
-        """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile."""
+    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False, push: bool = False) -> None:
+        """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile.
+        `push`: not the owner's own (`TerminalService.send`)."""
         if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
             raise Conflict(UNDER_WAY)
         session = self.get(session_id)
@@ -607,7 +608,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
             # have switched session (/new, /sessions) without a word to the server.
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
             linker.typed_slash(session_id)
         elif (
             linker is not None
@@ -618,7 +619,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
             # So too after a slash command, until its server says which session works (`via_terminal`).
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
             linker.typed(session_id)
         elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
@@ -634,7 +635,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # A session in tmux here: typed (or pasted) into its pane. A Claude Code one also on Remote Control
             # included: sent over Remote Control, Claude Code (2.1.3xx) takes a message for one from another
             # Claude session, asks the owner to approve it, and tells the agent it is not from its user.
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
         elif body.text is not None:
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
@@ -706,6 +707,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """Before a send whose sender must know it went: `sent_after` then looks at that message only."""
         return self.terminal.submits.mark()
 
+    def typed_id(self, session_id: str) -> str | None:
+        """What this thread typed last into this pane, by its id (`SubmitChecks.proved` says it when it went late)."""
+        return self.terminal.submits.typed_id(session_id)
+
+    def longest_verdict(self) -> float:
+        """Seconds a message can take from a send to its verdict (`sent_after`), whatever its runtime, one left there
+        before it sent first."""
+        waits = [r.config.submit.verdict_after for r in self.local.runtimes.values() if r.config.submit]
+        return max(waits, default=0.0) + PUSH_SECONDS + VERDICT_SLACK
+
     def sent_after(self, session_id: str, mark: int) -> bool | None:
         """Blocking, a few seconds at most. Whether what was typed into this pane since `mark` went: False when
         it stayed in the input box, its Enter not taken (`Session.unsent`); None when that cannot be told (another
@@ -732,7 +743,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
             if self.get(session_id).needs_attention or shown_is_dialog(self._input_screen(session_id, required=True)):
                 return False
-            self.send_input(session_id, body)
+            self.send_input(session_id, body, push=True)
             return True
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
