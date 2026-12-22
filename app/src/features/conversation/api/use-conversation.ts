@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
-import { caughtUp, otherThread, threads } from '@/lib/api/conversation'
+import { caughtUp, numberings, otherThread, threads } from '@/lib/api/conversation'
 import { resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
@@ -41,13 +41,14 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     refetchInterval: status === 'open' ? false : status === 'blocked' ? 60_000 : 4000,
     queryFn: async () => {
       const asked = Date.now()
-      const { items, thread } = unwrap(
+      const { items, thread, numbering } = unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
           params: { path: { session_id: sessionId }, query: { limit: LATEST } },
         }),
       )
       const before = threads.get(`${daemonId}/${sessionId}`)
       threads.set(`${daemonId}/${sessionId}`, thread ?? null)
+      numberings.set(`${daemonId}/${sessionId}`, numbering ?? null)
       if (!otherThread(before, thread)) return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
       ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
       return items

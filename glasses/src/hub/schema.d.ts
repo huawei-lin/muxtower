@@ -1449,7 +1449,8 @@ export interface paths {
         /**
          * Get Conversation
          * @description Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,
-         *     read where it is however far back (a search's hit, `/v1/search`). Only for sessions whose
+         *     read where it is however far back (a search's hit, `/v1/search`); `before`: the latest `limit` before that
+         *     item, numbered as the latest are (what comes before them: none left, none). Only for sessions whose
          *     capabilities include `conversation`; others have a screen instead.
          */
         get: operations["get_conversation_v1_sessions__session_id__conversation_get"];
@@ -10351,6 +10352,7 @@ export interface operations {
                 after?: number;
                 limit?: number;
                 around?: number | null;
+                before?: number | null;
             };
             header?: never;
             path: {

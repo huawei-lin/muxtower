@@ -74,6 +74,8 @@ export function ConversationView({
   source,
   focus,
   earlier,
+  onNearStart,
+  loadingEarlier,
   sessionName,
   waiting = 'Not taken in yet',
   onSendAgain,
@@ -95,6 +97,9 @@ export function ConversationView({
   source?: ConversationSource
   /** The item a search led to: scrolled to and outlined for a moment, shown whole. */
   focus?: number
+  /** The reader is within a screen of the first item shown: what comes before it is read (`useOlderItems`). */
+  onNearStart?: () => void
+  loadingEarlier?: boolean
   /** Showing an earlier part (from `focus` on), not the latest: what takes it back to the latest. */
   earlier?: () => void
   /** Said of a message held while the session shows a dialog. */
@@ -268,13 +273,31 @@ export function ConversationView({
     [scrollKey, saveScrollPosition],
   )
 
+  // Near the top, what comes before is asked for. A wheel or a finger too: a list shorter than its view (all
+  // team groups closed) never scrolls. Not while a saved reading position is being restored.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || !onNearStart) return
+    const near = () => {
+      if (!restoring.current && el.clientHeight > 0 && el.scrollTop < el.clientHeight) onNearStart()
+    }
+    const events = ['scroll', 'wheel', 'touchend'] as const
+    for (const name of events) el.addEventListener(name, near, { passive: true })
+    return () => {
+      for (const name of events) el.removeEventListener(name, near)
+    }
+  }, [onNearStart])
+
   const prevContent = useRef({ items, pending: pending.length, hadItems: items.length > 0 })
   useLayoutEffect(() => {
     const prev = prevContent.current
     const changed = prev.items !== items || prev.pending !== pending.length
     const firstLoad = !prev.hadItems && items.length > 0
+    // Only earlier ones joined at the top: nothing new below the reader.
+    const onlyEarlier =
+      prev.items !== items && prev.pending === pending.length && items.at(-1) === prev.items.at(-1) && items[0] !== prev.items[0]
     prevContent.current = { items, pending: pending.length, hadItems: prev.hadItems || items.length > 0 }
-    if (restoring.current || (firstLoad && initialScroll)) return
+    if (restoring.current || (firstLoad && initialScroll) || (onlyEarlier && !firstLoad)) return
     if (focus === undefined && list.current && !list.current.followEnd(release) && (changed || !initialScroll)) {
       setBehind(true)
     }
@@ -467,6 +490,15 @@ export function ConversationView({
           />
           <TimeCard scroller={scroller} describe={fullTime} />
         </div>
+        {loadingEarlier ? (
+          <div
+            role="status"
+            aria-label="Loading earlier messages"
+            className="pointer-events-none absolute inset-x-0 top-2 flex justify-center"
+          >
+            <Spinner />
+          </div>
+        ) : null}
         {behind ? (
           <Button
             size="sm"

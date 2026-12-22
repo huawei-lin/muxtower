@@ -109,9 +109,17 @@ class NodeApi:
             self.audit.record("hub", method, sid or None)  # what was typed is never logged
         match method:
             case "conversation":
-                around = params.get("around")
+                around, before = params.get("around"), params.get("before")
                 after, limit = int(params.get("after", 0)), int(params.get("limit", 100))
-                return _json(d.conversation(sid, after, limit, int(around) if around is not None else None))
+                return _json(
+                    d.conversation(
+                        sid,
+                        after,
+                        limit,
+                        int(around) if around is not None else None,
+                        int(before) if before is not None else None,
+                    )
+                )
             case "image":
                 image = d.image(sid, str(params.get("path", "")))
                 return {"media_type": image.media_type, "data": base64.b64encode(image.data).decode()}

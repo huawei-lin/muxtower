@@ -22,6 +22,7 @@ import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
+import { useOlderItems } from '@/features/conversation/api/use-older-items'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
@@ -172,7 +173,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // A search led here: its item, from the latest items if they reach it, else read where it is.
   const jump = useJump((s) => (s.to?.key === key ? s.to.seq : null))
   const clearJump = useJump((s) => s.clear)
-  const inLatest = jump !== null && (conversation.data ?? []).some((i) => i.seq === jump)
+  const older = useOlderItems(daemonId, session.id, conversation.data) // what the reader scrolled up to, with the latest
+  const inLatest = jump !== null && (older.items ?? []).some((i) => i.seq === jump)
   const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null)
   useEffect(() => {
     if (jump !== null && hasConversation && view !== 'conversation') setView('conversation')
@@ -464,9 +466,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
                     <ConversationView
                       sessionName={session.name}
-                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
+                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (older.items ?? [])}
                       focus={jump ?? undefined}
                       earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
+                      onNearStart={earlier.data && jump !== null && !inLatest ? undefined : older.load}
+                      loadingEarlier={older.loading}
                       pending={outgoing.pending}
                       onDismiss={outgoing.dismiss}
                       onResend={resend}

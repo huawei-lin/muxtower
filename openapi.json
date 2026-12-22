@@ -14354,7 +14354,7 @@
     },
     "/v1/sessions/{session_id}/conversation": {
       "get": {
-        "description": "Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,\nread where it is however far back (a search's hit, `/v1/search`). Only for sessions whose\ncapabilities include `conversation`; others have a screen instead.",
+        "description": "Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,\nread where it is however far back (a search's hit, `/v1/search`); `before`: the latest `limit` before that\nitem, numbered as the latest are (what comes before them: none left, none). Only for sessions whose\ncapabilities include `conversation`; others have a screen instead.",
         "operationId": "get_conversation_v1_sessions__session_id__conversation_get",
         "parameters": [
           {
@@ -14400,6 +14400,22 @@
                 }
               ],
               "title": "Around"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
             }
           }
         ],

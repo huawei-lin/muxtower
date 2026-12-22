@@ -144,11 +144,13 @@ def get_conversation(
     after: int = 0,
     limit: int = 100,
     around: int | None = None,
+    before: int | None = None,
 ) -> Conversation:
     """Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,
-    read where it is however far back (a search's hit, `/v1/search`). Only for sessions whose
+    read where it is however far back (a search's hit, `/v1/search`); `before`: the latest `limit` before that
+    item, numbered as the latest are (what comes before them: none left, none). Only for sessions whose
     capabilities include `conversation`; others have a screen instead."""
-    return directory.conversation(session_id, after, max(1, min(limit, 400)), around)
+    return directory.conversation(session_id, after, max(1, min(limit, 400)), around, before)
 
 
 @router.patch("/sessions/{session_id}")

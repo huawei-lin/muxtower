@@ -283,3 +283,28 @@ def test_paginated_fork_guards_cycles_missing_parent_symlinks_truncation_and_hel
     assert reader.window("h", str(helper), 1, 20, "codex-rollout").items == []
     with pytest.raises(NotFound):
         reader.inline(str(helper), 2, 0, "codex-rollout")
+
+
+def test_reading_earlier_crosses_into_the_parent_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scrolling up a fork reads on past what its follower's tail holds, into what it was forked from."""
+    home, d1, d2 = _make_home(tmp_path)
+    parent = d1 / f"rollout-2026-12-19T17-06-23-{ROOT_ID}.jsonl"
+    prefix = _meta(ROOT_ID) + "".join(_user(f"parent {n} " + "x" * 200) for n in range(100))
+    parent.write_text(prefix + _user("after the fork point"))
+    child = d2 / f"rollout-2026-12-21T11-51-04-{LEAF_ID}.jsonl"
+    child.write_text(
+        _meta(LEAF_ID, base=(ROOT_ID, len(prefix.encode())))
+        + "".join(_user(f"child {n} " + "y" * 200) for n in range(100))
+    )
+    _index_threads(home, [(ROOT_ID, str(parent)), (LEAF_ID, str(child))])
+    monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (10_000,))
+    monkeypatch.setattr("muxtower.sessions.transcripts.FIRST_ITEMS", 5)
+    reader = Transcripts()
+    latest = reader.conversation("forked", str(child), 0, 200, "codex-rollout")
+    items = list(latest.items)
+    assert len(items) < 100
+    while (page := reader.earlier("forked", str(child), items[0].seq, 30, "codex-rollout")).items:
+        assert page.numbering == latest.numbering and page.items[-1].seq < items[0].seq
+        items = page.items + items
+    said = [i.text.split(" x")[0].split(" y")[0] for i in items]
+    assert said == [f"parent {n}" for n in range(100)] + [f"child {n}" for n in range(100)]

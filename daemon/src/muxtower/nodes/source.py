@@ -234,12 +234,18 @@ class NodeSource(PaneInputSource):
             return []
         return [NameSeen(r["name"], r["source"], datetime.fromisoformat(r["last_seen"])) for r in result or []]
 
-    def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
+    def conversation(
+        self, session_id: str, after: int, limit: int, around: int | None = None, before: int | None = None
+    ) -> Conversation:
         params: dict[str, Any] = {"after": after, "limit": limit}
         if around is not None:  # an older node reads it as `after`: from about there on
             params.update(around=around, after=around - 1)
-        result = self._call(session_id, "conversation", params)
-        return Conversation.model_validate(result).model_copy(update={"session_id": session_id})
+        if before is not None:
+            params["before"] = before
+        said = Conversation.model_validate(self._call(session_id, "conversation", params))
+        if before is not None:  # an older node sends its latest: none of them is earlier
+            said.items = [i for i in said.items if i.seq < before]
+        return said.model_copy(update={"session_id": session_id})
 
     def image(self, session_id: str, path: str) -> ImageFile:
         result = self._call(session_id, "image", {"path": path})
