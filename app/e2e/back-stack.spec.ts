@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 // The system Back (Android's back button and gesture, the browser's Back, iOS's swipe) closes the top-most
 // overlay first, keeping the page under it and its scroll; the next Back navigates as usual. The stack's rules
@@ -14,6 +14,7 @@ async function openConversation(page: Page) {
   await openDemo(page, '#/')
   await page.locator('a[href$="/s/web-app"]').first().click()
   await expect(page).toHaveURL(SESSION)
+  await routeDrawn(page.getByRole('radio', { name: /^Conversation/ }))
   await page.getByRole('radio', { name: /^Conversation/ }).click()
   await expect(page.getByRole('img', { name: 'billing-vat.png' })).toBeVisible()
 }
@@ -118,6 +119,7 @@ test('the side chat: Back closes it, the session stays', async ({ page }) => {
   await page.locator('a[href$="/s/docs"]').first().click()
   const docs = /#\/d\/demo\/s\/docs$/
   await expect(page).toHaveURL(docs)
+  await routeDrawn(page.getByRole('button', { name: 'Open side chat' }))
   await page.getByRole('button', { name: 'Open side chat' }).click()
   const panel = page.getByRole('dialog', { name: 'Side chat' })
   await expect(panel).toBeVisible()

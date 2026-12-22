@@ -1,4 +1,4 @@
-import { test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { READY_ATTRIBUTE } from '../src/lib/use-ready-mark'
 
 // Where the demo build is served for this run: playwright.config.ts picks the port (a free pair, or
@@ -22,18 +22,27 @@ const DEMO: string = demo
  */
 export const COLD_LOAD_MS = 30_000
 
-/** Until the page in it is drawn: the shell with the hub's first sessions in (`useReadyMark`, `<html
- *  data-app-ready>`). Also after a `page.reload()`. Adds exactly its wait to the test's timeout: the load is
+/** A wait for something the dev server first has to load. Adds exactly its length to the test's timeout: the load is
  *  not the test's own work, whose budget stays as it was. No timeout (0: `--debug`, `PWDEBUG`, `--timeout=0`)
  *  stays none. */
-export async function demoReady(page: Page) {
+async function coldLoad(wait: (timeout: number) => Promise<unknown>) {
   const info = test.info()
   const budget = info.timeout
   if (budget) info.setTimeout(budget + COLD_LOAD_MS) // room for the wait, however much of its budget the body has used
   const start = Date.now()
-  await page.locator(`html[${READY_ATTRIBUTE}]`).waitFor({ state: 'attached', timeout: COLD_LOAD_MS })
+  await wait(COLD_LOAD_MS)
   if (budget) info.setTimeout(budget + (Date.now() - start)) // then only what the wait took
 }
+
+/** Until the page in it is drawn: the shell with the hub's first sessions in (`useReadyMark`, `<html
+ *  data-app-ready>`). Also after a `page.reload()`. */
+export const demoReady = (page: Page) =>
+  coldLoad((timeout) => page.locator(`html[${READY_ATTRIBUTE}]`).waitFor({ state: 'attached', timeout }))
+
+/** Until a page of the app that the test first moves to from another (a session opened from the list) is drawn, told by
+ *  something of its own. Each route's page is a chunk of its own, which the dev server transforms when it is first
+ *  asked for: a cold load as the app's own is, though the address has changed already. */
+export const routeDrawn = (its: Locator) => coldLoad((timeout) => expect(its).toBeVisible({ timeout }))
 
 /**
  * Opens the demo at `path` (what follows its base URL: `?clip&queued=web-app#/d/demo/s/web-app`, a bare

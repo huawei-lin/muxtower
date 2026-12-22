@@ -3,7 +3,7 @@
 // sidebar over it. What each step does in detail is vitest's (the composer, the prompt's card, the drawers);
 // this only says the pieces still work together.
 import { expect, test } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 import { messageBox } from './message-box'
 
 test('desktop: open a session from the list, send a message, answer a permission prompt', async ({ browser }) => {
@@ -14,6 +14,7 @@ test('desktop: open a session from the list, send a message, answer a permission
   // A session opened from the list, its conversation shown.
   await list.locator('a[data-row-link][href$="/s/web-app"]').click()
   await expect(page).toHaveURL(/\/s\/web-app$/)
+  await routeDrawn(page.getByRole('radio', { name: 'Conversation' }))
   // It waits on a question, docked in the message box's place: Reply brings the box back.
   const box = await messageBox(page, { prompt: true })
   await page.getByRole('radio', { name: 'Conversation' }).click()
@@ -56,6 +57,7 @@ test('desktop: Settings closes back to the session it was opened from, with its 
   await expect(list).toBeVisible()
   await list.locator('a[data-row-link][href$="/s/web-app"]').click()
   await expect(page).toHaveURL(/\/s\/web-app$/)
+  await routeDrawn(page.getByRole('radio', { name: 'Conversation' }))
   await page.getByRole('radio', { name: 'Conversation' }).click()
 
   // Settings › Voice › a page of it; Back steps within Settings.
