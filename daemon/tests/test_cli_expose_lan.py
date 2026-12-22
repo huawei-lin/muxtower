@@ -218,10 +218,11 @@ def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machin
     assert any(line.endswith("(192.168.77.20): served") for line in lan_view.lan_status(machine.daemon().settings))
 
 
-def test_expose_status_asks_nothing_of_a_router_that_keeps_nothing_closed(machine: Machine) -> None:
-    """Any private network, on an address a fixed listener holds: LAN mode adds none, whatever the router says."""
+@pytest.mark.parametrize("mode", ['"private"', '"approved"', f'"approved"\nlan_networks = ["{HOME}"]'])
+def test_expose_status_gives_no_router_reason_where_a_listener_holds_the_address(machine: Machine, mode: str) -> None:
+    """In every mode: LAN mode adds no listener there, whatever the router says."""
     machine.scans = [Scan((home(None, Unknown.NO_ENTRY),))]
-    machine.file.write_text('lan = "private"\nextra_hosts = ["192.168.77.20"]\n')
+    machine.file.write_text(f'extra_hosts = ["192.168.77.20"]\nlan = {mode}\n')
     lines = lan_view.lan_status(machine.daemon().settings)
     assert "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not served" in lines
 

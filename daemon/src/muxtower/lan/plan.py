@@ -76,9 +76,9 @@ def plan(scan: Scan, config: LanConfig, covered: set[str], bound: set[str]) -> P
     if wildcard and config.wildcard and config.mode is Mode.APPROVED:
         result.notes.append(WILDCARD_NOTE)
     for place in places(scan):
-        if config.mode is Mode.APPROVED and not _approved(place, config.networks, bound, result):
+        if wildcard or place.address in covered:  # first: whatever its router, there is nothing to open or to explain
             continue
-        if wildcard or place.address in covered:
+        if config.mode is Mode.APPROVED and not _approved(place, config.networks, bound, result):
             continue
         result.open[place.address] = place
     return result
