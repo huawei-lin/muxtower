@@ -15,6 +15,7 @@ class ConflictCode(StrEnum):
     ACCOUNT_MISMATCH = "account_mismatch"
     RECOVERY_INCOMPLETE = "recovery_incomplete"
     INPUT_BOX_TAKEN = "input_box_taken"
+    INPUT_DISABLED = "input_disabled"
 
 
 class LoginConflict(BaseModel):
@@ -132,3 +133,15 @@ class BoxTaken(Conflict):
 
 def box_taken(exc: Exception) -> bool:
     return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_TAKEN
+
+
+class InputDisabled(Conflict):
+    """The agent's input box shows and takes no message now (`Runtime.input_disabled`): nothing is typed into it. Told
+    across a node's link by its code, as `BoxTaken`."""
+
+    def __init__(self) -> None:
+        super().__init__("the agent's input box takes no messages now", code=ConflictCode.INPUT_DISABLED)
+
+
+def input_disabled(exc: Exception) -> bool:
+    return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_DISABLED

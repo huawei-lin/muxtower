@@ -34,7 +34,7 @@ from functools import partial
 from typing import Any
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.errors import Conflict, Invalid, NotFound, box_taken
+from muxtower.errors import Conflict, Invalid, NotFound, box_taken, input_disabled
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
 from muxtower.runtimes.models import AgentState
@@ -84,6 +84,13 @@ def box_note(name: str, receiver: Session | None) -> str:
     return f"{name}'s input box holds text (a draft or a message not sent): it gets the task once the box is empty"
 
 
+def disabled_note(name: str) -> str:
+    return (
+        f"{name}'s input box takes no messages now (its terminal shows a sub-agent, or something to answer or wait "
+        "for): it gets the task once the box takes them again"
+    )
+
+
 def held_note(task: Task, receiver: Session | None) -> str | None:
     """Why a held task waits, said for whoever reads the task list (`send_task`, `my_team`, the app)."""
     if task.status != "held" or task.held_reason is None:
@@ -91,6 +98,8 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
     name = receiver.name if receiver else task.to_id
     if task.held_reason == HeldReason.INPUT_BOX:
         return box_note(name, receiver)
+    if task.held_reason == HeldReason.INPUT_DISABLED:
+        return disabled_note(name)
     if task.held_reason == HeldReason.PROMPT:
         return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
     if task.held_reason == HeldReason.ERROR:
@@ -321,12 +330,12 @@ class TaskService:
             for task in queue:
                 outcome = self._send(task, session)
                 self._answer(task.id, outcome)
-                if outcome in ("waiting", "box_taken", "failed"):
+                if outcome in ("waiting", "box_taken", "input_disabled", "failed"):
                     break  # the rest of this receiver's queue waits behind it
 
     def _send(self, task: Task, session: Session | None) -> str:
-        """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text) or failed:
-        the last three, it stays held."""
+        """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text),
+        input_disabled (it takes no message now) or failed: the last four, it stays held."""
         if session is None:
             since = self._missing.setdefault(task.id, self.clock())
             if self.clock() - since < MISSING_SECONDS:  # not listed (yet, again): its source may be catching up
@@ -366,6 +375,9 @@ class TaskService:
             if box_taken(exc):
                 self._held(task, HeldReason.INPUT_BOX)
                 return "box_taken"
+            if input_disabled(exc):
+                self._held(task, HeldReason.INPUT_DISABLED)
+                return "input_disabled"
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"

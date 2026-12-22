@@ -8,7 +8,7 @@ from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.runtimes.layout import Layout, LayoutConfig
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
-from muxtower.runtimes.spec import RuleConfig, Runtime, load_runtimes
+from muxtower.runtimes.spec import RuleConfig, Runtime, SubmitConfig, load_runtimes
 from muxtower.sessions.live import HookState, ScreenState, merge
 from tests import screens
 from tests.layouts import HEIGHTS, WIDTHS, boxed, cropped, cut, drawn, reflowed, wrapped
@@ -238,6 +238,69 @@ def test_a_draft_that_opens_with_blank_lines_is_a_draft(codex: Runtime, blank: i
     assert codex.composer_empty(blank_box, (2, 2)) == (not status)
     assert not codex.composer_empty(blank_box)
     assert codex.composer_empty(f"{said}› {HINT}{status}")  # its own hint says so by itself
+
+
+DIM, OFF = "\x1b[2m", "\x1b[0m"
+SUB_AGENT = "Viewing sub-agent — direct input is disabled"
+
+
+def disabled(form: str, hint: str, width: int) -> str:
+    """The first line of a box that takes no message, its hint cut at the pane's edge, with no mark."""
+    hint = hint[: width - 2]
+    return {
+        "arrow": f"{DIM}›{OFF} {DIM}{hint}{OFF}",
+        "one span": f"{DIM}› {hint}{OFF}",
+        "on a fill": f"\x1b[2;48;5;236m›\x1b[0;48;5;236m \x1b[2m{hint}{OFF}",
+        "sub-agent": f"\x1b[1m›{OFF} {DIM}{hint}{OFF}",
+        "sub-agent, its cursor drawn": f"\x1b[1m›{OFF} \x1b[7m{hint[0]}\x1b[0;2m{hint[1:]}{OFF}",
+    }[form]
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize(
+    ("form", "hint"),
+    [
+        *[(f, h) for f in ("arrow", "one span", "on a fill") for h in ("Shutting down...", "Input disabled.")],
+        ("arrow", "Answer the questions to continue."),
+        ("sub-agent", SUB_AGENT),
+        ("sub-agent, its cursor drawn", SUB_AGENT),
+    ],
+)
+def test_a_box_that_takes_no_message_is_known_however_it_is_laid_out(
+    codex: Runtime, form: str, hint: str, width: int
+) -> None:
+    quoted = "• It said:\n\n  › " + SUB_AGENT
+    found = [(how, s) for how, s in all_drawn(["› say hi", quoted], width) if how.split()[1] == "draft=1"]
+    assert len(found) > 10
+    for how, screen in found:
+        shown = screen.replace("› draft 0", disabled(form, hint, width))
+        assert codex.input_disabled(shown) and not codex.composer_empty(shown), how
+        assert codex.typed_text(shown) == "", how  # nothing of the owner's is in it
+        # Said above, or typed by the owner: no.
+        draft = screen.replace("draft 0", hint[: width - 2])
+        for taken in (screen, screen.replace("› draft 0", f"\x1b[1m›{OFF} {HINT}"), draft):
+            assert not codex.input_disabled(taken), how
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        f"\x1b[1m›{OFF} {DIM}Viewing{OFF} sub-agent logs",  # a draft, only partly faint
+        f"\x1b[1m›{OFF} {DIM}Viewing the logs? Ask Codex{OFF}",  # another hint
+        f"\x1b[1m›{OFF} fix it\n  {DIM}Viewing sub-agent{OFF}",  # not its first line
+        "› 1. Viewing sub-agent",
+    ],
+)
+def test_a_box_that_takes_messages_is_not_said_to_take_none(codex: Runtime, box: str) -> None:
+    before = f"{DIM}›{OFF} {DIM}Input disabled.{OFF}\n\n• Done.\n\n"  # it was so before
+    assert not codex.input_disabled(f"{before}{box}\n\n  status")
+
+
+def test_what_says_a_box_takes_no_message_names_what_is_faint() -> None:
+    assert SubmitConfig(box="^>(.*)", disabled=["^(>)"]).disabled == ["^(>)"]
+    for bad in ("^>", "^(>"):  # no group; no pattern
+        with pytest.raises(ValidationError):
+            SubmitConfig(box="^>(.*)", disabled=[bad])
 
 
 def test_a_draft_that_reads_like_a_dialog_is_still_a_draft(codex: Runtime) -> None:

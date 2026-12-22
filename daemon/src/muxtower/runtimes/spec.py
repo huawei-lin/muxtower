@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator, model_valida
 from muxtower.agent_text import truncate
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
-from muxtower.matching import TIMED_OUT, Found, Unfinished
+from muxtower.matching import TIMED_OUT, BoundedPattern, Found, Unfinished
 from muxtower.runtimes.concierge_config import (
     OWN_HOST_TOOLS,
     ConciergeConfig,
@@ -33,7 +33,7 @@ from muxtower.runtimes.concierge_config import (
 )
 from muxtower.runtimes.errors import Errors, ErrorsConfig
 from muxtower.runtimes.faint import is_faint
-from muxtower.runtimes.ghost import GhostConfig, ghost_only
+from muxtower.runtimes.ghost import GhostConfig, faint_at, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
@@ -319,6 +319,9 @@ class SubmitConfig(BaseModel):
     # Ghost text (a placeholder, a suggested prompt) by how it is drawn and where the cursor is, for an agent
     # that draws it in more than one style (`runtimes/ghost.py`); a box holding only that is empty too.
     ghost: Annotated[GhostConfig | None, MERGE_TABLE] = None
+    # The box takes no message now, though it shows and may be empty: the box's own first line as one of these, each
+    # group it matches drawn faint (in full colour the same words are a draft). A task is held then, and says why.
+    disabled: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
     hook_events: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
     retry_key: str = "Enter"
     retry_after: float = Field(default=1.5, ge=0.2, le=10)
@@ -329,6 +332,14 @@ class SubmitConfig(BaseModel):
     @classmethod
     def anchored_patterns(cls, pattern: str | None) -> str | None:
         return _anchored(pattern) if pattern else pattern
+
+    @field_validator("disabled")
+    @classmethod
+    def says_what_is_faint(cls, patterns: list[str]) -> list[str]:
+        for pattern in patterns:
+            if not BoundedPattern(_anchored(pattern)).compiled.groups:
+                raise ValueError("disabled needs a group: what is drawn faint")
+        return patterns
 
     @field_validator("pasted")
     @classmethod
@@ -883,6 +894,7 @@ class Runtime:
         self.submit_image = maybe("submit.image", submit.image) if submit else None
         self.submit_pasted = maybe("submit.pasted", submit.pasted) if submit else None
         self.submit_placeholder = maybe("submit.placeholder", submit.placeholder) if submit else None
+        self.submit_disabled = [one("submit.disabled", p) for p in submit.disabled] if submit else []
         context = config.context
         self.context_top = maybe("context.top", context.top)
         self.context_tool = maybe("context.tool", context.tool)
@@ -1290,7 +1302,7 @@ class Runtime:
         at = self.layout.read(lines).composer
         if at is None:
             return False
-        if self.config.submit is not None and self.typed_text(ansi, cursor) != "":
+        if self.config.submit is not None and (self.typed_text(ansi, cursor) != "" or self.input_disabled(ansi)):
             return False
         if self.config.submit is not None and self.layout.closing is None:
             # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with
@@ -1304,6 +1316,24 @@ class Runtime:
         # No placeholder of it is known: whatever is in it counts as typed.
         found = self.layout.typed.match("\n".join(lines[at:])) if self.layout.typed else None
         return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
+
+    def input_disabled(self, ansi: str) -> bool:
+        """Its input box shows, and takes no message now (`SubmitConfig.disabled`), read on a capture with colours."""
+        raw = ansi.rstrip().splitlines()
+        lines = [ANSI.sub("", line) for line in raw]
+        box = self._typed_of(*self._box_match(lines)) if self.submit_disabled else None
+        return box is not None and self._takes_none(raw[box[1]], lines[box[1]])
+
+    def _takes_none(self, raw: str, line: str) -> bool:
+        """`input_disabled` of the box's first line, as captured and plain."""
+        for pattern in self.submit_disabled:
+            found = pattern.match(line)
+            if found is None or found is TIMED_OUT:
+                continue
+            spans = [found.span(n) for n in range(1, len(found.groups()) + 1) if found.group(n)]
+            if spans and all(faint_at(raw, *span) for span in spans):
+                return True
+        return False
 
     def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:
         """`_typed_match` from the box's match, made from line `offset` on."""
@@ -1334,6 +1364,8 @@ class Runtime:
         typed, at = matched
         if not typed.strip():
             return self._typed_below(plain, at, cursor)
+        if self._takes_none(raw[at], plain[at]):
+            return ""  # its own words: nobody typed them
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""

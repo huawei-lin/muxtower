@@ -249,6 +249,10 @@ image = '\[Image #\d+\]'
 pasted = '\[Pasted Content (?P<chars>\d+) chars\](?: #\d+)?'
 # The faint span may start with one inverse cursor glyph. A plain draft after it still counts.
 placeholder = '^(?:\x1b\[[0-9;]*m)*›(?:(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+)?(?P<faint>\x1b\[.*)$'
+# Its composer takes no message: a dim "›" (questions, a server's request, setup, shutting down), whatever its hint
+# says; or, "›" as ever, the hint of a sub-agent its parent drives, which refuses all but some commands. Drawn on one
+# line, cut at the pane's edge with no mark.
+disabled = ['^([›»])', '^[›»][ \t]+(Viewing(?: sub-agent|[ a-z-]*$))']
 hook_events = ["UserPromptSubmit"]
 retry_after = 2.5
 give_up_after = 2.5

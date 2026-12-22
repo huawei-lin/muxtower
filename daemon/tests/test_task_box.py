@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import BoxTaken, Conflict, ConflictCode, box_taken
+from muxtower.errors import BoxTaken, Conflict, ConflictCode, InputDisabled, box_taken, input_disabled
 from muxtower.sessions.models import CreateSession, UnsentInput
 from muxtower.terminal.ports import PaneRef
 from muxtower.terminal.typed import Typed
@@ -99,6 +99,9 @@ def test_the_refusal_keeps_its_kind_across_a_nodes_link() -> None:
     assert isinstance(refused, Conflict) and box_taken(refused)
     again = error_of(status_of(refused), str(refused), refused.response.model_dump(mode="json"))
     assert box_taken(again) and not box_taken(Conflict("a dialog is up"))
+    none = InputDisabled()
+    over = error_of(status_of(none), str(none), none.response.model_dump(mode="json"))
+    assert input_disabled(none) and input_disabled(over) and not box_taken(over) and not input_disabled(refused)
     assert ConflictCode.INPUT_BOX_TAKEN.value == "input_box_taken"
 
 

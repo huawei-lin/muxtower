@@ -3191,7 +3191,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3888,7 +3888,7 @@ export interface components {
          * @description Why a held task waits.
          * @enum {string}
          */
-        HeldReason: "prompt" | "input_box" | "error" | "fresh_start";
+        HeldReason: "prompt" | "input_box" | "input_disabled" | "error" | "fresh_start";
         /** HideSession */
         HideSession: {
             /**

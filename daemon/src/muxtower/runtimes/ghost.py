@@ -135,6 +135,16 @@ def _drawn(raw: str) -> list[tuple[str, _Pen]] | None:
     return out
 
 
+def faint_at(raw: str, start: int, end: int) -> bool:
+    """Whether what shows from character `start` to `end` of a captured line is all drawn faint, but for a cursor over
+    its first character."""
+    drawn = _drawn(raw)
+    if drawn is None:
+        return False
+    shown = [(n, pen) for n, (ch, pen) in enumerate(drawn[start:end]) if not ch.isspace()]
+    return any(pen.faint for _, pen in shown) and all(pen.faint or (n == 0 and pen.inverse) for n, pen in shown)
+
+
 def _copy(pen: _Pen) -> _Pen:
     new = _Pen()
     new.faint, new.inverse, new.fg = pen.faint, pen.inverse, pen.fg

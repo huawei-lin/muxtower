@@ -18,7 +18,7 @@ from muxtower.playbook.service import PlaybookStore, headed, pointer, render
 from muxtower.sessions.models import Session
 from muxtower.teams.ports import Task
 from muxtower.teams.service import Member, TeamService
-from muxtower.teams.tasks import TaskService, box_note, held_note
+from muxtower.teams.tasks import TaskService, box_note, disabled_note, held_note
 
 UNKNOWN_CALLER = (
     "muxtower cannot tell which session you are: you reached it with a device token, not as one of the "
@@ -276,6 +276,8 @@ class TeamTools:
             return f"Not delivered: {who} is gone."
         if outcome == "box_taken":
             return f"Held: {box_note(to.session.name, to.session)} ({to.session.id})."
+        if outcome == "input_disabled":
+            return f"Held: {disabled_note(to.session.name)} ({to.session.id})."
         return f"Queued for {who}: it goes out in order, behind any earlier task to it, as soon as it can."
 
     def set_role(self, args: RoleArgs) -> str:

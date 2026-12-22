@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import BoxTaken, NotFound
+from muxtower.errors import BoxTaken, InputDisabled, NotFound
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
@@ -60,6 +60,8 @@ class TerminalService:
         text = ""
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:
+            if push and not body.text.startswith("/"):
+                self._takes_messages(record)
             self._box_empty(record, push)
         if body.text is not None:
             text = as_sent(self._words(record, body, bool(files)))
@@ -129,6 +131,17 @@ class TerminalService:
         except BoxTaken:
             return True
         return False
+
+    def _takes_messages(self, record: SessionRecord) -> None:
+        """What agents and muxtower type would be lost in a box that takes none (`SubmitConfig.disabled`): refused
+        (409), and a task stays held. Not a command, which such a box can still take, nor the owner's own words: the
+        agent answers those itself, before their eyes."""
+        runtime = self.sessions.runtime_of(record)
+        if runtime is None or not runtime.submit_disabled:
+            return
+        captured = self.sessions.tmux.capture_box(record.pane)
+        if captured is not None and runtime.input_disabled(captured[0]):
+            raise InputDisabled
 
     def _box_empty(self, record: SessionRecord, push: bool = False) -> None:
         """A message is typed only into an empty input box, as the runtime reads it (`SubmitConfig`): text already

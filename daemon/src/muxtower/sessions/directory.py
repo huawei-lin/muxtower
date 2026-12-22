@@ -20,7 +20,7 @@ from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
-from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
+from muxtower.errors import Conflict, InputDisabled, NotFound, NotSent, Unavailable
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
@@ -798,7 +798,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         record = self.local.record(session_id)
         runtime = self.local.runtime_of(record)
         captured = self.local.tmux.capture_box(record.pane) if runtime else None
-        return runtime is not None and captured is not None and runtime.composer_empty(*captured)
+        if runtime is None or captured is None:
+            return False
+        if runtime.input_disabled(captured[0]):
+            raise InputDisabled  # why it waits, not only that it does
+        return runtime.composer_empty(*captured)
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
         if self.source_of(session_id) is not None:

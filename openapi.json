@@ -1023,7 +1023,8 @@
           "account_unavailable",
           "account_mismatch",
           "recovery_incomplete",
-          "input_box_taken"
+          "input_box_taken",
+          "input_disabled"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -2577,6 +2578,7 @@
         "enum": [
           "prompt",
           "input_box",
+          "input_disabled",
           "error",
           "fresh_start"
         ],

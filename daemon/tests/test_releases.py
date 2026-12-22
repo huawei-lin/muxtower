@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.sign_ins import SignIns
 from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.errors import InputDisabled
 from muxtower.infra.db import Database
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState as S
@@ -26,6 +27,7 @@ from muxtower.sessions.watches import Told, Watcher
 from muxtower.sources.codex.ports import Message
 from muxtower.teams.releases import AFTER_RESET, WAITS, Releases
 from muxtower.teams.repository import SqliteTaskRepository
+from muxtower.terminal.models import SendInput
 from tests.fakes import FakePane, FakeTmux
 from tests.test_codex_source import THREAD, FakeAppServer, _client
 from tests.test_task_box import typed
@@ -207,6 +209,39 @@ def test_a_due_task_is_typed_only_into_an_empty_box(team: Team, screen: str) -> 
     assert team.typed() == []
     team.pane.screen = EMPTY
     assert team.typed() == ["one"]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize(
+    "box",
+    [
+        "\x1b[2m›\x1b[0m \x1b[2mShutting down...\x1b[0m",
+        "\x1b[1m›\x1b[0m \x1b[2mViewing sub-agent — direct input is disabled\x1b[0m",
+    ],
+)
+def test_a_box_that_takes_no_message_holds_the_task_and_says_why(
+    team: Team, auth: dict[str, str], box: str, failed: bool
+) -> None:
+    if failed:
+        team.fails(ErrorKind.CONNECTION, ago=10)  # one is due
+    team.pane.screen = f"• Done.\n\n{box}\n\n  status"
+    team.sends("one")
+    assert team.typed() == []
+    [held] = team.client.get(f"/v1/sessions/{team.worker.id}/tasks", headers=auth).json()
+    assert held["held_reason"] == "input_disabled" and "takes no messages now" in held["held_note"]
+    team.pane.screen = EMPTY
+    assert team.typed() == ["one"]
+
+
+def test_a_command_and_the_owners_own_words_go_into_any_box(team: Team) -> None:
+    """A sub-agent's view takes some commands, and answers the owner itself."""
+    team.pane.screen = "• Done.\n\n› \x1b[2mViewing sub-agent — direct input is disabled\x1b[0m\n\n  status"
+    send = team.app.state.directory.send_input
+    send(team.worker.id, SendInput(text="/agents", enter=True), push=True)
+    send(team.worker.id, SendInput(text="hello", enter=True))
+    with pytest.raises(InputDisabled):
+        send(team.worker.id, SendInput(text="hello again", enter=True), push=True)
+    assert typed(team.pane) == ["/agents", "hello"]
 
 
 def test_try_again_is_the_owners_alone_and_sends_one(team: Team, auth: dict[str, str]) -> None:
