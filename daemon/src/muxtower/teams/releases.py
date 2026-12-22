@@ -1,8 +1,7 @@
 """When a session whose last turn failed gets a held task all the same (`teams/tasks.py`), or the
-events it watches for (`sessions/watches.py`): one message, to find out whether it
-works again; the rest stay behind it. By time where the error passes by itself (when its limit resets, else after a
-while, longer each time), never by time where a person has to act: there, once its sign-in changed. Always once the
-owner presses Try again.
+events it watches for (`sessions/watches.py`): one message, to find out whether it works again; the rest stay behind it.
+By time where the error passes by itself (when its limit resets, else after a while, longer each time), never by time
+where a person has to act: there, once its sign-in changed. Always once the owner presses Try again.
 
 Kept by the hub, a row a session. A failure is known by when it happened (`TurnError.since`), as its machine says; one
 that does not say (an older node's) is never let through."""
@@ -19,7 +18,7 @@ from muxtower.teams.ports import Release, TaskRepository
 
 AFTER_RESET = timedelta(minutes=1)
 WAITS = tuple(timedelta(minutes=m) for m in (5, 10, 20, 40, 60))  # the last one again and again
-# A task just let through takes this long to show as a turn: Try again pressed meanwhile meant that one.
+# A task just let through takes this long to show as a turn (or as a new failure, which ends the wait).
 TAKING = timedelta(seconds=30)
 
 
@@ -62,8 +61,8 @@ class Releases:
             return None
         known = self._rows.get(session.id)
         if known is None or known.since != error.since:
-            step, released = (known.step, known.released_at) if known else (0, None)
-            known = Release(error.since, step, due_at(session, step, error.since), False, released)
+            step = known.step if known else 0
+            known = Release(error.since, step, due_at(session, step, error.since), False)
             self._keep(session.id, known)
         return known
 
@@ -88,8 +87,9 @@ class Releases:
         if row is None or session.id in self._taken:
             return False
         signed_in = _signed_in(session)
+        taking = row.released_at is not None and self.now() - row.released_at < TAKING
         return (
-            row.asked
+            (row.asked and not taking)
             or (row.due_at is not None and self.now() >= row.due_at)
             or (signed_in is not None and signed_in != row.signed_in_at)
         )
@@ -119,9 +119,10 @@ class Releases:
                 )
 
     def ask(self, session: Session) -> bool:
-        """Try again: one task is due, however often it is pressed. False when it is in no error known here."""
+        """Try again: one task is due, however often it is pressed. Right after one went, whose turn does not show yet,
+        it meant that one: the next is due only if nothing came of it. False when it is in no error known here."""
         with self._lock:
             row = self._row(session)
-            if row is not None and (row.released_at is None or self.now() - row.released_at >= TAKING):
+            if row is not None:
                 self._keep(session.id, replace(row, asked=True))
             return row is not None

@@ -71,6 +71,7 @@ def _task(r: sqlite3.Row) -> Task:
         r["prompt"],
         r["failed"],
         r["typed_id"],
+        datetime.fromisoformat(r["failed_before"]) if r["failed_before"] else None,
     )
 
 
@@ -99,7 +100,7 @@ class SqliteTaskRepository:
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ?, held_reason = ?, prompt = ?, failed = ?,"
-                " typed_id = ?"
+                " typed_id = ?, failed_before = ?"
                 " WHERE id = ?",
                 (
                     text,
@@ -109,6 +110,7 @@ class SqliteTaskRepository:
                     task.prompt,
                     task.failed,
                     task.typed_id,
+                    task.failed_before.isoformat() if task.failed_before else None,
                     task.id,
                 ),
             )

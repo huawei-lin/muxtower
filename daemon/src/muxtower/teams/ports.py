@@ -60,6 +60,7 @@ class Task:
     prompt: str | None = None  # delivered: the message as typed (`prompt_digest`)
     failed: str | None = None  # its turn failed, and its sender was told: the kind (`ErrorKind`)
     typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
+    failed_before: datetime | None = None  # delivered after a failed turn: that failure (`TurnError.since`)
 
 
 @dataclass(frozen=True)

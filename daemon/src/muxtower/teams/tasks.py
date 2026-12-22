@@ -380,6 +380,8 @@ class TaskService:
             )
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
         task.prompt = prompt_digest(message)
+        error = session.pending.error if failed and session.pending else None
+        task.failed_before = error.since if error else None
         self.repo.update(task)
         self.changed()
         return "delivered"
@@ -395,8 +397,8 @@ class TaskService:
             error = session.pending.error if session and session.pending else None
             if session is None or session.state != AgentState.ERROR or error is None or error.prompt != task.prompt:
                 continue
-            if task.delivered_at is None or error.since < task.delivered_at:
-                continue  # the same words, sent before
+            if error.since == task.failed_before:
+                continue  # the failure it was sent after: the same words, sent before. By one clock, its machine's
             task.failed = error.kind.value
             self.repo.update(task)
             told = f"Your task {task.id} reached {session.name}, but its turn failed: {SAID[error.kind]}."

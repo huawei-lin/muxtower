@@ -4,6 +4,7 @@ passed, or once the owner presses Try again; never two for one failure, never in
 import threading
 import time
 from collections import deque
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,6 +114,26 @@ def test_try_again_lets_one_through_however_it_races(db: Database) -> None:
     assert not releases.due(failing(ErrorKind.RATE_LIMITED, T0 + minutes(2)))  # a later failure was not asked about
 
 
+@pytest.mark.parametrize("kind", [ErrorKind.LOGIN_REQUIRED, ErrorKind.RATE_LIMITED])
+def test_try_again_right_after_a_release_counts_once_that_one_failed(db: Database, kind: ErrorKind) -> None:
+    seconds = lambda n: T0 + timedelta(seconds=n)  # noqa: E731
+    releases = at(Releases(SqliteTaskRepository(db)), T0)
+    releases.ask(failing(kind))
+    releases.released(failing(kind))
+    again = failing(kind, seconds(3))  # its turn failed at once
+    at(releases, seconds(20))
+    assert not releases.due(again)
+    assert releases.ask(again) and releases.due(again)
+
+
+def test_try_again_while_the_last_one_shows_no_turn_waits_for_it(db: Database) -> None:
+    releases, session = at(Releases(SqliteTaskRepository(db)), T0), failing(ErrorKind.LOGIN_REQUIRED)
+    releases.ask(session)
+    releases.released(session)
+    assert at(releases, T0 + timedelta(seconds=20)).ask(session) and not releases.due(session)
+    assert at(releases, T0 + timedelta(seconds=31)).due(session)  # nothing came of that one
+
+
 # --- through the daemon -----------------------------------------------------------------------
 
 
@@ -123,7 +144,7 @@ class Team:
         self.worker = make(CreateSession(runtime="codex", cwd=str(folder), name="worker"))
         panes = {p.info.session_name: p for p in tmux.panes.values()}
         self.pane: FakePane = panes[self.worker.tmux_session]
-        self.pane.screen = EMPTY
+        self.pane.screen, self.pane.cursor = EMPTY, (2, 2)
         self.token = str(panes[lead.tmux_session].env["MUXTOWER_MCP_TOKEN"])
         self.worker_token = str(self.pane.env["MUXTOWER_MCP_TOKEN"])
         self.app, self.client, self.tasks = app, client, app.state.team_tasks
@@ -358,9 +379,25 @@ def test_a_sender_is_told_once_that_the_turn_of_its_task_failed(team: Team, auth
 
 
 def test_an_older_failure_of_the_same_words_is_not_this_tasks(team: Team, auth: dict[str, str]) -> None:
+    team.fails(ErrorKind.CONNECTION, ago=10)  # let through at once
+    team.sends("Add retries")
+    assert team.typed() == ["Add retries"]
+    svc = team.app.state.sessions
+    live, words = svc.live_of(team.worker.id), typed(team.pane)[0]
+    live.failure = replace(live.failure, prompt=prompt_digest(words))  # the same words failed before
+    svc.refresh(svc.record(team.worker.id), live, S.ERROR)
+    team.tasks.deliver()
+    assert lead_tasks(team, auth) == []
+    prompted(team, words)
+    team.fails(ErrorKind.CONNECTION)
+    team.tasks.deliver()
+    assert len(lead_tasks(team, auth)) == 1
+
+
+def test_a_sender_is_told_though_its_teammates_clock_is_behind(team: Team, auth: dict[str, str]) -> None:
     team.sends("Add retries")
     team.typed()
     prompted(team, typed(team.pane)[0])
-    team.fails(ErrorKind.RATE_LIMITED, ago=5)
+    team.fails(ErrorKind.RATE_LIMITED, ago=5)  # "before" it was typed, by that machine
     team.tasks.deliver()
-    assert lead_tasks(team, auth) == []
+    assert len(lead_tasks(team, auth)) == 1

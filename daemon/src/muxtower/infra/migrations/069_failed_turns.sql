@@ -16,3 +16,5 @@ CREATE TABLE task_releases (
 -- A digest of the message a task was typed as, and the kind of error its turn failed with, once its sender was told.
 ALTER TABLE team_tasks ADD COLUMN prompt TEXT;
 ALTER TABLE team_tasks ADD COLUMN failed TEXT;
+-- The failure its receiver was in as it was typed: when it happened, by the receiver's machine. A later one is its own.
+ALTER TABLE team_tasks ADD COLUMN failed_before TEXT;
