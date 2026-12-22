@@ -1,7 +1,15 @@
-"""Shipped side question adapters. A CLI release that does not know one of the confining switches refuses to run."""
+"""Shipped side question adapters: how each agent's CLI is asked on the side, confined. A CLI release that does not
+know one of the confining switches refuses to run."""
 
+import json
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+
+from muxtower.agents.agy_files import default_home as agy_folder
+from muxtower.agents.home import runtime_home
+from muxtower.runtimes.spec import RuntimeConfig
 
 DISABLED = (
     "hooks",
@@ -17,15 +25,53 @@ DISABLED = (
     "shell_tool",
     "multi_agent",
 )
+# Antigravity has no switch that takes its tools away. Its permission rules refuse them ahead of every other rule,
+# and a PreToolUse hook refuses every call, web search and the others no rule names included.
+DENIED = (
+    "command(*)",
+    "read_file(*)",
+    "write_file(*)",
+    "read_url(*)",
+    "execute_url(*)",
+    "download_url(*)",
+    "mcp(*)",
+)
+REFUSAL = {"decision": "deny", "reason": "Side chat has no tools. Answer from the conversation you were given."}
+# Its input is read first: a hook that fails lets the call through.
+REFUSE = {
+    "PreToolUse": [
+        {
+            "matcher": ".*",
+            "hooks": [
+                {"type": "command", "command": f"cat >/dev/null; echo '{json.dumps(REFUSAL)}'", "timeout": 10},
+            ],
+        }
+    ]
+}
 
 
 @dataclass(frozen=True)
-class ForkAdapter:
-    arguments: Callable[[str | None, str], list[str]]
+class Login:
+    """What a child's environment is made from: its private folder, the session's login folder (None: the adapter
+    needs none), the shipped spec, and the daemon's user's home."""
+
+    private: Path
+    home: Path | None
+    spec: RuntimeConfig
+    user: Path
+
+
+@dataclass(frozen=True)
+class SideAdapter:
+    arguments: Callable[[str | None, str], list[str]]  # (the thread to fork, the payload)
+    environment: Callable[[Login], dict[str, str]]  # its HOME and login; may write into the private folder
+    forks: bool = True  # False: it cannot copy a thread, so it is given the recent conversation instead
+    reply: str | None = None  # the file its answer is written to; None: its output
+    stdin: bool = True  # False: the payload is among its arguments
     launcher_needs: tuple[str, ...] = ()  # programs an install of the CLI may be a script for
 
 
-def _codex_exec(parent: str | None, output: str) -> list[str]:
+def _codex_exec(parent: str | None, payload: str) -> list[str]:
     args = ["exec", "-s", "read-only"]
     if parent:
         args.extend(["fork", parent])
@@ -43,7 +89,73 @@ def _codex_exec(parent: str | None, output: str) -> list[str]:
     )
     for feature in DISABLED:
         args.extend(["--disable", feature])
-    return [*args, "-o", output, "-"]
+    return [*args, "-o", "reply.txt", "-"]
 
 
-ADAPTERS = {"codex-exec": ForkAdapter(_codex_exec, ("node",))}
+def _codex_environment(login: Login) -> dict[str, str]:
+    assert login.spec.account_home_env and login.home
+    return {"HOME": str(login.private), login.spec.account_home_env: str(login.home)}
+
+
+def _claude_print(parent: str | None, payload: str) -> list[str]:
+    args = [
+        "-p",
+        "--safe-mode",  # no CLAUDE.md, hooks, plugins, skills or MCP servers
+        "--strict-mcp-config",
+        "--setting-sources",
+        "",
+        "--tools",
+        "",
+        "--no-session-persistence",
+        "--disable-slash-commands",
+    ]
+    return [*args, "--resume", parent, "--fork-session"] if parent else args
+
+
+def _claude_environment(login: Login) -> dict[str, str]:
+    """The user's own HOME: macOS finds the Keychain login through it. The home variable is set only for a login in
+    another folder, since setting it, even to the default, changes where the login is looked for."""
+    assert login.spec.account_home_env and login.home
+    env = {"HOME": str(login.user)}
+    if login.home != runtime_home(login.spec, login.user, {}):
+        env[login.spec.account_home_env] = str(login.home)
+    return env
+
+
+def _antigravity_print(parent: str | None, payload: str) -> list[str]:
+    return ["--no-server", "--sandbox", "--disable-slash-commands", "--print-timeout", "110s", f"-p={payload}"]
+
+
+def _chosen_model(settings: Path) -> dict[str, str]:
+    """The one setting of the owner's that goes along: the model their own questions would be answered by."""
+    try:
+        model = json.loads(settings.read_text()).get("model")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {"model": model} if isinstance(model, str) else {}
+
+
+def _antigravity_environment(login: Login) -> dict[str, str]:
+    """A private HOME holding only the login, the chosen model and the refusals: none of the owner's allow rules,
+    MCP servers or hooks, and the conversation this starts goes with the folder."""
+    real = agy_folder()
+    home = login.private / "home"
+    folder = home / real.relative_to(login.user)
+    folder.mkdir(parents=True)
+    for token in real.glob("antigravity-oauth-token*"):
+        (folder / token.name).symlink_to(token)
+    if sys.platform == "darwin":  # the login may be in the Keychain, found through HOME
+        (home / "Library").mkdir()
+        (home / "Library" / "Keychains").symlink_to(login.user / "Library" / "Keychains")
+    settings = {**_chosen_model(real / "settings.json"), "permissions": {"deny": list(DENIED)}}
+    (folder / "settings.json").write_text(json.dumps(settings))
+    (home / ".gemini" / "config").mkdir()
+    (home / ".gemini" / "config" / "hooks.json").write_text(json.dumps({"muxtower-side-chat": REFUSE}))
+    return {"HOME": str(home)}
+
+
+ADAPTERS = {
+    "codex-exec": SideAdapter(_codex_exec, _codex_environment, reply="reply.txt", launcher_needs=("node",)),
+    "claude-print": SideAdapter(_claude_print, _claude_environment, launcher_needs=("node",)),
+    "antigravity-print": SideAdapter(_antigravity_print, _antigravity_environment, forks=False, stdin=False),
+}

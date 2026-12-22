@@ -9,12 +9,16 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from muxtower.agents.home import AgentHome
 from muxtower.errors import Conflict, Invalid
+from muxtower.runtimes.spec import RuntimeConfig
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
+from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.transcript_formats import agent_id_of
-from muxtower.side_chat.context import INSTRUCTIONS, build_payload, format_session_context
-from muxtower.side_chat.identity import side_key
+from muxtower.side_chat.adapters import ADAPTERS
+from muxtower.side_chat.context import INSTRUCTIONS, SCREEN_LINES, build_payload, format_screen, format_session_context
+from muxtower.side_chat.identity import forkable, side_key
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatReply, SideChatRole, SideChatThread
 from muxtower.side_chat.ports import SideChatRunner, SideChatStore
 
@@ -131,31 +135,23 @@ class SideChatService:
         sid = session.id
         record = local.record(sid)
         runtime = local.runtime_of(record)
-        accounts = local.accounts
-        if not runtime or not runtime.config.side_fork or not accounts or side_key(record) != thread:
+        adapter = ADAPTERS.get(runtime.config.side_fork) if runtime else None
+        if not runtime or not adapter or side_key(record) != thread:
             raise Conflict("Side chat is unavailable.")
         config = runtime.config
-        if not record.account and any(accounts.env.get(k) for k in config.auth_overrides):
-            raise Conflict("Side chat needs a CLI login without environment credentials.")
-        binding = accounts.resolve(config, session.account_id, record.account)
-        home = accounts.home_for(config, binding)
-        if home is None or str(home.root) != record.launch_home:
-            raise Conflict("Side chat login changed.")
-        accounts.check(config, binding, check_default=True)
-        path = local.transcript_of(sid)
-        if (
-            not path
-            or not Path(path).is_file()
-            or not home.contains(path)
-            or agent_id_of(path, config.transcript) != record.agent_id
-            or (session.remote_id and session.remote_id != record.agent_id)
-        ):
-            raise Conflict("The active conversation cannot be verified.")
+        fork = adapter.forks and forkable(record)
+        home = None
+        if adapter.forks:
+            home = self._login_home(session, record, config)
+            if fork:
+                self._verify_thread(session, record, config, home)
         context = ""
-        if body.excerpt:
+        if body.excerpt or not fork:  # one that cannot be forked is always given the recent messages
             context = format_session_context(self.directory.conversation(sid, 0, 40).items)
-            if not context:
+            if not context and fork:
                 raise Conflict("No recent conversation excerpt is available.")
+            if not context and session.capabilities.screen:  # no record of what was said: what its pane shows
+                context = format_screen(self.directory.screen(sid, SCREEN_LINES).text)
         payload = build_payload(
             session_name=session.name,
             context=context,
@@ -164,6 +160,31 @@ class SideChatService:
             quote=body.quote,
         )
         self._current(sid, thread)
-        return self.runner.ask(
-            config, home.root, None if body.excerpt else record.agent_id, INSTRUCTIONS + "\n\n" + payload
-        )
+        parent = record.agent_id if fork and not body.excerpt else None
+        return self.runner.ask(config, home.root if home else None, parent, INSTRUCTIONS + "\n\n" + payload)
+
+    def _login_home(self, session: Session, record: SessionRecord, config: RuntimeConfig) -> AgentHome:
+        """The login folder the session's account is in, its login checked."""
+        accounts = self.directory.local.accounts
+        if not accounts:
+            raise Conflict("Side chat is unavailable.")
+        if not record.account and any(accounts.env.get(k) for k in config.auth_overrides):
+            raise Conflict("Side chat needs a CLI login without environment credentials.")
+        binding = accounts.resolve(config, session.account_id, record.account)
+        home = accounts.home_for(config, binding)
+        if home is None or (record.launch_home and str(home.root) != record.launch_home):
+            raise Conflict("Side chat login changed.")
+        accounts.check(config, binding, check_default=True)
+        return home
+
+    def _verify_thread(self, session: Session, record: SessionRecord, config: RuntimeConfig, home: AgentHome) -> None:
+        path = self.directory.local.transcript_of(session.id)
+        if (
+            not path
+            or not Path(path).is_file()
+            or not home.contains(path)
+            or agent_id_of(path, config.transcript) != record.agent_id
+            # A linked thread is the same one; another agent's remote id is its Remote Control session.
+            or (config.linked_thread and session.remote_id and session.remote_id != record.agent_id)
+        ):
+            raise Conflict("The active conversation cannot be verified.")

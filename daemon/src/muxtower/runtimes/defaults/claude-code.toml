@@ -15,6 +15,7 @@ transcript = "claude-jsonl"
 binary = "claude"
 hooks = "claude-code"
 account_home_env = "CLAUDE_CONFIG_DIR"
+side_fork = "claude-print" # side questions: an unsaved fork with no tools
 account_default_folder = ".claude"
 auth_overrides = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
 login_command = "claude auth login"

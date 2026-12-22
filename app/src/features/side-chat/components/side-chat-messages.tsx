@@ -33,8 +33,8 @@ export function SideChatMessages({
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <EmptyState icon={<MessageSquareText />} title="Ask on the side">
-          Each question starts a separate fork of the latest main thread with recent side chat history. Only the last 20 pairs are kept.
-          Closing this panel lets a pending answer finish.
+          Each question is answered separately, from a fork of the latest main thread (or its recent messages, for an agent that cannot
+          fork) and recent side chat history. Only the last 20 pairs are kept. Closing this panel lets a pending answer finish.
         </EmptyState>
       </div>
     )

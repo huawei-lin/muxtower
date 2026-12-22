@@ -1,4 +1,4 @@
-"""A fresh ephemeral fork per question. Only the final answer leaves this process boundary."""
+"""A separate, confined CLI run per question. Only the final answer leaves this process boundary."""
 
 import os
 import selectors
@@ -14,7 +14,7 @@ from typing import BinaryIO
 from muxtower.agents.home import shipped_spec
 from muxtower.errors import Unavailable
 from muxtower.runtimes.spec import RuntimeConfig
-from muxtower.side_chat.adapters import ADAPTERS
+from muxtower.side_chat.adapters import ADAPTERS, Login
 
 TIMEOUT = 120
 MAX_OUTPUT = 2 * 1024 * 1024
@@ -22,7 +22,7 @@ MAX_OUTPUT = 2 * 1024 * 1024
 
 def _run(argv: list[str], env: dict[str, str], cwd: Path, stdin: BinaryIO, timeout: int) -> bytes:
     deadline = time.monotonic() + timeout
-    with subprocess.Popen(  # noqa: S603 - registered binary, fixed switches, question only on stdin
+    with subprocess.Popen(  # noqa: S603 - registered binary, fixed switches; the question is one argument or stdin, no shell
         argv,
         cwd=cwd,
         env=env,
@@ -56,21 +56,20 @@ def _run(argv: list[str], env: dict[str, str], cwd: Path, stdin: BinaryIO, timeo
 
 
 class CliSideChatRunner:
-    def ask(self, runtime: RuntimeConfig, home: Path, parent: str | None, payload: str) -> str:
+    def ask(self, runtime: RuntimeConfig, home: Path | None, parent: str | None, payload: str) -> str:
         spec = shipped_spec(runtime.name)
+        adapter = ADAPTERS.get(spec.side_fork) if spec else None
         if (
             not spec
+            or not adapter
             or runtime.side_fork != spec.side_fork
-            or spec.side_fork not in ADAPTERS
             or runtime.account_home_env != spec.account_home_env
             or runtime.login_check != spec.login_check
             or runtime.auth_overrides != spec.auth_overrides
             or runtime.binary != spec.binary
-            or not spec.account_home_env
-            or not home.is_absolute()
+            or (adapter.forks and (not spec.account_home_env or home is None or not home.is_absolute()))
         ):
             raise Unavailable("Side chat is not supported by this runtime.")
-        adapter = ADAPTERS[spec.side_fork]
         search = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
         binary = shutil.which(spec.binary, path=search)
         if not binary:
@@ -82,18 +81,21 @@ class CliSideChatRunner:
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as stdin:
                 cwd = Path(tmp)
                 env = {
-                    "HOME": tmp,
-                    spec.account_home_env: str(home),
                     "PATH": os.pathsep.join(dict.fromkeys([*needed, "/usr/bin", "/bin"])),
                     "LANG": "C.UTF-8",
                     "CI": "1",
+                    **({"USER": os.environ["USER"]} if "USER" in os.environ else {}),
+                    **adapter.environment(Login(cwd, home, spec, Path.home())),
                 }
-                args = [binary, *adapter.arguments(parent, "reply.txt")]
-                stdin.write(payload.encode())
-                stdin.seek(0)
-                _run(args, env, cwd, stdin, TIMEOUT)
-                with (cwd / "reply.txt").open("rb") as output:
-                    answer = output.read(96001).decode().strip()
+                args = [binary, *adapter.arguments(parent, payload)]
+                if adapter.stdin:
+                    stdin.write(payload.encode())
+                    stdin.seek(0)
+                said = _run(args, env, cwd, stdin, TIMEOUT)
+                if adapter.reply:
+                    with (cwd / adapter.reply).open("rb") as output:
+                        said = output.read(96001)
+                answer = said[:96001].decode().strip()
                 if not answer or len(answer) > 24000:
                     raise ValueError
                 return answer

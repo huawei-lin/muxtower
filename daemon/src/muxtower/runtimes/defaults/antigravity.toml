@@ -1,6 +1,7 @@
 name = "antigravity"
 label = "Antigravity CLI"
 binary = "agy"
+side_fork = "antigravity-print" # side questions: it cannot fork, so a print run with the recent messages
 icon = "triangle.svg"
 prompt_args = ["--prompt-interactive={prompt}"]
 # A single empty line, optionally showing any mode hint. Never a wrapped draft.
