@@ -20,6 +20,7 @@ from muxtower.infra.libproc import LibProc, libproc
 
 PS_TIMEOUT_SECONDS = 2
 T = TypeVar("T")
+_afresh: ContextVar[bool] = ContextVar("read_afresh", default=False)
 TABLE_SECONDS = 2.0  # the process table (who started whom) from `ps`
 PROCESS_SECONDS = 5.0  # one process's command line, folder, start and open files from `ps` / `lsof`
 
@@ -39,10 +40,11 @@ def _kernel(ask: Callable[[LibProc], T | None]) -> T | None:
 
 
 def _kept(key: tuple[object, ...], seconds: float, read: Callable[[], T]) -> T:
-    """What `read` returns, kept `seconds` under `key` (only for the outside tools: /proc is cheap)."""
+    """What `read` returns, kept `seconds` under `key` (only for the outside tools: /proc is cheap); inside
+    `read_afresh`, read anew."""
     now = time.monotonic()
     with _lock:
-        known = _known.get(key)
+        known = None if _afresh.get() else _known.get(key)
         if known is not None and now - known[0] < seconds:
             return known[1]  # type: ignore[return-value]
     value = read()
@@ -103,6 +105,18 @@ def one_parent_table() -> Iterator[None]:
         yield
     finally:
         _tables.reset(token)
+
+
+@contextmanager
+def read_afresh() -> Iterator[None]:
+    """Nothing read before counts inside it: neither the table of `one_parent_table` nor an answer kept from `ps` or
+    `lsof`. For a check whose answer lets input through."""
+    shared, fresh = _tables.set(None), _afresh.set(True)
+    try:
+        yield
+    finally:
+        _afresh.reset(fresh)
+        _tables.reset(shared)
 
 
 class Children:

@@ -25,7 +25,7 @@ from muxtower.agents.codex.metadata import classify, indexed, managed_path, quer
 from muxtower.agents.home import within
 from muxtower.infra.file_version import FileVersion
 from muxtower.infra.pane_reads import once_per_pane
-from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, started_at
+from muxtower.infra.procfs import Children, all_commands, argv_of, cwd_of, family, open_files, read_afresh, started_at
 from muxtower.sessions.claude_processes import ClaudeProcess
 
 SEARCH_DEPTH = 3
@@ -103,9 +103,12 @@ class CodexProcesses:
         return tuple(mains), side
 
     def only_root(self, pane_pid: int, thread: str) -> bool | None:
-        """Unlike `open_threads`, an incomplete, unnamed or helper file of the account makes it unknown (None)."""
+        """Unlike `open_threads`, an incomplete, unnamed or helper file of the account makes it unknown (None).
+        Read afresh, also in a capture round: it clears a conflict, which nothing read before that one may."""
         found, others = False, False
-        for path in open_files(list(family(pane_pid, Children(self.proc), SEARCH_DEPTH)), self.proc):
+        with read_afresh():
+            opened = open_files(list(family(pane_pid, Children(self.proc), SEARCH_DEPTH)), self.proc)
+        for path in opened:
             if not path.endswith(".jsonl") or not self._session_file(path):
                 continue
             main = self._classification(path)[0]
