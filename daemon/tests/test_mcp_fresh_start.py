@@ -83,6 +83,14 @@ def test_permission(team: Any) -> None:
     assert not pane.sent
 
 
+def test_after_a_failed_turn_it_starts_fresh(team: Any) -> None:
+    app, _, me, sid, pane, hooks = team
+    _hook(app, hooks, hook_event_name="StopFailure", error="rate_limit", last_assistant_message="Slow down.")
+    assert app.state.directory.get(sid).state == "error"
+    assert _call(app, me, sid).startswith("Clear command typed")
+    assert any("/clear" in text for _, text in pane.sent)
+
+
 def test_unsupported(team: Any, monkeypatch: Any) -> None:
     app, _, me, sid, pane, _ = team
     starts = app.state.sessions.fresh_starts

@@ -49,10 +49,10 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
             raise Conflict(f"{s.runtime_label or s.runtime} cannot start fresh in this session")
         if s.fresh_start:
             raise Conflict(UNDER_WAY)
-        if s.needs_attention or s.pending is not None:
+        if s.on_prompt:
             raise Conflict(f"{s.state.value}: it waits on a prompt")
         if deadline is not None and time.monotonic() >= deadline:
-            if waiting_for_box and s.state == AgentState.IDLE:
+            if waiting_for_box and s.state in (AgentState.IDLE, AgentState.ERROR):
                 raise Conflict(DRAFT)
             raise Conflict(f"{s.state.value}: it did not become idle at an empty input box in time")
         prompt = ""
@@ -60,7 +60,7 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
             headed = head(args.prompt.strip(), label(me, caller.actor))
             directory.refuse_unowned_text(s, headed)
             prompt = " ".join(BREAKS.sub(" ", headed).split())
-        if s.state == AgentState.IDLE:
+        if s.state in (AgentState.IDLE, AgentState.ERROR):
             try:
                 directory.fresh_start(sid, False, prompt=prompt, sender=caller.session_id)
                 return f"Clear command typed for {sid}. The handover follows when its new conversation is ready."

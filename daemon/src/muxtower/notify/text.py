@@ -5,6 +5,7 @@ runs. Agents write Markdown; a notification shows plain text."""
 import re
 
 from muxtower.runtimes.models import DIALOG, AgentState
+from muxtower.sessions.failures import failure_said
 from muxtower.sessions.models import Session
 
 BODY_CHARS = 180
@@ -64,7 +65,8 @@ def _wanted(session: Session) -> str:
         case AgentState.PLAN_REVIEW:
             what = "Plan ready for review"
         case AgentState.ERROR:
-            what = f"Error: {detail}" if detail else "Stopped with an error"
+            why = f"Its turn failed: {failure_said(session)}"
+            what = f"{why}. {detail}" if detail else why
         case _:
             what = "Needs you"
     return what

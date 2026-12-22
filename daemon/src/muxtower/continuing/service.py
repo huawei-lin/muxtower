@@ -157,7 +157,7 @@ class Continuer:
     def _now(self, session: Session) -> tuple[str | None, str | None]:
         """(why not, node): where it runs, and that it is between turns."""
         reason, node = self._where(session)
-        if not reason and (session.state == AgentState.BUSY or session.needs_attention or session.pending):
+        if not reason and (session.state == AgentState.BUSY or session.on_prompt):
             reason = "Wait until it's idle: it is in the middle of a turn"
         return reason, node
 

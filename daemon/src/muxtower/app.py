@@ -431,6 +431,8 @@ def create_app(
     sessions.default_folder = lambda: settings.sessions.folder()
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
+    watches.releases = concierge.releases = team_tasks.releases  # one message a release, whoever sends it
+    team_tasks.others = [watches.waits_for, concierge.waits_for]
     titles = directory.titles = Titles(directory)
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail

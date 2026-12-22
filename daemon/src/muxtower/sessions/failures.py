@@ -5,13 +5,14 @@ merges it)."""
 
 import hashlib
 import json
+import re
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from muxtower.agent_text import truncate
-from muxtower.runtimes.errors import ErrorKind, Errors
+from muxtower.runtimes.errors import SAID, ErrorKind, Errors
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import PendingAction, TurnError
 
@@ -19,12 +20,34 @@ if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
     from muxtower.hooks.linked import LinkedEvent
     from muxtower.sessions.live import HookState, ScreenState
+    from muxtower.sessions.models import Session
 
 # A screen read this long after a turn started shows what came after it: a new prompt would be drawn below the error.
 DRAWN_SECONDS = 2.0
 ENDS = frozenset({"UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "Interrupt"})
 # At work again; a subagent's says nothing of the main turn.
 WORKS = frozenset({"PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"})
+
+
+def episode(session: "Session") -> str | None:
+    """The same while a session keeps failing the same way, through turns that try again: told once. By its kind; an
+    unknown error by its words too, numbers aside. None when its last turn did not fail."""
+    if session.state != AgentState.ERROR:
+        return None
+    pending = session.pending
+    kind = pending.error.kind if pending and pending.error else ErrorKind.UNKNOWN
+    if kind != ErrorKind.UNKNOWN:
+        return kind.value
+    words = " ".join(re.sub(r"\d+", "#", (pending.detail if pending else None) or "").split())
+    return f"{kind.value}:{hashlib.sha256(words.encode()).hexdigest()[:16]}"
+
+
+def failure_said(session: "Session") -> str:
+    """Why its last turn failed, in a few words, for agents and pushes."""
+    pending = session.pending
+    kind = pending.error.kind if pending and pending.error else ErrorKind.UNKNOWN
+    resets = pending.resets_at if pending else None
+    return SAID[kind] + (f" (resets {resets.astimezone():%b %d %H:%M %Z})" if resets else "")
 
 
 def prompt_digest(text: str) -> str:

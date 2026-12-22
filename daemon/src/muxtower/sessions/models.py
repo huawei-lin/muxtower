@@ -527,6 +527,12 @@ class Session(BaseModel):
     def needs_you(self) -> bool:
         return self.needs_attention or bool(self.trigger_approvals)
 
+    @property
+    def on_prompt(self) -> bool:
+        """Its agent is stopped on something that asks: text typed now may answer it. Not so after a failed turn, which
+        needs the owner too, but at an agent that takes the next message."""
+        return self.state != AgentState.ERROR and (self.needs_attention or self.pending is not None)
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def listing(self) -> Listing:

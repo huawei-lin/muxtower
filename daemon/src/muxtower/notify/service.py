@@ -14,6 +14,7 @@ from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, Su
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.failures import episode
 from muxtower.sessions.models import NotifyLevel, Session, SessionRole
 
 logger = logging.getLogger("muxtower.push")
@@ -97,6 +98,7 @@ class PushService:
         self._starts: dict[int, set[str]] = {}
         self._start_ids = count()
         self._parked: set[str] = set()
+        self._failed: dict[str, str] = {}  # the failure last told of a session, until a turn ends well (`episode`)
 
     def subscribe(self, body: Subscribe, device: str) -> Subscription:
         sub_id = hashlib.sha256(body.endpoint.encode()).hexdigest()[:24]
@@ -142,6 +144,12 @@ class PushService:
         view = self.sessions.find(session_id)
         if view is None or not view.needs_attention or view.notify == NotifyLevel.OFF:
             return 0
+        failed = episode(view)
+        with self._lock:
+            if failed is not None and self._failed.get(session_id) == failed:
+                return 0  # it tried again and failed the same way
+            if failed is not None:
+                self._failed[session_id] = failed
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
 
@@ -153,6 +161,9 @@ class PushService:
         end (`auto_read`: its turn is settled already), the assistant (its replies are
                 the conversation itself), a session someone is watching, or one the owner hid."""
         view = self.sessions.find(session_id)
+        if view is None or view.state != AgentState.ERROR:
+            with self._lock:
+                self._failed.pop(session_id, None)
         if view is None or view.needs_attention or view.state == AgentState.BUSY or view.role == SessionRole.CONCIERGE:
             return 0
         if view.notify != NotifyLevel.ALL or view.auto_read:

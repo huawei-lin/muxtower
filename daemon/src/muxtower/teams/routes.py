@@ -111,16 +111,16 @@ def session_tasks(
 
 
 class RetryResult(BaseModel):
-    task_id: int | None = Field(description="the held task that goes to it now; null: none is held for it")
+    held: bool = Field(description="something was held for it (a task, a watch event) and goes now")
 
 
 @router.post("/sessions/{session_id}/retry")
 def retry(session_id: str, device: OwnerDevice, tasks: Tasks, audit: Audit) -> RetryResult:
-    """Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,
-    however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail."""
-    task_id = tasks.retry(session_id)
-    audit.record(device.name, "retry", session_id, f"task={task_id}")
-    return RetryResult(task_id=task_id)
+    """Try again, on a session whose last turn failed: the first thing held for it goes, once its input box is empty;
+    one, however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail."""
+    held = tasks.retry(session_id)
+    audit.record(device.name, "retry", session_id, f"held={held}")
+    return RetryResult(held=held)
 
 
 @router.get("/tasks/latest")

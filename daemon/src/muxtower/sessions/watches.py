@@ -11,15 +11,19 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from muxtower.concierge.events import Event, render
+from muxtower.concierge.events import Event, render, tell
 from muxtower.errors import Conflict, Invalid
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.finished import Mark, News, Turns, said
+from muxtower.sessions.finished import Mark, Turns
 from muxtower.sessions.models import Session
 from muxtower.terminal.models import SendInput
+
+if TYPE_CHECKING:
+    from muxtower.teams.releases import Releases
 
 logger = logging.getLogger("muxtower.watches")
 
@@ -47,10 +51,23 @@ class Watcher:
     events: deque[Told] = field(default_factory=lambda: deque(maxlen=KEEP))
 
 
+def send_event(directory: SessionDirectory, releases: "Releases | None", to: Session, text: str) -> bool:
+    """Blocking. Typed in; to a session whose last turn failed, only as the one message that is due to it
+    (`teams/releases.py`). False: not now."""
+    body = SendInput(text=text, enter=True)
+    if to.state != AgentState.ERROR:
+        directory.send_input(to.id, body, push=True)
+        return True
+    return releases is not None and releases.through(
+        to, lambda: directory.send_if_no_dialog(to.id, body.model_copy(update={"after_error": True}))
+    )
+
+
 class SessionWatches:
     def __init__(self, directory: SessionDirectory) -> None:
         self.directory = directory
         self.turns = Turns(directory)
+        self.releases: Releases | None = None  # when one whose last turn failed is told (set by the app)
         self._lock = threading.Lock()
         self._watchers: dict[str, Watcher] = {}
         self._number = 0
@@ -83,18 +100,13 @@ class SessionWatches:
     def _tell(self, w: Watcher, event: Event) -> None:
         w.events.append(Told(event.number, render(event)))
 
-    def _event(
-        self, session_id: str, watched: Watched, kind: str, session: Session | None = None, news: News | None = None
-    ) -> Event:
+    def _event(self, session_id: str, watched: Watched, kind: str, session: Session | None = None) -> Event:
         self._number += 1
         name = session.name if session else watched.name
-        event = Event(
+        return Event(
             number=self._number, at=datetime.now().astimezone(), session_id=session_id, name=name,
             watched_as=watched.name if watched.name != name else None, kind=kind,
         )  # fmt: skip
-        if session is not None and news is not None:
-            event.state, event.after, event.latest = session.state.value, news.after, news.latest
-        return event
 
     def updates(self) -> None:
         """Blocking. An event for each watched session that finished a turn, started needing the owner, or
@@ -111,19 +123,21 @@ class SessionWatches:
                 news = self.turns.news(session, watched.mark)
                 if news is None:
                     continue
-                event = self._event(session_id, watched, news.kind, session, news)
-                if news.kind == "needs_owner":
-                    if pending := session.pending:
-                        event.asks = f"{pending.tool_name or ''} {pending.detail or ''}".strip() or None
-                        event.options = [(o.key, o.label) for o in pending.options]
-                else:
-                    event.said = said(session, news)
-                self._tell(w, event)
+                self._tell(w, tell(self._event(session_id, watched, news.kind, session), session, news))
 
     @property
     def _holding(self) -> bool:
         with self._lock:
-            return any(watched.mark.held for w in self._watchers.values() for watched in w.watched.values())
+            return any(
+                any(watched.mark.held for watched in w.watched.values()) or any(not t.delivered for t in w.events)
+                for w in self._watchers.values()
+            )
+
+    def waits_for(self, watcher: str) -> bool:
+        """Whether events wait to be told to it."""
+        with self._lock:
+            w = self._watchers.get(watcher)
+            return w is not None and any(not t.delivered for t in w.events)
 
     def deliver(self) -> None:
         """Blocking. Each watcher's untold events as one message, once it shows no prompt; a watcher that
@@ -136,7 +150,7 @@ class SessionWatches:
             if watcher is None or watcher.archived_at:
                 self.forget(watcher_id)
                 continue
-            if not waiting or watcher.needs_attention:
+            if not waiting or watcher.on_prompt:
                 continue
             # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
             # is: one refused is dropped with those before it, logged; the ones after it go next time.
@@ -154,7 +168,8 @@ class SessionWatches:
                 continue
             text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)
             try:
-                self.directory.send_input(watcher_id, SendInput(text=text, enter=True), push=True)
+                if not send_event(self.directory, self.releases, watcher, text):
+                    continue
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)
                 continue

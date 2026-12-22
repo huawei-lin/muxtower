@@ -50,7 +50,7 @@ export function useDeny(daemonId: string, sessionId: string, expected?: string |
   })
 }
 
-/** Try again on a session whose last turn failed: the next task held for it goes. `task_id` null: none is held. */
+/** Try again on a session whose last turn failed: the first thing held for it goes. `held` false: nothing is. */
 export function useRetry(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()

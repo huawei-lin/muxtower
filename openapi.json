@@ -5652,21 +5652,14 @@
       },
       "RetryResult": {
         "properties": {
-          "task_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the held task that goes to it now; null: none is held for it",
-            "title": "Task Id"
+          "held": {
+            "description": "something was held for it (a task, a watch event) and goes now",
+            "title": "Held",
+            "type": "boolean"
           }
         },
         "required": [
-          "task_id"
+          "held"
         ],
         "title": "RetryResult",
         "type": "object"
@@ -15208,7 +15201,7 @@
     },
     "/v1/sessions/{session_id}/retry": {
       "post": {
-        "description": "Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,\nhowever often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.",
+        "description": "Try again, on a session whose last turn failed: the first thing held for it goes, once its input box is empty;\none, however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.",
         "operationId": "retry_v1_sessions__session_id__retry_post",
         "parameters": [
           {

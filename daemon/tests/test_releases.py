@@ -3,6 +3,7 @@ passed, or once the owner presses Try again; never two for one failure, never in
 
 import threading
 import time
+from collections import deque
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState as S
 from muxtower.sessions.failures import FailedTurn, prompt_digest
 from muxtower.sessions.models import CreateSession, PendingAction, TurnError
+from muxtower.sessions.watches import Told, Watcher
 from muxtower.sources.codex.ports import Message
 from muxtower.teams.releases import AFTER_RESET, WAITS, Releases
 from muxtower.teams.repository import SqliteTaskRepository
@@ -190,7 +192,7 @@ def test_try_again_is_the_owners_alone_and_sends_one(team: Team, auth: dict[str,
     post = team.client.post
     assert post(url, headers=auth).status_code == 409  # it did not fail
     team.fails(ErrorKind.LOGIN_REQUIRED)
-    assert post(url, headers=auth).json() == {"task_id": None}
+    assert post(url, headers=auth).json() == {"held": False}
     team.sends("one", "two")
     assert post(url).status_code == 401
     cli = team.app.state.tokens.extra[CLI_TOKEN_NAME]
@@ -207,6 +209,37 @@ def test_try_again_is_the_owners_alone_and_sends_one(team: Team, auth: dict[str,
     assert team.typed() == ["one"]
     team.works()
     assert post(url, headers=auth).status_code == 409
+
+
+def test_events_it_watches_for_go_in_as_one_message_when_due_and_never_beside_a_task(
+    team: Team, auth: dict[str, str]
+) -> None:
+    watches = team.app.state.watches
+    watches._watchers[team.worker.id] = Watcher(events=deque([Told(1, "[e #1] one"), Told(2, "[e #2] two")]))
+    team.fails(ErrorKind.LOGIN_REQUIRED)
+    sent = lambda: [text for _, text in team.pane.sent if "[e #" in text]  # noqa: E731
+    watches.deliver()
+    assert sent() == []
+    assert team.client.post(f"/v1/sessions/{team.worker.id}/retry", headers=auth).json() == {"held": True}
+    watches.deliver()
+    assert len(sent()) == 1 and "[e #1] one" in sent()[0] and "[e #2] two" in sent()[0]
+    team.sends("a task")
+    team.tasks.deliver()  # that was the one: the task waits
+    assert not any("a task" in text for text in typed(team.pane))
+
+
+def test_two_senders_at_once_send_one(db: Database) -> None:
+    releases = at(Releases(SqliteTaskRepository(db)), T0 + minutes(10))
+    session, went = failing(ErrorKind.CONNECTION), []
+
+    def first() -> bool:
+        assert not releases.due(session) and not releases.through(session, lambda: bool(went.append("second")) or True)
+        went.append("first")
+        return True
+
+    assert not releases.through(session, lambda: False)  # not sent (a draft in its box): still due
+    assert releases.through(session, first)
+    assert went == ["first"] and not releases.due(session)
 
 
 def test_a_thread_with_no_pane_gets_a_due_task_whole(tmp_path: Path) -> None:

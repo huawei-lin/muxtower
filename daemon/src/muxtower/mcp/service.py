@@ -21,6 +21,7 @@ from muxtower.nodes.protocol import REACH_TOOLS
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.failures import failure_said
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
@@ -193,7 +194,9 @@ class McpTools:
     def read_session(self, args: ReadArgs) -> str:
         s = self._target(args.session_id)
         out = [line(s, self.hub, note_chars=NOTE_CHARS)]
-        if s.needs_attention and s.pending:
+        if s.state == AgentState.ERROR:
+            out.append(f"TURN FAILED: {failure_said(s)}: {(s.pending.detail if s.pending else None) or '-'}")
+        elif s.needs_attention and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
             out.append(f"PENDING {s.pending.tool_name or s.state.value}: {s.pending.detail or ''} | options: {options}")
             if s.pending.request_id:  # approve/deny with expected= answer only this one
@@ -249,7 +252,7 @@ class McpTools:
         self._not_a_trust_prompt(s)  # typed in, its Enter could trust a folder
         caller = CALLER.get()
         label = caller_label(caller, self.directory, self.teams)
-        text = headed(args.text, label, s.needs_attention, self._offered(s))
+        text = headed(args.text, label, s.on_prompt, self._offered(s))
         if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
             self.directory.refuse_unowned_text(s, text)
         mark = self.directory.typed_mark()
@@ -263,7 +266,9 @@ class McpTools:
         said = f"Typed into {s.name} directly" + (
             "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."
         )
-        if s.needs_attention and ("\n" in args.text.strip() or len(args.text) > LOOKS_LIKE_AN_ANSWER):
+        if s.state == AgentState.ERROR:
+            said += f" Note: {s.name}'s last turn failed ({failure_said(s)}): this one may fail the same way."
+        if s.on_prompt and ("\n" in args.text.strip() or len(args.text) > LOOKS_LIKE_AN_ANSWER):
             said += (
                 f" Note: {s.name} is stopped on a prompt, and this may be taken as its answer: for reports and "
                 "work, send_task is safer (it waits until the prompt is answered)."

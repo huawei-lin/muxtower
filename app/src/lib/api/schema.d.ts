@@ -1856,8 +1856,8 @@ export interface paths {
         put?: never;
         /**
          * Retry
-         * @description Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,
-         *     however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.
+         * @description Try again, on a session whose last turn failed: the first thing held for it goes, once its input box is empty;
+         *     one, however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.
          */
         post: operations["retry_v1_sessions__session_id__retry_post"];
         delete?: never;
@@ -5268,10 +5268,10 @@ export interface components {
         /** RetryResult */
         RetryResult: {
             /**
-             * Task Id
-             * @description the held task that goes to it now; null: none is held for it
+             * Held
+             * @description something was held for it (a task, a watch event) and goes now
              */
-            task_id: number | null;
+            held: boolean;
         };
         /** Revert */
         Revert: {

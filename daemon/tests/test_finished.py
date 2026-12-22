@@ -20,7 +20,7 @@ from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.runtimes.models import AgentState as S
 from muxtower.sessions.finished import PAGE, Told, Turns
 from muxtower.sessions.live import HookState
-from muxtower.sessions.models import Conversation, ConversationItem, CreateSession
+from muxtower.sessions.models import Conversation, ConversationItem, CreateSession, PendingAction, TurnError
 from muxtower.sessions.models import ConversationItemKind as Kind
 from muxtower.sessions.watches import SessionWatches
 
@@ -40,6 +40,7 @@ class World:
         self.log: str | None = "t1"  # the one read; None: it cannot be read
         self.reads = 0
         self.capable = True
+        self.pending: PendingAction | None = None
         self.numbering: str | None = None
         self.timed = True  # whether its items say when they were written
 
@@ -61,7 +62,7 @@ class World:
 
     def find(self, _id: str) -> Any:
         return SimpleNamespace(
-            id="w", name="worker", state=self.state, last_message=self.text, reply_summary=None, pending=None,
+            id="w", name="worker", state=self.state, last_message=self.text, reply_summary=None, pending=self.pending,
             needs_attention=self.attention, archived_at=None, remote_id="rc", output_at=None, updated_at=self.now,
             capabilities=SimpleNamespace(conversation=self.capable),
         )  # fmt: skip
@@ -270,14 +271,34 @@ def test_a_limit_is_the_owners_and_its_text_told_once(caller: Caller, world: Wor
     world.later()
     world.state, world.attention = S.ERROR, True
     [line] = caller.look()
-    assert "needs the owner · state=error" in line
+    assert "turn failed: an error · state=error" in line
     says(world, LIMIT)
-    [line] = caller.look()
-    assert "finished a turn · state=error" in line and "resets 3am" in line
-    for state, attention in [(S.IDLE, False), (S.UNKNOWN, False), (S.IDLE, False)]:
+    world.state = S.ERROR
+    assert caller.look() == []  # that turn's words, a moment later
+    for state in (S.IDLE, S.UNKNOWN, S.IDLE, S.BUSY, S.ERROR, S.BUSY, S.ERROR):  # tried again, failing the same way
         world.later()
-        world.state, world.attention = state, attention
+        world.state, world.attention = state, state == S.ERROR
         assert caller.look() == []
+    world.later()
+    says(world, "Done now.")
+    world.state, world.attention = S.IDLE, False
+    [line] = caller.look()
+    assert "finished a turn" in line and "Done now." in line
+    world.later()
+    world.state, world.attention = S.ERROR, True
+    [line] = caller.look()  # after a turn that ended well, a failure is a new one
+    assert "turn failed" in line
+
+
+def test_a_failure_of_another_kind_is_told(caller: Caller, world: World) -> None:
+    caller.watch()
+    for kind, words in (("rate_limited", "it is rate limited"), ("login_required", "it is signed out")):
+        world.later()
+        error = TurnError(kind=kind, since=world.now)
+        world.state, world.attention = S.ERROR, True
+        world.pending = PendingAction(state=S.ERROR, detail="Slow down.", error=error)
+        [line] = caller.look()
+        assert f"turn failed: {words}" in line and "Slow down." in line
 
 
 def test_words_before_a_dialog_are_not_a_finished_turn(caller: Caller, world: World) -> None:

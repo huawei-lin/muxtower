@@ -22,6 +22,7 @@ from muxtower.agent_text import truncate
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.failures import episode
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationItemKind, Session
 
 PAGE = 50  # items read at once
@@ -49,6 +50,7 @@ class Told:
     last: str | None = None  # the digest of the reply at `seq`: the told one's place, while that one is awaited
     awaited: bool = False  # the log did not hold the told reply yet: it is not news when it comes
     cursor_log: str | None = None  # the log the watcher's cursor counts in
+    failed: str | None = None  # the failure told, until a turn ends well (`failures.episode`)
 
     def dump(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,6 +66,7 @@ class Told:
                 log=_text(data["log"]), seq=int(data["seq"]), checked=int(data["checked"]),
                 checked_at=_number(data["checked_at"]), last=_text(data["last"]),
                 awaited=bool(data["awaited"]), cursor_log=_text(data["cursor_log"]),
+                failed=_text(data.get("failed")),
             )  # fmt: skip
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
@@ -90,7 +93,7 @@ class Mark:
 
 @dataclass(frozen=True)
 class News:
-    kind: str  # needs_owner | finished
+    kind: str  # needs_owner | failed | finished
     after: int | None  # the cursor before it; None in another log
     latest: int | None
     said: str | None = None
@@ -180,6 +183,7 @@ class Turns:
             mark.told.awaited = False  # it is there already: the next with that text is another turn's
             # Its machine's clock can be ahead of this one's: not newer than itself.
             mark.told.at = max(mark.told.at, log.replies[-1].at or 0)
+        mark.told.failed = episode(session)
         self._moved(mark, "", (log.id, log.latest) if log else None)
         return mark
 
@@ -189,6 +193,18 @@ class Turns:
         if session.state == AgentState.UNKNOWN:  # not read yet, or interrupted: it says nothing
             return None
         before, mark.state = mark.state, session.state.value
+        if (failed := episode(session)) is not None:
+            turn = self.directory.replied(session.id)
+            known, said_last = failed == mark.told.failed, (digest(session.last_message), turn[1] if turn else None)
+            if known and said_last == (mark.told.reply, mark.told.ended):
+                return None
+            # What it said in that turn, now or later, is told with the failure: no finished turn once it is over.
+            log = self._log(session, mark.told)
+            self._tell(mark, log, session.last_message, said_last[1])
+            mark.told.failed = failed
+            if known:
+                return None
+            return self._moved(mark, "failed", (log.id, log.latest) if log else None)
         if session.needs_attention and before != mark.state:
             read = self._read(session, 0, 1)
             return self._moved(mark, "needs_owner", (_log_id(session, read), read.latest_seq) if read else None)
@@ -207,6 +223,7 @@ class Turns:
         text = self._finished(session, mark.told, log, reply, ended)
         if text is not None:
             self._tell(mark, log, text, ended)
+            mark.told.failed = None
             mark.looked = going_by
             return self._moved(mark, "finished", (log.id, log.latest) if log else None, text)
         # A reply whose turn end was told is waited for no more: the log told of a later one.

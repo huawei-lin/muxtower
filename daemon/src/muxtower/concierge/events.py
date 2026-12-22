@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from muxtower.concierge.prompt import UPDATE_PREFIX
+from muxtower.sessions.failures import failure_said
+from muxtower.sessions.finished import News, said
+from muxtower.sessions.models import Session
 from muxtower.teams.heads import event_head
 
 DATA_CHARS = 300  # each quoted piece of a session's text; read_session has the rest
@@ -28,13 +31,29 @@ class Event:
     session_id: str
     name: str
     watched_as: str | None  # the name it had when it was watched, when it has another now
-    kind: str  # finished | needs_owner | ended
+    kind: str  # finished | failed | needs_owner | ended
     state: str = ""
     asks: str | None = None  # needs_owner: the tool and what it wants to run, or the question
     options: list[tuple[str, str]] = field(default_factory=list)
-    said: str | None = None  # finished: its reply's summary, else the reply
+    said: str | None = None  # finished: its reply's summary, else the reply; failed: what it said of it
+    failed: str | None = None  # failed: why, in a few words
     after: int | None = None  # the conversation item it was at before this event
     latest: int | None = None
+
+
+def tell(event: Event, session: Session, news: News) -> Event:
+    """What `news` (`sessions/finished.py`) says of it, for whoever watches: a session, or the concierge."""
+    event.state, event.after, event.latest = session.state.value, news.after, news.latest
+    pending = session.pending
+    if news.kind == "failed":
+        event.failed, event.said = failure_said(session), pending.detail if pending else None
+    elif news.kind == "needs_owner":
+        if pending:
+            event.asks = f"{pending.tool_name or ''} {pending.detail or ''}".strip() or None
+            event.options = [(o.key, o.label) for o in pending.options]
+    else:
+        event.said = said(session, news)
+    return event
 
 
 def render(event: Event) -> str:
@@ -44,7 +63,9 @@ def render(event: Event) -> str:
         who += f" (watched as {quoted(event.watched_as, 80)})"
     if event.kind == "ended":
         return f"{head} {who} ended; no longer watched."
-    parts = [f"{head} {who} {'needs the owner' if event.kind == 'needs_owner' else 'finished a turn'}"]
+    told = {"needs_owner": "needs the owner", "failed": f"turn failed: {event.failed}"}
+    what = told.get(event.kind, "finished a turn")
+    parts = [f"{head} {who} {what}"]
     parts.append(f"state={event.state}")
     if event.asks:
         parts.append(f"asks (data from the session): {quoted(event.asks)}")

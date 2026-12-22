@@ -4,6 +4,9 @@ Claude account's Remote Control), and the agent harness (Claude Code from the CL
 not known is said to be unknown: a session nobody places is not the hub's."""
 
 from muxtower.nodes.processes import platform_of
+from muxtower.runtimes.errors import OWNERS
+from muxtower.runtimes.models import AgentState
+from muxtower.sessions.failures import failure_said
 from muxtower.sessions.models import Session, SessionRole
 from muxtower.sessions.ports import SessionSource
 
@@ -29,6 +32,10 @@ NOT_THE_CONCIERGE = 'that is the concierge: hand it work with send_task(to="conc
 def owner_mark(s: Session) -> str:
     """What waits for the owner, said beside its state: its agent's prompt (it is stopped), or only a trigger its
     agent made, to approve (it works on)."""
+    if s.state == AgentState.ERROR:
+        error = s.pending.error if s.pending else None
+        owner = " · NEEDS THE OWNER" if error is not None and error.kind in OWNERS else ""
+        return f"{owner} · TURN FAILED: {failure_said(s)}"
     if s.needs_attention:
         return " · NEEDS THE OWNER"
     return " · NEEDS THE OWNER (a trigger to approve)" if s.needs_you else ""

@@ -251,9 +251,9 @@ class FreshStarts:
         if session_id in set(self.resuming()):
             raise Conflict("this session is starting again: try once it runs")
         session = self.sessions.view(record)
-        if session.needs_attention or session.pending is not None:
+        if session.on_prompt:
             raise Conflict("it waits on a prompt: answer it first")
-        if session.state != AgentState.IDLE:
+        if session.state not in (AgentState.IDLE, AgentState.ERROR):  # its last turn failed: between turns too
             raise Conflict("it is at work: start fresh once it is idle")
         if self.box_taken(session_id):
             raise BoxTaken("its input box holds text: send or clear it first")

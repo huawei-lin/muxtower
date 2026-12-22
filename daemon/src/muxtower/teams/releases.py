@@ -1,4 +1,5 @@
-"""When a session whose last turn failed gets a held task all the same (`teams/tasks.py`): one, to find out whether it
+"""When a session whose last turn failed gets a held task all the same (`teams/tasks.py`), or the
+events it watches for (`sessions/watches.py`): one message, to find out whether it
 works again; the rest stay behind it. By time where the error passes by itself (when its limit resets, else after a
 while, longer each time), never by time where a person has to act: there, once its sign-in changed. Always once the
 owner presses Try again.
@@ -43,6 +44,7 @@ class Releases:
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
         self._lock = threading.Lock()
         self._rows = repo.releases()
+        self._taken: set[str] = set()  # sessions a message is on its way to now, by one of those who send
 
     def _keep(self, session_id: str, row: Release | None) -> None:
         if self._rows.get(session_id) == row:
@@ -79,15 +81,34 @@ class Releases:
 
     def due(self, session: Session) -> bool:
         with self._lock:
-            row = self._row(session)
-            if row is None:
+            return self._due(session)
+
+    def _due(self, session: Session) -> bool:
+        row = self._row(session)
+        if row is None or session.id in self._taken:
+            return False
+        signed_in = _signed_in(session)
+        return (
+            row.asked
+            or (row.due_at is not None and self.now() >= row.due_at)
+            or (signed_in is not None and signed_in != row.signed_in_at)
+        )
+
+    def through(self, session: Session, send: Callable[[], bool]) -> bool:
+        """`send`s the one message that is due to it, if one is: whether it went. One sender at a time."""
+        with self._lock:
+            if not self._due(session):
                 return False
-            signed_in = _signed_in(session)
-            return (
-                row.asked
-                or (row.due_at is not None and self.now() >= row.due_at)
-                or (signed_in is not None and signed_in != row.signed_in_at)
-            )
+            self._taken.add(session.id)
+        went = False
+        try:
+            went = send()
+        finally:
+            if went:
+                self.released(session)
+            with self._lock:
+                self._taken.discard(session.id)
+        return went
 
     def released(self, session: Session) -> None:
         with self._lock:

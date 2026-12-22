@@ -1,6 +1,7 @@
 """Which pushes a session sends, as the owner set it (`NotifyLevel`)."""
 
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import FastAPI
@@ -9,8 +10,9 @@ from fastapi.testclient import TestClient
 from muxtower.notify.models import Subscribe
 from muxtower.notify.ports import StoredSubscription
 from muxtower.notify.service import PushService
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.models import NotifyLevel, PendingAction, Session, TurnSummary
+from muxtower.sessions.models import NotifyLevel, PendingAction, Session, TurnError, TurnSummary
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_notify_text import session
@@ -91,6 +93,23 @@ def test_needs_sends_prompts_and_never_a_finished_turn() -> None:
         directory.now = session(notify=NotifyLevel.NEEDS, summary=summary)
         assert service.notify_done("s1") == 0
     assert len(sender.sent) == 2
+
+
+def test_a_failure_is_sent_once_however_often_it_tries_again() -> None:
+    def failed(kind: ErrorKind) -> Session:
+        error = TurnError(kind=kind, since=datetime(2026, 1, 5, tzinfo=UTC))
+        pending = PendingAction(state=AgentState.ERROR, detail="Slow down.", error=error)
+        return session(state=AgentState.ERROR, needs_attention=True, pending=pending)
+
+    service, sender, directory = push(failed(ErrorKind.RATE_LIMITED))
+    assert [service.notify("s1") for _ in range(3)] == [1, 0, 0]
+    assert "turn failed: it is rate limited" in sender.sent[-1][1] and "Slow down." in sender.sent[-1][1]
+    directory.now = failed(ErrorKind.LOGIN_REQUIRED)  # another failure
+    assert service.notify("s1") == 1
+    directory.now = session()  # a turn that ended well
+    service.notify_done("s1")
+    directory.now = failed(ErrorKind.LOGIN_REQUIRED)
+    assert service.notify("s1") == 1
 
 
 def test_all_sends_finished_turns_to_the_devices_that_take_them() -> None:

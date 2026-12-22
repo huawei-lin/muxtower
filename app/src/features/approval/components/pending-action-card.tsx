@@ -149,9 +149,9 @@ function FailedTurn({
       ) : null}
       {retry.data ? (
         <p role="status" className={ink.hint}>
-          {retry.data.task_id === null
-            ? 'No task is waiting for it: send it a message to go on.'
-            : 'The next task goes once its message box is empty.'}
+          {!retry.data.held
+            ? 'Nothing is waiting for it: send it a message to go on.'
+            : 'The next one waiting goes once its message box is empty.'}
         </p>
       ) : null}
       {retry.error ? <Banner tone="error">{retry.error.message}</Banner> : null}

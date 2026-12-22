@@ -157,6 +157,7 @@ class TaskService:
         self.repo = repo
         self.answer_seconds: float | None = None  # set by a test; else `answer_wait`
         self.releases = Releases(repo)  # of tasks to a session whose last turn failed
+        self.others: list[Callable[[str], bool]] = []  # whether something else waits to be told to it (watch events)
         self._proved: list[str] = []  # messages sent after all, by id: settled by the loop
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
@@ -348,15 +349,17 @@ class TaskService:
             self._held(task, None)
             return "waiting"
         failed = session.state == AgentState.ERROR
-        if failed and not self.releases.due(session):
-            self._held(task, HeldReason.ERROR)
-            return "waiting"
         mark = self.directory.typed_mark()
-        try:
-            body = SendInput(text=message, enter=True, after_error=failed)
+        body = SendInput(text=message, enter=True, after_error=failed)
+
+        def send() -> bool:
             if _by_remote_control(session):
                 self.directory.send_input(session.id, body)
-            elif not self.directory.send_if_no_dialog(session.id, body):
+                return True
+            return self.directory.send_if_no_dialog(session.id, body)
+
+        try:
+            if not (self.releases.through(session, send) if failed else send()):
                 self._held(task, HeldReason.ERROR if failed else HeldReason.PROMPT)
                 return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
@@ -366,8 +369,6 @@ class TaskService:
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
-        if failed:
-            self.releases.released(session)
         if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
             # Not typed again: once it is sent from the box, a second copy would go too.
             task.typed_id = self.directory.typed_id(session.id)
@@ -403,19 +404,19 @@ class TaskService:
             then = " It is not sent again by itself: send it again once that has passed."
             self._say(task, told + (f" It said: {excerpt(said)}" if said else "") + then, lambda: None)
 
-    def retry(self, session_id: str) -> int | None:
-        """Blocking. The owner's Try again on a session whose last turn failed: the held task that goes to it now, one
-        however often it is asked; None when none is held."""
+    def retry(self, session_id: str) -> bool:
+        """Blocking. The owner's Try again on a session whose last turn failed: the first of what is held for it goes
+        now, one however often it is asked. False when nothing is held."""
         session = self.directory.get(session_id)
-        waiting = next((t.id for t in self.repo.held() if t.to_id == session.id), None)
         if session.state != AgentState.ERROR:
             raise Conflict("its last turn did not fail")
-        if waiting is None:
-            return None
+        if not any(t.to_id == session.id for t in self.repo.held()) and not any(w(session.id) for w in self.others):
+            return False
         if not self.releases.ask(session):
             raise Conflict("its machine's muxtower is too old to try again from here: update it")
         self.wake()
-        return waiting
+        self.changed()  # the others that send look again
+        return True
 
     def _undeliverable(self, task: Task, why: str, then: str = "") -> str:
         """Marked so, and said: to its sender, a session still there (a task back), else to the owner. `then`:

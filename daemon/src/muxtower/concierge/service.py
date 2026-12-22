@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from muxtower.auth.service import TokenService
-from muxtower.concierge.events import Event, render
+from muxtower.concierge.events import Event, render, tell
 from muxtower.concierge.lifecycle import RELAUNCH_KEYS, ConciergeStarts
 from muxtower.concierge.ports import ConciergeEvents, ConciergeStore, RecordedEvent
 from muxtower.config import ConciergeSettings
@@ -22,11 +22,12 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.finished import Mark, News, Told, Turns, said
+from muxtower.sessions.finished import Mark, Told, Turns
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.watches import send_event
 from muxtower.teams.heads import events_head
-from muxtower.terminal.models import SendInput
+from muxtower.teams.releases import Releases
 
 logger = logging.getLogger("muxtower.concierge")
 
@@ -70,6 +71,7 @@ class ConciergeService:
         self.store = store
         self.events = events
         self.turns = Turns(directory)
+        self.releases: Releases | None = None  # when it is told after its last turn failed (set by the app)
         self._looked: dict[str, Mark] = {}  # each watched session's mark, for what of it is not kept on disk
         self.state = store.load()
         self.starts = ConciergeStarts(settings, sessions, directory, tokens, store, self.state, archive, version)
@@ -170,17 +172,12 @@ class ConciergeService:
             self.state.cursors[session_id] = mark.cursor
         return before != (seen, told, mark.cursor)
 
-    def _event(
-        self, session_id: str, name: str, kind: str, session: Session | None = None, news: News | None = None
-    ) -> Event:
+    def _event(self, session_id: str, name: str, kind: str) -> Event:
         watched_as = self.state.names.get(session_id)
-        event = Event(
+        return Event(
             number=self.events.next_number(), at=datetime.now().astimezone(), session_id=session_id, name=name,
             watched_as=watched_as if watched_as and watched_as != name else None, kind=kind,
         )  # fmt: skip
-        if session is not None and news is not None:
-            event.state, event.after, event.latest = session.state.value, news.after, news.latest
-        return event
 
     def _record(self, event: Event) -> str:
         line = render(event)
@@ -213,20 +210,17 @@ class ConciergeService:
             changed = self._keep(session_id, mark) or changed
             if news is None:
                 continue
-            event = self._event(session_id, session.name, news.kind, session, news)
-            if news.kind == "needs_owner":
-                if pending := session.pending:
-                    event.asks = f"{pending.tool_name or ''} {pending.detail or ''}".strip() or None
-                    event.options = [(o.key, o.label) for o in pending.options]
-            else:
-                event.said = said(session, news)
-            lines.append(self._record(event))
+            lines.append(self._record(tell(self._event(session_id, session.name, news.kind), session, news)))
         if changed:
             self.store.save(self.state)  # what happens while the daemon is down is told after it
         return lines
 
     def recorded(self, after: int, limit: int = 50) -> list[RecordedEvent]:
         return self.events.after(after, limit)
+
+    def waits_for(self, session_id: str) -> bool:
+        """Whether events wait to be told to it: to the concierge."""
+        return session_id == self.state.session_id and bool(self.events.undelivered())
 
     def deliver(self) -> None:
         """Blocking. Sends the events not yet told as one message, once the concierge is idle: not in the
@@ -239,7 +233,7 @@ class ConciergeService:
         if self._held_since is None:
             self._held_since = time.monotonic()
         concierge = self.directory.find(self.state.session_id) if self.state.session_id else None
-        if concierge is None or concierge.needs_attention:
+        if concierge is None or concierge.on_prompt:
             return
         if concierge.state == AgentState.BUSY and time.monotonic() - self._held_since < HOLD_SECONDS:
             return
@@ -260,7 +254,8 @@ class ConciergeService:
                 return
         text = ("\n" if concierge.remote_id else " | ").join(lines)
         try:
-            self.directory.send_input(concierge.id, SendInput(text=text, enter=True), push=True)
+            if not send_event(self.directory, self.releases, concierge, text):
+                return
         except Conflict as exc:
             logger.warning("could not tell the concierge: %s", exc)
             return

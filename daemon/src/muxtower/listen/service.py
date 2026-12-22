@@ -25,6 +25,7 @@ from muxtower.config import DEFAULT_LISTEN_PROMPT
 from muxtower.infra.bus import EventBus
 from muxtower.listen.language import language_of, named
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.failures import failure_said
 from muxtower.sessions.models import ConversationItemKind, StateSource
 
 logger = logging.getLogger("muxtower.listen")
@@ -173,7 +174,10 @@ class ListenService:
             for asked, said in earlier:
                 lines += [f"User: {asked[:EARLIER_PROMPT_CHARS]}", f"Said: {said}"]
         lines += ["This turn:", f"User: {(prompt or '-')[:PROMPT_CHARS]}", f"Assistant's reply: {reply[-REPLY_CHARS:]}"]
-        if session.needs_attention and session.pending:
+        if session.state == AgentState.ERROR:
+            words = session.pending.detail if session.pending else None
+            lines.append(f"Its turn failed: {failure_said(session)}. {words or ''}".strip())
+        elif session.needs_attention and session.pending:
             pending = session.pending
             options = " / ".join(o.label for o in pending.options)
             asked = " ".join(filter(None, [pending.tool_name, pending.detail]))
