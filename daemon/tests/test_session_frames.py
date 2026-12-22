@@ -343,6 +343,30 @@ def test_an_owed_list_is_an_empty_change_from_what_the_client_holds(
         assert [s["name"] for s in phone.receive()["changed"]] == ["after"]  # `_Phone` checks its base
 
 
+def test_a_session_started_and_one_archived_come_with_the_order(
+    app: FastAPI, client: TestClient, auth: dict[str, str], six: list[str], tmp_path: Path
+) -> None:
+    """The new one is listed among the live ones and the archived one after them: neither is where a client would put
+    it by itself."""
+    app.state.archiver.archive(six[5])
+    with _open(client, auth) as ws:
+        phone = _Phone(ws)
+        phone.subscribe()
+        started = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="started")).id
+        app.state.archiver.archive(six[0])
+        _tell(app, ws)
+        frame = phone.receive()
+        while started not in [s["id"] for s in phone.held] or not all(
+            s["archived_at"] for s in phone.held if s["id"] == six[0]
+        ):
+            frame = phone.receive()
+        assert frame["type"] == "sessions_changes" and frame["order"] == [s["id"] for s in phone.held]
+        assert {started, six[0]} <= {s["id"] for s in frame["changed"]}
+        made = phone.held
+        assert phone.subscribe()["type"] == "sessions"
+        assert made == phone.held  # as the whole list has it
+
+
 def test_one_change_told_after_others_were_dropped_brings_them_all(
     app: FastAPI, client: TestClient, auth: dict[str, str], six: list[str]
 ) -> None:
