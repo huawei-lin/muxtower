@@ -7046,6 +7046,16 @@ export interface components {
             /** @description login_required: signed out there. subscription: its plan or account does not allow it. usage_limit: used up until it resets (`resets_at`, where said). rate_limited, connection: passes by itself. unknown: `detail` says what the agent said */
             kind: components["schemas"]["ErrorKind"];
             /**
+             * Prompt
+             * @description a digest of the prompt whose turn failed, by which a task's sender is told; null: not known
+             */
+            prompt?: string | null;
+            /**
+             * Signed In At
+             * @description login_required: when its sign-in changed since, so it may work again; null: not known
+             */
+            signed_in_at?: string | null;
+            /**
              * Since
              * Format: date-time
              * @description when that turn failed

@@ -21,7 +21,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import (
@@ -35,9 +35,12 @@ from muxtower.runtimes.models import (
     Queue,
 )
 from muxtower.runtimes.spec import Classification
-from muxtower.sessions.failures import FailedTurn, TurnMark, after_screen, on_clock
+from muxtower.sessions.failures import FailedTurn, TurnMark, after_screen, on_clock, prompt_digest
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
+
+if TYPE_CHECKING:
+    from muxtower.hooks.events import HookEvent
 
 STALE_HOOK_SECONDS = 10.0
 
@@ -132,6 +135,9 @@ class LiveSession:
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
     known_since: float = field(default_factory=time.monotonic)  # when this daemon first looked at it
+    prompt: str | None = None  # the last prompt a hook told of (`prompt_digest`); None: not known
+    # Its sign-in as it was at that failure (`SignIns.marker`): what differs later may have mended it.
+    sign_in: tuple[datetime, tuple[int, ...]] | None = None
     mark: TurnMark | None = None  # its transcript's last turn mark, taken into account
     last_message: str | None = None
     replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one
@@ -168,6 +174,12 @@ class LiveSession:
     def shared(self) -> bool:
         """The screen, its dialogs and the main's reports may belong to another thread: answer in Terminal."""
         return self.multiple_threads or self.conflict is not None
+
+    def heard(self, event: "HookEvent") -> None:
+        if event.hook_event_name == "UserPromptSubmit":
+            self.prompt = prompt_digest(event.prompt_text) if event.prompt_text else None
+        elif event.hook_event_name == "SessionStart":
+            self.prompt = None
 
     def said(self, hook: HookState) -> None:
         """The latest reply, as `hook` has it, with when its turn ended."""

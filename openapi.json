@@ -9472,6 +9472,31 @@
             "$ref": "#/components/schemas/ErrorKind",
             "description": "login_required: signed out there. subscription: its plan or account does not allow it. usage_limit: used up until it resets (`resets_at`, where said). rate_limited, connection: passes by itself. unknown: `detail` says what the agent said"
           },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a digest of the prompt whose turn failed, by which a task's sender is told; null: not known",
+            "title": "Prompt"
+          },
+          "signed_in_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "login_required: when its sign-in changed since, so it may work again; null: not known",
+            "title": "Signed In At"
+          },
           "since": {
             "description": "when that turn failed",
             "format": "date-time",

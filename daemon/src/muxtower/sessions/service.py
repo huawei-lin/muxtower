@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,6 +20,7 @@ from muxtower.agents.account_models import AccountBinding, AccountInfo
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.home import AgentHome
+from muxtower.agents.sign_ins import SignIns
 from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
@@ -125,6 +126,7 @@ class SessionService:
         self.config = config
         self.accounts = accounts
         self.default_accounts = Accounts(runtimes={name: runtime.config for name, runtime in runtimes.items()})
+        self.sign_ins = SignIns(self.default_accounts)
         self.account_readers: AccountReaders | None = None
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
@@ -749,6 +751,7 @@ class SessionService:
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
             errors = runtime.errors if runtime else None
+            live.heard(event)
             live.failure = after_event(live.failure, event, errors, time.monotonic())
             if live.hook is not None and live.hook.last_message:
                 live.said(live.hook)
@@ -849,9 +852,33 @@ class SessionService:
         finally:
             live.writing.release()
 
+    def look_at_sign_in(self, record: SessionRecord, live: LiveSession, login_closed: bool) -> bool:
+        """Of one signed out: whether its sign-in changed since, so its owner may have mended it (a refresh of its token
+        counts too): its login file, read again only once it changed, or its own login dialog closed. Told once a
+        change; the failure stands until a turn starts."""
+        failure = live.failure
+        if failure is None or not live.writing.acquire(blocking=False):
+            return False
+        try:
+            marker = self.sign_ins.marker(record)
+            known = live.sign_in[1] if live.sign_in and live.sign_in[0] == failure.since else None
+            if marker is not None:
+                live.sign_in = failure.since, marker
+            mended = marker is not None and known is not None and marker != known
+            if not login_closed and not (mended and self.sign_ins.present(record)):
+                return False
+            live.failure = replace(failure, signed_in_at=datetime.now(UTC))
+            self.refresh(record, live, AgentState.ERROR)
+            return True
+        finally:
+            live.writing.release()
+
     def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
         effective = self._merge(record, live)
         live.effective = effective
+        if live.failure is not None and live.failure.prompt is None and live.prompt is not None:
+            live.failure = replace(live.failure, prompt=live.prompt)  # a prompt since would have ended it
+            live.effective = effective = self._merge(record, live)
         if live.failure != live.kept_failure:
             self.repo.save_failed_turn(record.id, live.failure.dump() if live.failure else None)
             live.kept_failure = live.failure

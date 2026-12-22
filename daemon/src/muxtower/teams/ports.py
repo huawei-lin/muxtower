@@ -57,6 +57,8 @@ class Task:
     status: str  # delivered | held | undeliverable
     delivered_at: datetime | None = None
     held_reason: str | None = None  # why it waits while held (`HeldReason`); None: not known, or it went
+    prompt: str | None = None  # delivered: the message as typed (`prompt_digest`)
+    failed: str | None = None  # its turn failed, and its sender was told: the kind (`ErrorKind`)
     typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
 
 
@@ -69,6 +71,7 @@ class Release:
     due_at: datetime | None = None  # None: not by time
     asked: bool = False  # the owner pressed Try again
     released_at: datetime | None = None  # the last task let through
+    signed_in_at: datetime | None = None  # the change of its sign-in that was for (`TurnError.signed_in_at`)
 
 
 class TaskRepository(Protocol):
@@ -85,6 +88,10 @@ class TaskRepository(Protocol):
         ...
 
     def update(self, task: Task) -> None: ...
+    def last_delivered(self) -> list[Task]:
+        """The task each session got last, where its turn is not known to have failed."""
+        ...
+
     def held(self) -> list[Task]: ...
     def undelivered_as(self, typed_id: str) -> Task | None:
         """The undeliverable task typed as that message."""

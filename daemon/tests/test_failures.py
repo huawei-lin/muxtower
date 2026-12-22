@@ -350,7 +350,9 @@ def test_a_failure_is_kept_across_a_restart_until_its_transcript_says_a_turn_sta
 def test_a_kept_failure_reads_back_as_it_was() -> None:
     resets = datetime(2026, 1, 5, 15, tzinfo=UTC)
     at = time.monotonic() - 60
-    failure = FailedTurn(ErrorKind.RATE_LIMITED, at, "Slow down…", "rate_limit", resets, "link", on_clock(at))
+    failure = FailedTurn(
+        ErrorKind.RATE_LIMITED, at, "Slow down…", "rate_limit", resets, "link", on_clock(at), resets, "abc"
+    )
     back = FailedTurn.load(failure.dump())
     assert back and back.at == pytest.approx(failure.at, abs=0.5)
     assert dataclasses.replace(back, at=failure.at) == failure

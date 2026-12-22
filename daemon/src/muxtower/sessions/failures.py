@@ -3,6 +3,7 @@ linked server, its transcript, its screen), that stands until evidence of a late
 passed, the input box is back, the agent says it waits for input, or the error left the screen (pure; `live.py`
 merges it)."""
 
+import hashlib
 import json
 import time
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,11 @@ ENDS = frozenset({"UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "Int
 WORKS = frozenset({"PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"})
 
 
+def prompt_digest(text: str) -> str:
+    """Names a prompt without its words, whitespace aside (a box wraps it)."""
+    return hashlib.sha256("".join(text.split()).encode()).hexdigest()[:16]
+
+
 def on_clock(at: float) -> datetime:
     """A monotonic time as the clock's."""
     return datetime.fromtimestamp(time.time() - (time.monotonic() - at), UTC)
@@ -41,20 +47,31 @@ class FailedTurn:
     source: str = "hook"  # hook | link | transcript | screen
     since: datetime = field(default_factory=lambda: datetime.now(UTC))  # `at` on the clock, the same at every reading
 
+    signed_in_at: datetime | None = None  # its sign-in changed since
+    prompt: str | None = None  # the prompt whose turn it was (`prompt_digest`); None: not known
+
     def pending(self) -> PendingAction:
         return PendingAction(
             state=AgentState.ERROR,
             detail=self.text,
             resets_at=self.resets_at,
-            error=TurnError(kind=self.kind, since=self.since),
+            error=TurnError(kind=self.kind, since=self.since, signed_in_at=self.signed_in_at, prompt=self.prompt),
         )
 
     def dump(self) -> str:
         """JSON for storage, with the clock's time, which survives a restart."""
         at = self.since.timestamp()
         resets = self.resets_at.isoformat() if self.resets_at else None
-        data = {"kind": self.kind, "at": at, "text": self.text, "code": self.code, "resets_at": resets}
-        return json.dumps({**data, "source": self.source}, ensure_ascii=False)
+        data = {
+            "kind": self.kind,
+            "at": at,
+            "text": self.text,
+            "code": self.code,
+            "resets_at": resets,
+            "prompt": self.prompt,
+        }
+        signed_in = self.signed_in_at.isoformat() if self.signed_in_at else None
+        return json.dumps({**data, "source": self.source, "signed_in_at": signed_in}, ensure_ascii=False)
 
     @classmethod
     def load(cls, raw: str) -> "FailedTurn | None":
@@ -65,7 +82,8 @@ class FailedTurn:
             resets = datetime.fromisoformat(data["resets_at"]) if data.get("resets_at") else None
             since = datetime.fromtimestamp(float(data["at"]), UTC)
             kind, text, code = ErrorKind(data["kind"]), data.get("text"), data.get("code")
-            return cls(kind, at, text, code, resets, str(data["source"]), since)
+            signed_in = datetime.fromisoformat(data["signed_in_at"]) if data.get("signed_in_at") else None
+            return cls(kind, at, text, code, resets, str(data["source"]), since, signed_in, data.get("prompt"))
         except (ValueError, KeyError, TypeError, OverflowError):
             return None
 

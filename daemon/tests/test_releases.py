@@ -12,11 +12,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.agents.accounts import Accounts
+from muxtower.agents.sign_ins import SignIns
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.infra.db import Database
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState as S
-from muxtower.sessions.failures import FailedTurn
+from muxtower.sessions.failures import FailedTurn, prompt_digest
 from muxtower.sessions.models import CreateSession, PendingAction, TurnError
 from muxtower.sources.codex.ports import Message
 from muxtower.teams.releases import AFTER_RESET, WAITS, Releases
@@ -236,3 +238,96 @@ def test_a_release_is_kept_as_it_was(db: Database) -> None:
     assert kept.asked and kept.due_at is None
     releases.look(lambda _: in_state(S.IDLE))
     assert repo.releases() == {}
+
+
+# --- its sign-in changed, and what became of a task ---------------------------------------------
+
+
+class Signed:
+    """The login file as its marker says it."""
+
+    def __init__(self) -> None:
+        self.at, self.there = 1, True
+
+    def marker(self, record: Any) -> tuple[int, ...]:
+        return (self.at,)
+
+    def present(self, record: Any) -> bool:
+        return self.there
+
+
+def looks(team: Team, closed: bool = False) -> bool:
+    svc = team.app.state.sessions
+    return bool(svc.look_at_sign_in(svc.record(team.worker.id), svc.live_of(team.worker.id), closed))
+
+
+def test_a_changed_sign_in_lets_one_through_each_time(team: Team) -> None:
+    team.app.state.sessions.sign_ins = signed = Signed()
+    signed.at = 5  # what it was before the failure says nothing
+    team.fails(ErrorKind.LOGIN_REQUIRED)
+    team.sends("one", "two", "three")
+    assert not looks(team) and team.typed() == []
+    signed.at, signed.there = 6, False  # signed out for good: the file changed too
+    assert not looks(team) and team.typed() == []
+    signed.at, signed.there = 7, True
+    assert looks(team) and not looks(team)
+    assert team.typed() == ["one"] and team.typed() == ["one"]
+    team.fails(ErrorKind.LOGIN_REQUIRED)  # and that turn failed too: from a new look
+    assert not looks(team) and team.typed() == ["one"]
+    assert looks(team, closed=True)  # its own login dialog closed
+    assert team.typed() == ["one", "two"]
+
+
+def test_a_sign_in_is_known_by_its_file_alone(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    signs = SignIns(Accounts(home, {}, {}))
+    record: Any = SimpleNamespace(runtime="codex", account=None, launch_home=None)
+    assert signs.marker(record) == () and not signs.present(record)
+    login = home / ".codex" / "auth.json"
+    login.write_text('{"tokens": {"access_token": "made-up"}}')
+    first = signs.marker(record)
+    assert first and signs.present(record) and signs.marker(record) == first
+    login.write_text('{"tokens": {"access_token": "made-up-2"}}')
+    assert signs.marker(record) != first
+    assert signs.marker(SimpleNamespace(runtime="opencode", account=None, launch_home=None)) is None  # type: ignore[arg-type]
+
+
+def lead_tasks(team: Team, auth: dict[str, str]) -> list[str]:
+    sent = team.client.get(f"/v1/sessions/{team.worker.id}/tasks", headers=auth, params={"limit": 50}).json()
+    lead = next(t["from_id"] for t in sent if t["from_id"])
+    told = team.client.get(f"/v1/sessions/{lead}/tasks", headers=auth, params={"limit": 50}).json()
+    return [t["text"] for t in told if t["to_id"] == lead]
+
+
+def prompted(team: Team, text: str) -> None:
+    svc = team.app.state.sessions
+    svc.live_of(team.worker.id).prompt = prompt_digest(text)
+
+
+def test_a_sender_is_told_once_that_the_turn_of_its_task_failed(team: Team, auth: dict[str, str]) -> None:
+    team.sends("Add retries")
+    assert team.typed() == ["Add retries"]
+    team.fails(ErrorKind.RATE_LIMITED)  # whose turn it was is not known: nothing is claimed
+    team.tasks.deliver()
+    assert lead_tasks(team, auth) == []
+    prompted(team, "the owner's own words")
+    team.fails(ErrorKind.RATE_LIMITED)
+    team.tasks.deliver()
+    assert lead_tasks(team, auth) == []
+    prompted(team, typed(team.pane)[0])
+    team.fails(ErrorKind.RATE_LIMITED)
+    for _ in range(3):
+        team.tasks.deliver()
+    [told] = lead_tasks(team, auth)
+    assert "reached worker, but its turn failed: it is rate limited. It said: Slow down." in told
+    assert team.typed() == ["Add retries"]  # never typed again
+
+
+def test_an_older_failure_of_the_same_words_is_not_this_tasks(team: Team, auth: dict[str, str]) -> None:
+    team.sends("Add retries")
+    team.typed()
+    prompted(team, typed(team.pane)[0])
+    team.fails(ErrorKind.RATE_LIMITED, ago=5)
+    team.tasks.deliver()
+    assert lead_tasks(team, auth) == []

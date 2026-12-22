@@ -8,7 +8,8 @@ LOGIN_ADAPTERS = {
         claude.label,
         frozenset({"darwin"}),
         label_root=claude.label_root,
+        file=".credentials.json",
         api_key_vars=("ANTHROPIC_API_KEY",),
     ),
-    "codex": LoginAdapter(codex.check, codex.processes, codex.label),
+    "codex": LoginAdapter(codex.check, codex.processes, codex.label, file="auth.json"),
 }

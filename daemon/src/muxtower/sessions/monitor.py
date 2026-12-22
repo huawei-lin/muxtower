@@ -21,6 +21,7 @@ from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_e
 from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.infra.procfs import one_parent_table
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.failures import after_event
@@ -325,6 +326,7 @@ class Monitor(Reconciler):
                     if event.transcript_path:
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
+                    live.heard(event)
                     live.failure = after_event(live.failure, event, runtime.errors if runtime else None, now)
                     if event.hook_event_name != "SessionStart" and event.written:
                         activity = max(activity, event.written)
@@ -445,6 +447,10 @@ class Monitor(Reconciler):
                 result.sessions_changed |= changed
                 if entered and record.id not in result.attention:
                     result.attention.append(record.id)
+            if live.failure is not None and live.failure.kind == ErrorKind.LOGIN_REQUIRED:
+                was = previous.classification if previous is not None else None
+                closed = was is not None and was.login and classification.box_shown is True
+                result.sessions_changed |= svc.look_at_sign_in(record, live, closed)
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
                 svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])
             seen = (remote_id, transcript, title, alt_screen, attached, in_background)

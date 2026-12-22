@@ -36,8 +36,10 @@ from typing import Any
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Invalid, NotFound, box_taken
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.failures import prompt_digest
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import SessionSource
 from muxtower.teams.heads import (
@@ -92,7 +94,12 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
     if task.held_reason == HeldReason.PROMPT:
         return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
     if task.held_reason == HeldReason.ERROR:
-        return f"{name}'s last turn failed: it gets the task once its error has passed"
+        error = receiver.pending.error if receiver and receiver.pending else None
+        if error is None or error.kind not in OWNERS:
+            why = f" ({SAID[error.kind]})" if error else ""
+            return f"{name}'s last turn failed{why}: it gets the task once that has passed"
+        do = "sign in there" if error.kind == ErrorKind.LOGIN_REQUIRED else "change that"
+        return f"{name}'s last turn failed: {SAID[error.kind]}. The owner has to {do}, or press Try again in the app"
     if task.held_reason == HeldReason.FRESH_START:
         return f"{name} is starting a fresh conversation: it gets the task after it is told its role again"
     return None
@@ -304,6 +311,7 @@ class TaskService:
         that cannot go now (its receiver waits on the owner, or the send failed) keeps the later ones back."""
         self._set_right()
         self.releases.look(self.directory.find)
+        self._tell_failed()
         queues: dict[str, list[Task]] = defaultdict(list)
         for task in self.repo.held():
             queues[task.to_id].append(task)
@@ -370,9 +378,30 @@ class TaskService:
                 "send it too, and you are told if it goes.",
             )
         task.status, task.delivered_at, task.held_reason = "delivered", datetime.now(UTC), None
+        task.prompt = prompt_digest(message)
         self.repo.update(task)
         self.changed()
         return "delivered"
+
+    def _tell_failed(self) -> None:
+        """A task's sender, once, when the turn it started failed: known by its very prompt, so never claimed of
+        another's, nor where its machine cannot say whose turn it was. It is not sent again."""
+        if not (last := self.repo.last_delivered()):
+            return
+        sessions = {s.id: s for s in self.directory.list()}
+        for task in last:
+            session = sessions.get(task.to_id)
+            error = session.pending.error if session and session.pending else None
+            if session is None or session.state != AgentState.ERROR or error is None or error.prompt != task.prompt:
+                continue
+            if task.delivered_at is None or error.since < task.delivered_at:
+                continue  # the same words, sent before
+            task.failed = error.kind.value
+            self.repo.update(task)
+            told = f"Your task {task.id} reached {session.name}, but its turn failed: {SAID[error.kind]}."
+            said = session.pending.detail if session.pending else None
+            then = " It is not sent again by itself: send it again once that has passed."
+            self._say(task, told + (f" It said: {excerpt(said)}" if said else "") + then, lambda: None)
 
     def retry(self, session_id: str) -> int | None:
         """Blocking. The owner's Try again on a session whose last turn failed: the held task that goes to it now, one

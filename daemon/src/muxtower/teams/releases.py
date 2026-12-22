@@ -1,6 +1,7 @@
 """When a session whose last turn failed gets a held task all the same (`teams/tasks.py`): one, to find out whether it
 works again; the rest stay behind it. By time where the error passes by itself (when its limit resets, else after a
-while, longer each time), never by time where a person has to act. Always once the owner presses Try again.
+while, longer each time), never by time where a person has to act: there, once its sign-in changed. Always once the
+owner presses Try again.
 
 Kept by the hub, a row a session. A failure is known by when it happened (`TurnError.since`), as its machine says; one
 that does not say (an older node's) is never let through."""
@@ -30,8 +31,12 @@ def due_at(session: Session, step: int, start: datetime) -> datetime | None:
     return start + WAITS[min(step, len(WAITS) - 1)]
 
 
+def _signed_in(session: Session) -> datetime | None:
+    return session.pending.error.signed_in_at if session.pending and session.pending.error else None
+
+
 class Releases:
-    """A tap and a time that come together let one task through: `released` settles both, under the lock."""
+    """A tap, a time and a sign-in that come together let one task through: `released` settles all, under the lock."""
 
     def __init__(self, repo: TaskRepository) -> None:
         self.repo = repo
@@ -75,13 +80,22 @@ class Releases:
     def due(self, session: Session) -> bool:
         with self._lock:
             row = self._row(session)
-            return row is not None and (row.asked or (row.due_at is not None and self.now() >= row.due_at))
+            if row is None:
+                return False
+            signed_in = _signed_in(session)
+            return (
+                row.asked
+                or (row.due_at is not None and self.now() >= row.due_at)
+                or (signed_in is not None and signed_in != row.signed_in_at)
+            )
 
     def released(self, session: Session) -> None:
         with self._lock:
             if (row := self._row(session)) is not None:
                 now, step = self.now(), row.step + 1
-                self._keep(session.id, Release(row.since, step, due_at(session, step, now), False, now))
+                self._keep(
+                    session.id, Release(row.since, step, due_at(session, step, now), False, now, _signed_in(session))
+                )
 
     def ask(self, session: Session) -> bool:
         """Try again: one task is due, however often it is pressed. False when it is in no error known here."""

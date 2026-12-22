@@ -31,6 +31,17 @@ class ErrorKind(StrEnum):
 OWNERS = frozenset({ErrorKind.LOGIN_REQUIRED, ErrorKind.SUBSCRIPTION})
 
 
+# Said of a session, for agents.
+SAID = {
+    ErrorKind.LOGIN_REQUIRED: "it is signed out",
+    ErrorKind.SUBSCRIPTION: "its plan does not allow this",
+    ErrorKind.USAGE_LIMIT: "its usage limit is reached",
+    ErrorKind.RATE_LIMITED: "it is rate limited",
+    ErrorKind.CONNECTION: "a connection problem",
+    ErrorKind.UNKNOWN: "an error",
+}
+
+
 class ErrorText(BaseModel):
     """A failure known by its words, where it comes with no code or with one that says less."""
 

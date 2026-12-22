@@ -53,6 +53,14 @@ class TurnError(BaseModel):
         "unknown: `detail` says what the agent said"
     )
     since: datetime = Field(description="when that turn failed")
+    signed_in_at: datetime | None = Field(
+        default=None,
+        description="login_required: when its sign-in changed since, so it may work again; null: not known",
+    )
+    prompt: str | None = Field(
+        default=None,
+        description="a digest of the prompt whose turn failed, by which a task's sender is told; null: not known",
+    )
 
     @field_validator("kind", mode="before")
     @classmethod
