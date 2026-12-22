@@ -36,7 +36,7 @@ def test_a_queued_message_is_told_from_the_screen(screen: str, queue: Queue) -> 
 
 def test_an_agent_without_such_keys_has_no_queue_to_send() -> None:
     for name, runtime in load_runtimes(None).items():
-        if name != "claude-code":
+        if name not in ("claude-code", "antigravity"):
             assert runtime.config.send_queued is None
             assert runtime.queue_of(screens.QUEUED_TOOL) is Queue.NONE
 
