@@ -179,6 +179,11 @@ it('leaves the list where it is when it was used after the click that opened the
     fireEvent.pointerDown(screen.getByRole('button', { name: /^acme/ })) // a header, a menu
     selected('d1/three') // opened from elsewhere (a notification, Back): that one is brought
     expect(scrolled).toEqual(['d1/one', 'd1/three'])
+    click('two')
+    fireEvent.wheel(screen.getByRole('link', { name: 'one' }))
+    selected('d1/unlisted') // another session came instead, one with no row here: the click on two is over
+    selected('d1/two') // opened later, from elsewhere: brought
+    expect(scrolled).toEqual(['d1/one', 'd1/three', 'd1/two'])
   } finally {
     Element.prototype.scrollIntoView = was
   }
