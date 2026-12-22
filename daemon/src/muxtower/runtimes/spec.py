@@ -483,14 +483,17 @@ class EffortOption(BaseModel):
 
 
 class LaunchDefaultsConfig(BaseModel):
-    """Where a runtime's own CLI stores its configured default model and effort inside `agent_home`."""
+    """Where a runtime's own CLI stores its configured default model and effort inside `agent_home`, or, for one
+    with no account home, inside `folder` under the user's home."""
+
+    folder: str | None = None
 
     file: str
     format: Literal["json", "toml"] = "json"
     model_key: str | None = None
     effort_key: str | None = None
 
-    @field_validator("file")
+    @field_validator("file", "folder")
     @classmethod
     def _relative_file(cls, value: str) -> str:
         parts = Path(value).parts

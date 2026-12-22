@@ -134,3 +134,39 @@ def test_no_symlink_below_home(log: Path, part: str, tmp_path: Path) -> None:
     assert not public_file(str(log))
     with pytest.raises(OSError):
         open_public(str(log))
+
+
+def test_tool_call_details_cover_agy_1_6_tools(log: Path) -> None:
+    log.write_text(
+        line(
+            "PLANNER_RESPONSE",
+            source="MODEL",
+            tool_calls=[
+                {"name": "search_web", "args": {"query": '"muxtower antigravity"'}},
+                {"name": "manage_task", "args": {"Action": '"status"', "TaskId": '"task-42"'}},
+                {"name": "invoke_subagent", "args": {"Role": '"Codebase Researcher"'}},
+                {"name": "run_workflow", "args": {"Description": '"Fan out module checks"'}},
+                {"name": "ask_question", "args": {"questions": [{"question": '"Pick a layout?"'}]}},
+                {
+                    "name": "update_steps",
+                    "args": {
+                        "steps": [
+                            {"title": '"Audit"', "status": "done"},
+                            {"title": '"Deploy cluster"', "status": "in_progress"},
+                        ]
+                    },
+                },
+                {"name": "swarm", "args": {"action": '"add"', "name": '"worker-1"'}},
+            ],
+        )
+    )
+    items = Transcripts().conversation("s", str(log), 0, 20, KEY).items
+    assert [(i.tool_name, i.text) for i in items] == [
+        ("search_web", "muxtower antigravity"),
+        ("manage_task", "status task-42"),
+        ("invoke_subagent", "Codebase Researcher"),
+        ("run_workflow", "Fan out module checks"),
+        ("ask_question", "Pick a layout?"),
+        ("update_steps", "Deploy cluster"),
+        ("swarm", "add worker-1"),
+    ]

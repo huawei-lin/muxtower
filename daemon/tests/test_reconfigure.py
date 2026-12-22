@@ -1,6 +1,7 @@
 """Mid-session launch option reconfiguration (permission mode, model, effort, extra args) across runtimes,
 sleeping sessions, busy guards, failure rollback, and Hub->Node proxying."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -241,3 +242,54 @@ def test_reconfigure_rejects_adopted_and_concierge_and_proxies_node_sessions(
     assert proxied.permission_mode == "auto"
     called.assert_called_once()
     assert called.call_args.args[:2] == ("box", "abc123")
+
+
+def test_agy_reconfigure_and_sleeping_wake_preserve_explicit_mode_and_extra_args(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    created = app.state.sessions.create(CreateSession(runtime="antigravity", cwd=str(tmp_path), permission_mode="plan"))
+    rec = app.state.sessions.record(created.id)
+    rec.agent_id = AGY_ID
+    app.state.sessions.repo.upsert(rec)
+    app.state.sessions.live_of(created.id).hook = apply_event(None, HookEvent(hook_event_name="Stop"))
+
+    # Live reconfigure preserves extra args (--sandbox, --add-dir) and explicit mode (auto).
+    extra_dir = str(tmp_path / "extra")
+    res = client.post(
+        f"/v1/sessions/{created.id}/reconfigure",
+        json={
+            "permission_mode": "auto",
+            "model": "gemini-4-neon-high",
+            "effort": "xhigh",
+            "args": ["--sandbox", "--add-dir", extra_dir],
+        },
+        headers=auth,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["permission_mode"] == "auto"
+    assert body["model"] == "gemini-4-neon-high"
+    assert body["effort"] == "xhigh"
+    assert body["extra_args"] == ["--sandbox", "--add-dir", extra_dir]
+    pane = tmux.pane(app.state.sessions.record(created.id).pane)
+    assert "--mode" in pane.argv and "auto" in pane.argv
+    assert "--sandbox" in pane.argv and extra_dir in pane.argv
+
+    # Sleeping session reconfigured to bypass keeps bypass + extra args when woken by owner.
+    rec = app.state.sessions.record(created.id)
+    rec.sleeping = True
+    rec.interrupted_at = datetime.now(UTC)
+    app.state.sessions.repo.upsert(rec)
+    res2 = client.post(
+        f"/v1/sessions/{created.id}/reconfigure",
+        json={"permission_mode": "bypass", "args": ["--sandbox"]},
+        headers=auth,
+    )
+    assert res2.status_code == 200, res2.text
+    started = app.state.recovery.recover([created.id])
+    assert len(started) == 1
+    woken = tmux.pane(app.state.sessions.record(created.id).pane)
+    assert "--dangerously-skip-permissions" in woken.argv
+    assert "--sandbox" in woken.argv
+    assert app.state.sessions.get(created.id).permission_mode == "bypass"
+    assert app.state.sessions.get(created.id).extra_args == ["--sandbox"]

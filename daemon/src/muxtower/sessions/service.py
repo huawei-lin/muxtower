@@ -432,7 +432,7 @@ class SessionService:
         resume: str | None = None, concierge_id: str | None = None,
         keep_interrupted_busy: bool = False, fork_of: str | None = None,
         auto_approve: bool = False, saved_account: AccountBinding | None = None,
-        verify_agent_id: str | None = None,
+        verify_agent_id: str | None = None, preserve_args: bool = False,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
@@ -522,7 +522,9 @@ class SessionService:
                 interrupted_busy=bool(again and keep_interrupted_busy and again.interrupted_busy),
                 named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
                 named_at=again.named_at if again else (now if name else None),
-                launch_args=stored_options(list(args), runtime.config, again),
+                launch_args=again.launch_args
+                if (preserve_args and again is not None)
+                else stored_options(list(args), runtime.config, again),
                 agent_id=again.agent_id if again else resume,
                 account=binding,
                 launch_home=str(home.root) if home else None,
@@ -866,7 +868,11 @@ class SessionService:
             if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
                 self.fresh_starts.session_started(session_id, event)
             if isinstance(event, LocalReport) and record.account is None and record.launch_home is None:
-                live.hook_transcript = event.remember(self.hook_files / f"{record.id}.events", live.hook_transcript)
+                if event.hint is not None:
+                    public = event.remember(self.hook_files / f"{record.id}.events", live.remembered_transcript)
+                    if public is not None:
+                        live.remembered_transcript = public
+                        live.hook_transcript = public
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
             if live.hook is not None and live.hook.last_message:

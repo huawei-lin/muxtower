@@ -136,10 +136,17 @@ class RecoveryService:
         if record.agent_id:
             record.agent_id = self.resumability.main_agent(record.runtime, record.agent_id, record.account)
         should_continue = bool(auto_continue and record.interrupted_busy and runtime.config.resume and record.agent_id)
-        args = resume_args(record, runtime.config)
+        args = resume_args(record, runtime.config, wake=record.sleeping)
         logger.info("starting interrupted session %s (%s) again", record.id, record.name)
         started = self.sessions.launch(
-            runtime, record.cwd, args, None, hooks=True, again=record, keep_interrupted_busy=should_continue
+            runtime,
+            record.cwd,
+            args,
+            None,
+            hooks=True,
+            again=record,
+            keep_interrupted_busy=should_continue,
+            preserve_args=record.sleeping,
         )
         if should_continue:
             with self._continue_lock:

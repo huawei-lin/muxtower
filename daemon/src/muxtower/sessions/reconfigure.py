@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.interrupted import RECOVERY_OPTIONS, launch_options
+from muxtower.sessions.interrupted import RECOVERY_OPTIONS, user_launch_options
 from muxtower.sessions.launch import AGENTS_OWN, effort_of, extra_args_of, launch_args, mode_of, model_of
 from muxtower.sessions.models import ReconfigureSession, Session
 from muxtower.sessions.ports import SessionSource
@@ -74,7 +74,7 @@ class ReconfigureService:
             if not (runtime.config.permission_modes or runtime.config.model_args or runtime.config.effort_levels):
                 raise Conflict(f"{runtime.config.display_label} has no configurable launch options")
 
-            base = launch_options(list(record.launch_args or []), runtime.config)
+            base = user_launch_options(list(record.launch_args or []), runtime.config)
             cur_mode = mode_of(base, runtime.config) or AGENTS_OWN
             cur_model = model_of(base, runtime.config) or AGENTS_OWN
             cur_effort = effort_of(base, runtime.config) or AGENTS_OWN
@@ -83,7 +83,7 @@ class ReconfigureService:
             next_mode = cur_mode if req.permission_mode is None else req.permission_mode
             next_model = cur_model if req.model is None else req.model
             next_effort = cur_effort if req.effort is None else req.effort
-            next_extra = cur_extra if req.args is None else launch_options(list(req.args), runtime.config)
+            next_extra = cur_extra if req.args is None else user_launch_options(list(req.args), runtime.config)
 
             new_options = launch_args(
                 runtime.config,
@@ -149,6 +149,7 @@ class ReconfigureService:
                     hooks=True,
                     again=again,
                     saved_account=record.account,
+                    preserve_args=True,
                 )
             except Exception:
                 # Preserve the session record with its prior valid options so the user can recover cleanly.

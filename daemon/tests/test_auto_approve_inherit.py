@@ -68,7 +68,11 @@ def hub(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> Hub
     return Hub(make_app, tmp_path, tmux)
 
 
-def test_sub_session_inherits_auto_approve_and_passes_it_on(hub: Hub) -> None:
+def test_sub_session_inherits_auto_approve_and_passes_it_on(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
+    from muxtower.hooks import agy_install
+
+    monkeypatch.setenv("HOME", str(hub.tmp_path))  # Antigravity's children need its bridge, installed here only
+    agy_install.configure("mcp", False, hub.tmp_path / "state")
     assert hub.set_auto_approve(hub.lead_id, True)["auto_approve"] is True
     capable = sorted(name for name, rt in hub.app.state.sessions.runtimes.items() if rt.config.auto_approve_states)
     assert capable

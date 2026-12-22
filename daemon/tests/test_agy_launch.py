@@ -43,8 +43,11 @@ def test_native_modes(
 
 
 def test_no_implicit_escalation(client: TestClient, auth: dict[str, str]) -> None:
+    from muxtower.runtimes.models import AgentState
+
     spec = builtin_spec("antigravity")
-    assert not spec.trigger_start_mode and not spec.auto_approve_states
+    assert not spec.trigger_start_mode
+    assert spec.auto_approve_states == [AgentState.NEEDS_PERMISSION]
     choices = client.get("/v1/runtimes", headers=auth).json()
     info = next(item for item in choices if item["name"] == spec.name)
     assert info["default_mode"] == "agent"

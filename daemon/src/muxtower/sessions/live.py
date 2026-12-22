@@ -138,6 +138,7 @@ class LiveSession:
     transcript: str | None = None  # its Claude Code transcript file, when it has one
     event_offset: int = 0
     hook_transcript: str | None = None  # the transcript its hooks last named
+    remembered_transcript: str | None = None  # last public transcript written to <id>.events (dedupes appends)
     works_in: str | None = None  # the folder its transcript's latest line was written in (`transcript_cwd.py`)
     title: str | None = None  # the name its Claude Code goes by, when it has one
     title_origin: AgentName | None = None  # where that name came from, and since when

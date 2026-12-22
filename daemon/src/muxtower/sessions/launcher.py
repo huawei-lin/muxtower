@@ -27,6 +27,18 @@ class NodeStarter(Protocol):
     def list_folders(self, name: str, prefix: str) -> list[str]: ...
 
 
+def model_of_label(named: str, models: list[ModelInfo], efforts: set[str]) -> tuple[str | None, str | None]:
+    """The listed model a CLI's own settings name (by label, or by id), and the effort its id ends with when
+    named by label; (None, None) when none is: a label is never passed as `--model`."""
+    for model in models:
+        if named == model.label:
+            tail = model.id.rsplit("-", 1)[-1]
+            return model.id, tail if tail in efforts else None
+        if named == model.id:
+            return model.id, None
+    return None, None
+
+
 class Launcher:
     def __init__(
         self, directory: SessionDirectory, starters: list[HeadlessStarter], nodes: NodeStarter | None = None
@@ -52,6 +64,9 @@ class Launcher:
             efforts = [EffortInfo(id=e.id, label=e.label) for e in rt.config.effort_levels]
             effort_ids = {e.id for e in efforts}
             cli_model, cli_effort = read_cli_defaults(rt.config, home=catalog.home if catalog is not None else None)
+            labelled_effort = None
+            if rt.config.launch_defaults and rt.config.launch_defaults.folder and cli_model:
+                cli_model, labelled_effort = model_of_label(cli_model, models, effort_ids)
             default_model = (
                 (pref.model if pref and pref.model else None)
                 or cli_model
@@ -65,6 +80,7 @@ class Launcher:
                     for candidate in (
                         pref.effort if pref and pref.effort else None,
                         cli_effort,
+                        labelled_effort if default_model == cli_model else None,
                         rt.config.default_effort,
                         efforts[0].id if efforts else None,
                     )

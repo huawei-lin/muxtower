@@ -27,11 +27,23 @@ def test_explicit_pick(app: FastAPI, tmux: FakeTmux, capture: str, option: str, 
     app.state.monitor.tick()
     [record] = app.state.sessions.repo.list()
     approvals = app.state.approvals
-    with pytest.raises(Conflict):
-        approvals.approve(record.id, None, strict=True)
-    assert not pane.sent
+    if capture == screens.AGY_QUESTION:
+        # Questions are answered by a person: never auto-picked.
+        with pytest.raises(Conflict):
+            approvals.approve(record.id, None, strict=True)
+        assert not pane.sent
     approvals.approve(record.id, option)
     assert pane.sent == [("key", key) for key in keys]
+
+
+def test_default_approve_allows_once_only(app: FastAPI, tmux: FakeTmux) -> None:
+    pane = tmux.add_pane("default", "work", "agy")
+    pane.screen = screens.AGY_COMMAND
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    result = app.state.approvals.approve(record.id, None, strict=True)
+    assert result.option == "1"  # "Yes, run command", not either "always allow"
+    assert pane.sent == [("key", "Up"), ("key", "Up"), ("key", "Up"), ("key", "Enter")]
 
 
 @pytest.mark.parametrize("capture", [screens.AGY_TRUST, screens.AGY_SIGN_IN, "Data Use", "Choose your color scheme:"])

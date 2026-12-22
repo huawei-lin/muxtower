@@ -320,7 +320,7 @@ def read_cli_defaults(config: RuntimeConfig, *, home: Path | None = None) -> tup
     spec = config.launch_defaults
     if spec is None:
         return None, None
-    root = agent_home(config, home=home)
+    root = (home or Path.home()) / spec.folder if spec.folder else agent_home(config, home=home)
     if root is None:
         return None, None
     path = root / spec.file

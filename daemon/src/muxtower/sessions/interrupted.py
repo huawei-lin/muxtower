@@ -45,19 +45,34 @@ def _fork_flags(config: RuntimeConfig) -> tuple[set[str], set[str]]:
     return with_value, standalone
 
 
-def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
-    """The options among `args` (with the values they take), without a prompt or an earlier resume/fork."""
-    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
-        return policy[0](args, config.option_values)
+def _prompt_flags(config: RuntimeConfig) -> tuple[set[str], set[str]]:
+    """Value-taking flags used to deliver an initial prompt (never replayed on reconfigure/wake)."""
+    with_value: set[str] = {"-i", "-p", "--prompt", "--print", "--prompt-interactive"}
+    for i, arg in enumerate(config.prompt_args):
+        if not arg.startswith("-") or arg == "--":
+            continue
+        if "{prompt}" in arg:
+            with_value.add(arg.split("=", 1)[0])
+        elif i + 1 < len(config.prompt_args) and "{prompt}" in config.prompt_args[i + 1]:
+            with_value.add(arg)
+    return with_value, set()
+
+
+def _generic_launch_options(args: list[str], config: RuntimeConfig, *, drop_prompt: bool = False) -> list[str]:
     kept: list[str] = []
     takes_value = set(config.option_values)
     fork_value, fork_standalone = _fork_flags(config)
     drop_with_value = set(config.resume) | fork_value
+    if drop_prompt:
+        prompt_value, _ = _prompt_flags(config)
+        drop_with_value |= prompt_value | {"-r", "--resume"}
     i = 0
     while i < len(args):
         arg = args[i]
+        if arg == "--":
+            break  # positional prompt follows
         if arg in drop_with_value or any(arg.startswith(f"{r}=") for r in drop_with_value if r.startswith("-")):
-            i += 1 if "=" in arg else 2  # an earlier resume/fork: resumed by its id now
+            i += 1 if "=" in arg else 2  # an earlier resume/fork/prompt: not replayed
             continue
         if arg in fork_standalone:
             i += 1  # standalone fork flag (--fork-session, --fork): never replayed on resume
@@ -75,6 +90,19 @@ def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
     return kept
 
 
+def launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
+    """The options among `args` (with the values they take), without a prompt or an earlier resume/fork."""
+    if policy := RECOVERY_OPTIONS.get(config.processes or ""):
+        return policy[0](args, config.option_values)
+    return _generic_launch_options(args, config)
+
+
+def user_launch_options(args: list[str], config: RuntimeConfig) -> list[str]:
+    """Explicit owner-supplied launch options (reconfigure / sleeping wake): strips resume, fork, and
+    prompt flags while preserving explicit permission modes and extra arguments."""
+    return _generic_launch_options(args, config, drop_prompt=True)
+
+
 def stored_options(args: list[str], config: RuntimeConfig, again: SessionRecord | None) -> list[str] | None:
     """Show the mode actually launched after a recovery policy has removed unsafe options."""
     if again and config.processes not in RECOVERY_OPTIONS:
@@ -82,14 +110,18 @@ def stored_options(args: list[str], config: RuntimeConfig, again: SessionRecord 
     return launch_options(args, config)
 
 
-def resume_args(record: SessionRecord, config: RuntimeConfig) -> list[str]:
-    """The arguments it is started again with: its options, then its conversation resumed when known."""
+def resume_args(record: SessionRecord, config: RuntimeConfig, *, wake: bool = False) -> list[str]:
+    """The arguments it is started again with: its options, then its conversation resumed when known.
+
+    For unattended crash recovery (`wake=False`), `RECOVERY_OPTIONS` strips unsafe modes before replaying.
+    For an explicit owner wake of a sleeping session (`wake=True`), the session's saved options (including
+    permission mode and extra arguments) are preserved after validating the conversation id."""
     options = list(record.launch_args or [])
     if policy := RECOVERY_OPTIONS.get(config.processes or ""):
         clean, valid = policy
         if record.agent_id and not valid(record.agent_id):
             raise Conflict("invalid conversation id")
-        options = clean(options, config.option_values, replay=True)
+        options = user_launch_options(options, config) if wake else clean(options, config.option_values, replay=True)
     return [*options, *config.resume, record.agent_id] if record.agent_id and config.resume else options
 
 

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from tests import screens
 
@@ -58,8 +58,9 @@ def test_current_dialog(
     assert (found.state, found.detail) == (state, detail)
     assert found.menu and found.menu.cursor == cursor
     assert [(o.key, o.label) for o in found.options] == [(str(i), label) for i, label in enumerate(labels, 1)]
-    assert runtime.choose_option(state, found.options) is None
-    assert not runtime.config.auto_approve_states
+    # A permission is recommended and auto-approved for this once only; a question is never picked.
+    assert runtime.choose_option(state, found.options) == ("1" if state == AgentState.NEEDS_PERMISSION else None)
+    assert runtime.config.auto_approve_states == [AgentState.NEEDS_PERMISSION]
     assert runtime.parse_menu(capture) is None
 
 
@@ -237,6 +238,45 @@ def test_composer(runtime: Runtime, text: str, state: AgentState) -> None:
     assert runtime.parse_menu(text) is None
 
 
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ["Yes, and always allow in this conversation for commands that start with 'rm'", "No, cancel"],
+        ["Yes, and always allow for commands that start with 'rm' (Persist to settings.json)", "No, cancel"],
+        ["Yes, allow and save to settings.json", "No, cancel"],
+    ],
+)
+def test_a_lasting_rule_is_never_picked(runtime: Runtime, labels: list[str]) -> None:
+    options = [Option(key=str(i), label=label) for i, label in enumerate(labels, 1)]
+    assert runtime.choose_option(AgentState.NEEDS_PERMISSION, options) is None
+
+
+DIALOGS = {
+    "edit": screens.AGY_EDIT,
+    "tool": screens.AGY_TOOL,
+    "command": screens.AGY_COMMAND,
+    "question": screens.AGY_QUESTION,
+    "multiselect": "Question 1/2: Select targets\n\n> 1. [ ] Linux node\n  2. [x] macOS node\n\nesc to cancel",
+    "quota": screens.AGY_QUOTA_DIALOG,
+    "trust": screens.AGY_TRUST,
+    "unknown heading": "Something new?\n> 1. Yes\n  2. No\n\n  ↑/↓ Navigate · enter Confirm",
+}
+
+
+@pytest.mark.parametrize("dialog", DIALOGS.values(), ids=DIALOGS)
+def test_no_input_box_while_a_dialog_shows_under_it(runtime: Runtime, dialog: str) -> None:
+    """An Enter pressed again for a message still in a retained composer would answer the dialog under it."""
+    box = f"{screens.RULE}\n> run the tests\n{screens.RULE}\n"
+    assert runtime.typed_in(box + "? for shortcuts") == "run the tests"
+    assert runtime.typed_in(box + " Press up to edit queued messages\n" + dialog) is None
+    assert runtime.typed_in(box + dialog) is None
+
+
+def test_the_input_box_still_shows_over_the_completions_menu(runtime: Runtime) -> None:
+    menu = "> /model   Set a model\n\n  ↑/↓ Navigate · enter Select · tab Complete\nesc to cancel"
+    assert runtime.typed_in(f"{screens.RULE}\n> /mod\n{screens.RULE}\n{menu}") == "/mod"
+
+
 def test_side_question(runtime: Runtime) -> None:
     assert runtime.classify("Thinking... (Enter/Esc to cancel)").state == AgentState.BUSY
 
@@ -329,7 +369,7 @@ def test_quota_dialog_is_a_question_with_three_choices_and_a_reset(runtime: Runt
     assert found.resets_at == RESETS
     # Never answered for the owner: nothing recommended, nothing auto-approved.
     assert runtime.choose_option(found.state, found.options) is None
-    assert not runtime.config.auto_approve_states
+    assert runtime.config.auto_approve_states == [AgentState.NEEDS_PERMISSION]
     # Each choice is reached by arrows over the labels alone (the descriptions take no step).
     assert [s.key for s in runtime.select_steps(found.menu, "1")] == ["Enter"]
     assert [s.key for s in runtime.select_steps(found.menu, "2")] == ["Down", "Enter"]
