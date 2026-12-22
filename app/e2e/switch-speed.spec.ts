@@ -28,10 +28,20 @@ import { callTree, interactions, load, startTrace, type Interaction, type Load }
  *  with it). CPU time in ms is the machine's as much as the app's: the same build's switch cost 27 to 60 ms on GitHub's
  *  runners within two days (2026-12), and other work on a machine's cores raises it, so a budget in ms was too tight for
  *  a slow machine and too loose for a fast one (a switch 45% dearer passed the 65 ms there was). Both clicks slow down
- *  alike, so the ratio is the app's. Measured (2026-12, 8 cores), as a guard
- *  ends: with the CPU slowed 1.5 times or four busy processes beside it, a switch 2.1-2.5 and the long conversation
- *  2.9-3.1 (10 of 10 passed); with the app alone 30% dearer, 2.8-3.0 and 3.3-3.6 (8 of 8 failed). */
-const BUDGETS = { sessionSwitch: 2.5, longConversation: 3.1 }
+ *  alike, so most of the ratio is the app's; some is the machine's, so GitHub's runners have budgets of their own.
+ *  Measured (2026-12), as a guard ends, a switch / the long conversation:
+ *  - an 8-core machine, quiet: 2.1-2.4 / 2.6-2.8; its CPU slowed 1.5 times, or four busy processes of the lowest
+ *    priority beside it: up to 2.5 / 3.1; the app alone 30% dearer: 2.7-3.0 / 3.1-3.6. Four busy processes of normal
+ *    priority look the same as that (2.5-2.7 / 3.4-3.7): run the guards on a quiet machine;
+ *  - GitHub's 4-core runner, four runs: 2.13, 2.22, 2.39, 2.38 / 2.64, 2.68, 2.80, 2.83, 75-86% of its budgets. One
+ *    budget for both would be 2.8 at least, and the 30% dearer switch ends under that on the first machine. By these
+ *    figures (not tried there) the runner catches a switch from 20-40% dearer on, by the run, a long conversation
+ *    from 20-30%. */
+const BUDGETS = process.env.CI ? { sessionSwitch: 2.85, longConversation: 3.3 } : { sessionSwitch: 2.5, longConversation: 3 }
+/** The same ratio by the medians, loosely: a click that is dear only most of the time leaves the cheapest as it was.
+ *  GitHub's four runs: 2.5-2.6 / 2.9-3.4; the 8-core machine, quiet: 2.3-2.6 / 3.0-3.3; with 45 ms more in two
+ *  clicks of three: 4.5-4.7 / 5.0-5.2, the cheapest within their budgets. */
+const MEDIAN_BUDGETS = { sessionSwitch: 4, longConversation: 4.5 }
 
 /** A cold open's budgets (a phone's screen, CPU ×4, median of the opens), from main-thread CPU in a trace.
  *  The guard is its longest task, what holds a phone's page still. Measured (2026-12), longest task / CPU to
@@ -460,9 +470,9 @@ async function fixedWorkPage(browser: Browser): Promise<Page> {
 }
 
 /** A guard: `kind` on the app's page and `fixedWork` on its own, clicked in turn, so the machine's load is alike for
- *  both; the ratio of their cheapest clicks within `budget`. Over it, more
+ *  both; the ratio of their cheapest clicks within `budget`, of their medians within `medianBudget`. Over either, more
  *  clicks are added, up to `ROUNDS` times: what the machine added to them all is then left behind, a dearer app is not. */
-async function guard(browser: Browser, page: Page, sessions: number, kind: Kind, budget: number) {
+async function guard(browser: Browser, page: Page, sessions: number, kind: Kind, budget: number, medianBudget: number) {
   const beside = await fixedWorkPage(browser)
   const [app, fixed] = [kind, fixedWork].map((k): Measured => ({ name: k.name, runs: [], eventTiming: [], order: [] })) as [
     Measured,
@@ -470,8 +480,9 @@ async function guard(browser: Browser, page: Page, sessions: number, kind: Kind,
   ]
   const shown = (m: Measured) => m.runs.filter((r) => !r.missing)
   const cheapest = (m: Measured) => Math.min(...shown(m).map((r) => r.toPaint))
-  let ratio = Infinity
-  for (let round = 1; round <= ROUNDS && ratio >= budget; round++) {
+  const middle = (m: Measured) => median(shown(m).map((r) => r.toPaint))
+  let [ratio, medians] = [Infinity, Infinity]
+  for (let round = 1; round <= ROUNDS && (ratio >= budget || medians >= medianBudget); round++) {
     for (let i = (round - 1) * CLICKS; i < round * CLICKS; i++) {
       await once(page, kind, i, app, new Map())
       await once(beside, fixedWork, i, fixed, new Map())
@@ -479,11 +490,15 @@ async function guard(browser: Browser, page: Page, sessions: number, kind: Kind,
     expect(shown(app).length).toBeGreaterThanOrEqual(5 * round)
     expect(shown(fixed).length).toBe(CLICKS * round)
     ratio = cheapest(app) / cheapest(fixed)
-    console.log(`${kind.name} guard, round ${round}: ${ratio.toFixed(2)} times the fixed work (budget ${budget}), ${cpus().length} cores`)
+    medians = middle(app) / middle(fixed)
+    console.log(
+      `${kind.name} guard, round ${round}: ${ratio.toFixed(2)} times the fixed work (budget ${budget}), medians ${medians.toFixed(2)} (budget ${medianBudget}), ${cpus().length} cores`,
+    )
   }
   print('', sessions, 1, app)
   print('', sessions, 1, fixed)
   expect(ratio).toBeLessThan(budget)
+  expect(medians).toBeLessThan(medianBudget)
 }
 
 const CHIPS = ['Product', 'Ops', 'PMs']
@@ -810,12 +825,12 @@ if (REPORT) {
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
     test.setTimeout(180_000)
     const [page] = await pagesFor(browser, 80, 1)
-    await guard(browser, page!, 80, sessionSwitch, BUDGETS.sessionSwitch)
+    await guard(browser, page!, 80, sessionSwitch, BUDGETS.sessionSwitch, MEDIAN_BUDGETS.sessionSwitch)
   })
 
   test(`a ${LONG}-item conversation opens within its budget (main-thread CPU)`, async ({ browser }) => {
     test.setTimeout(180_000)
     const [page] = await pagesFor(browser, 0, 1, LONG)
-    await guard(browser, page!, 0, conversationOpen, BUDGETS.longConversation)
+    await guard(browser, page!, 0, conversationOpen, BUDGETS.longConversation, MEDIAN_BUDGETS.longConversation)
   })
 }

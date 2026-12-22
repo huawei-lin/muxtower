@@ -137,8 +137,6 @@ for (const played of SCENES)
       })
   })
 
-// The list from the keyboard: a row is one stop (its link; nothing inside it takes the focus, its marks open
-// with it), and the ⋯ that shows beside it with a mouse the only other.
 test('desktop: a draft of more lines after Reply leaves the conversation following its end', async ({ browser }) => {
   const page = await openDemo(browser, '?clip&long=400#/d/demo/s/plan-launch', { viewport: { width: 1280, height: 900 } })
   const log = page.getByRole('log', { name: 'Conversation' })
@@ -183,6 +181,8 @@ test('desktop: a draft of more lines after Reply leaves the conversation followi
   await page.context().close()
 })
 
+// The list from the keyboard: a row is one stop (its link; nothing inside it takes the focus, its marks open
+// with it), and the ⋯ that shows beside it with a mouse the only other.
 test('desktop: Tab stops once on each row link, never inside it', async ({ browser }) => {
   const page = await openDemo(browser, '', { viewport: { width: 1280, height: 900 } })
   await expect(page.locator('a[data-row-link]').first()).toBeVisible()
