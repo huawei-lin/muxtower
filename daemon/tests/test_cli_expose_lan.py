@@ -219,12 +219,25 @@ def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machin
 
 
 @pytest.mark.parametrize("mode", ['"private"', '"approved"', f'"approved"\nlan_networks = ["{HOME}"]'])
-def test_expose_status_gives_no_router_reason_where_a_listener_holds_the_address(machine: Machine, mode: str) -> None:
-    """In every mode: LAN mode adds no listener there, whatever the router says."""
+@pytest.mark.parametrize(
+    ("held", "key"),
+    [
+        ('extra_hosts = ["192.168.77.20"]', "extra_hosts"),
+        ('extra_hosts = ["0.0.0.0"]', "extra_hosts"),
+        ('host = "192.168.77.20"', "host"),
+    ],
+)
+def test_expose_status_says_a_fixed_listener_serves_the_address(
+    machine: Machine, mode: str, held: str, key: str
+) -> None:
+    """In every mode, and whatever the router says: LAN mode adds no listener there."""
     machine.scans = [Scan((home(None, Unknown.NO_ENTRY),))]
-    machine.file.write_text(f'extra_hosts = ["192.168.77.20"]\nlan = {mode}\n')
+    machine.file.write_text(f"{held}\nlan = {mode}\n")
     lines = lan_view.lan_status(machine.daemon().settings)
-    assert "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not served" in lines
+    assert (
+        "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): "
+        f"served by a fixed listener ({key}), not by LAN mode (after a restart, if you just added it)"
+    ) in lines
 
 
 def test_another_router_at_the_same_address_is_added_beside(machine: Machine, capsys: Any) -> None:
