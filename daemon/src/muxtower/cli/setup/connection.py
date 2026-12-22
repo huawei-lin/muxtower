@@ -84,7 +84,7 @@ def _expose_lan(ctx: Context, off: bool) -> int:
         via="lan", ip=None, all=False, off=off, approved=not off, any_private=False, forget=False,
         name=None, no_router_network=[],
     )  # fmt: skip
-    return cmd_lan(args, ctx.daemon, interactive=True, ask=ctx.ask)
+    return cmd_lan(args, ctx.daemon)
 
 
 def _expose_tailscale(ctx: Context, off: bool) -> int:

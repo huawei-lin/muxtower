@@ -12,7 +12,8 @@ from muxtower.lan.plan import ROUTER_CHANGED, WILDCARD_NOTE, bindable, plan
 from muxtower.lan.scan import Interface, Scan
 
 HOME_MAC = "02:00:5e:00:53:01"
-HOME = f"192.168.77.0/24 via 192.168.77.1 at {HOME_MAC}"
+PLACE = "192.168.77.0/24 via 192.168.77.1"  # its router's MAC address could not be read
+HOME = f"{PLACE} at {HOME_MAC}"
 
 
 def home(mac: str | None = HOME_MAC, address: str = "192.168.77.20", name: str = "eth0") -> Interface:
@@ -67,12 +68,42 @@ def test_an_unknown_router_mac_opens_nothing_but_keeps_what_stayed_bound() -> No
     assert [p.address for p in kept.unidentified] == ["192.168.77.20"]
 
 
+def test_a_router_that_was_asked_for_long_enough_is_served_until_another_one_shows() -> None:
+    waited = {"192.168.77.20"}
+    unknown = plan(Scan((home(mac=None),)), approved(HOME), set(), set(), waited)
+    assert list(unknown.open) == ["192.168.77.20"] and unknown.confirmed == set()
+    other = plan(Scan((home(mac="02:00:5e:00:53:99"),)), approved(HOME), set(), waited, waited)
+    assert other.open == {} and other.refuted == waited
+
+
+@pytest.mark.parametrize("mac", [None, HOME_MAC, "02:00:5e:00:53:99"])
+def test_an_approval_without_a_mac_takes_any_router_there(mac: str | None) -> None:
+    result = plan(Scan((home(mac=mac), office())), approved(PLACE), set(), set())
+    assert list(result.open) == ["192.168.77.20"] and result.confirmed == {"192.168.77.20"}
+    assert [p.address for p in result.unapproved] == ["10.20.30.40"]  # another subnet and router
+
+
+def test_another_router_address_is_another_network() -> None:
+    moved = Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.254"), None)
+    assert plan(Scan((moved,)), approved(PLACE, HOME), set(), set(), {"192.168.77.20"}).open == {}
+
+
+def test_a_router_outside_an_address_s_network_is_none_of_it() -> None:
+    both = (IPv4Interface("192.168.77.20/24"), IPv4Interface("10.20.30.40/24"))
+    here = Interface("eth0", True, both, IPv4Address("192.168.77.1"), HOME_MAC)
+    assert [str(network) for _, network in here.networks()] == [HOME, "10.20.30.0/24 via none"]
+
+
 def test_a_network_without_a_router_needs_its_own_approval() -> None:
     assert plan(Scan((cable(),)), approved(HOME), set(), set()).open == {}
     assert list(plan(Scan((cable(),)), approved("10.9.0.0/24 via none"), set(), set()).open) == ["10.9.0.2"]
-    # A routed network losing its default route for a moment is no network without a router.
+    # No router seen: a VPN can hide it, so this is as one whose MAC address cannot be read.
     no_route = Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), None, None)
-    assert plan(Scan((no_route,)), approved(HOME), set(), {"192.168.77.20"}).open == {}
+    for entry in (HOME, PLACE):
+        assert plan(Scan((no_route,)), approved(entry), set(), set()).open == {}
+        assert list(plan(Scan((no_route,)), approved(entry), set(), {"192.168.77.20"}).open) == ["192.168.77.20"]
+        assert list(plan(Scan((no_route,)), approved(entry), set(), set(), {"192.168.77.20"}).open)
+    assert plan(Scan((home(),)), approved("192.168.77.0/24 via none"), set(), set()).open == {}  # it has a router
 
 
 def test_what_the_primary_or_a_fixed_listener_holds_is_not_bound_twice() -> None:
@@ -97,15 +128,15 @@ def test_config_keys_and_bad_entries(caplog: pytest.LogCaptureFixture) -> None:
     config = parse(
         {
             "lan": "approved",
-            "lan_networks": [HOME, "192.168.77.0/24 via 192.168.77.1", "nonsense", HOME],
+            "lan_networks": [HOME, PLACE, f"{PLACE} at nonsense", f"{PLACE} at", "nonsense", HOME],
             "lan_name": "Build-Box.local.",
             "extra_hosts": ["10.20.30.40", "0.0.0.0", "203.0.113.5"],  # noqa: S104
         }
     )
-    assert config.mode is Mode.APPROVED and [str(n) for n in config.networks] == [HOME]
+    assert config.mode is Mode.APPROVED and [str(n) for n in config.networks] == [HOME, PLACE]
     assert config.name == "build-box.local"
     assert config.extra_hosts == ("10.20.30.40", "0.0.0.0") and config.wildcard  # noqa: S104
-    assert caplog.text.count("ignoring lan_networks entry") == 2
+    assert caplog.text.count("ignoring lan_networks entry") == 3
     assert parse({"lan": "everywhere"}).mode is None
     assert parse({"lan_networks": "x", "lan_name": "not a name!"}) == LanConfig()
 

@@ -4,6 +4,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 TIMEOUT = 3.0
 
@@ -24,15 +25,18 @@ class CommandFailed(ScanError):
         self.output = output
 
 
-Run = Callable[[list[str]], str]
+class Run(Protocol):
+    def __call__(self, argv: list[str], stdin: str = "", /) -> str: ...
+
+
 Read = Callable[[str], str]
 
 
-def run_command(argv: list[str]) -> str:
+def run_command(argv: list[str], stdin: str = "") -> str:
     env = {**os.environ, "LC_ALL": "C", "LANG": "C"}
     try:
         return subprocess.run(  # noqa: S603 - fixed argv, never a shell
-            argv, capture_output=True, text=True, check=True, timeout=TIMEOUT, env=env
+            argv, input=stdin, capture_output=True, text=True, errors="replace", check=True, timeout=TIMEOUT, env=env
         ).stdout
     except subprocess.TimeoutExpired as exc:
         raise CommandTimeout(f"{argv[0]} timed out") from exc

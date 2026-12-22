@@ -66,7 +66,7 @@ def parse(data: dict[str, object]) -> LanConfig:
     for index, entry in enumerate(raw_networks, 1):
         network = parse_network(entry)
         if network is None:
-            logger.error('ignoring lan_networks entry %d: expected "<subnet> via <router> at <MAC>"', index)
+            logger.error('ignoring lan_networks entry %d: expected "<subnet> via <router> [at <MAC>]"', index)
         elif network not in networks:
             networks.append(network)
     name = None

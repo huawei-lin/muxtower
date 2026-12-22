@@ -111,7 +111,7 @@ def test_a_macos_scan_asks_arp_for_its_router() -> None:
         "/usr/sbin/netstat": NETSTAT,
         "/usr/sbin/arp": "? (192.168.77.1) at 2:0:5e:0:53:1 on en0 ifscope [ethernet]\n",
     }
-    found = scan("darwin", run=lambda argv: answers[argv[0]])
+    found = scan("darwin", run=lambda argv, stdin="": answers[argv[0]])
     assert [(i.name, i.mac) for i in found.usable()] == [("en0", "02:00:5e:00:53:01")]  # bridge100 is virtual
 
 
@@ -137,8 +137,11 @@ def test_mac_addresses_and_network_strings() -> None:
     network = parse_network("192.168.77.0/24 via 192.168.77.1 at 02:00:5E:00:53:01")
     assert network is not None and str(network) == "192.168.77.0/24 via 192.168.77.1 at 02:00:5e:00:53:01"
     assert str(parse_network("10.9.0.0/24 via none")) == "10.9.0.0/24 via none"
+    without = parse_network("192.168.77.0/24 via 192.168.77.1")  # the router's MAC address could not be read
+    assert without is not None and without.mac is None and str(without) == "192.168.77.0/24 via 192.168.77.1"
     for bad in (
-        "192.168.77.0/24 via 192.168.77.1",  # a router without its MAC address
+        "192.168.77.0/24 via 192.168.77.1 at",
+        "192.168.77.0/24 via 192.168.77.1 at 00:00:00:00:00:00",
         "192.168.77.5/24 via 192.168.77.1 at 02:00:5e:00:53:01",  # not a network address
         "203.0.113.0/24 via 203.0.113.1 at 02:00:5e:00:53:01",  # public
         "100.64.0.0/24 via none",  # CGNAT

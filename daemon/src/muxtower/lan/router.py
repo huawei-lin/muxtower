@@ -5,12 +5,14 @@ import logging
 import re
 import socket
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from ipaddress import IPv4Address
 
 from muxtower.lan.commands import CommandFailed, CommandTimeout, Read, Run, ScanError
 from muxtower.lan.networks import mac_address
+from muxtower.lan.services import Services
 
 logger = logging.getLogger("muxtower.lan")
 
@@ -23,7 +25,6 @@ class Unknown(StrEnum):
     NO_ENTRY = "the system has no entry for the router"
     INCOMPLETE = "the router did not answer"
     OTHER_INTERFACE = "the router was seen on another interface only"
-    DOWN = "the router stopped answering"
     REFUSED = "the system refused to send to the router"
     UNSENT = "the system could not send to the router"
 
@@ -32,39 +33,12 @@ class Sent(StrEnum):
     """What became of one datagram to the router."""
 
     SENT = "sent"
-    DOWN = "down"
     REFUSED = "refused"
     FAILED = "failed"
 
 
-# macOS, from XNU's source, not seen on a machine: a send to an address whose ARP requests went unanswered fails
-# with EHOSTDOWN for 20 s (net/route.c), and the send that starts those 20 s with EHOSTUNREACH (netinet/in_arp.c).
-# A send that policy denies fails with EHOSTUNREACH (netinet/ip_output.c); that the missing Local Network
-# permission is told this way, or with EPERM, is assumed. So one EHOSTUNREACH proves no denial (`identify.py`).
-# Linux: a firewall that drops what this machine sends gives EPERM.
-_FAILURES = {errno.EHOSTDOWN: Sent.DOWN, errno.EHOSTUNREACH: Sent.REFUSED, errno.EPERM: Sent.REFUSED}
-
-
-def couldnt_read(why: Unknown) -> str:
-    return f"couldn't read the router's hardware address: {why}"
-
-
-def next_step(why: Unknown, gateway: object, platform: str = sys.platform) -> str:
-    """The one thing to do about it, once the command's own retries are used up."""
-    if why is Unknown.DOWN:
-        step = "Wait 20 s"
-    elif why is Unknown.REFUSED and platform == "darwin":
-        step = "Allow your terminal app in System Settings > Privacy & Security > Local Network"
-    elif why is Unknown.REFUSED:
-        step = "A firewall or a missing route may be blocking sends to the router: fix that"
-    elif why is Unknown.OTHER_INTERFACE:
-        step = "Two interfaces are on this network: turn one of them off"
-    elif why in (Unknown.COMMAND, Unknown.TIMEOUT):
-        look = f"arp -n {gateway}" if platform == "darwin" else "cat /proc/net/arp"
-        step = f"See what `{look}` says"
-    else:
-        step = f"Check that `ping {gateway}` gets an answer, or that this machine reaches the internet"
-    return f"{step}, then run `muxtower expose lan`."
+# A firewall that drops what this machine sends gives EPERM; without a route it is EHOSTUNREACH.
+_FAILURES = {errno.EHOSTUNREACH: Sent.REFUSED, errno.EPERM: Sent.REFUSED}
 
 
 @dataclass(frozen=True)
@@ -127,7 +101,18 @@ def linux_router(read: Read) -> list[Entry] | Unknown:
         return Unknown.COMMAND  # no router identified: nothing opens, nothing bound closes for it
 
 
-def mac_router(gateway: IPv4Address, interface: str, run: Run) -> Lookup:
+def mac_router(
+    gateway: IPv4Address, interface: str, own: tuple[IPv4Address, ...], run: Run, services: Services
+) -> Lookup:
+    """From the ARP table, else from the system's network configuration (`services.py`)."""
+    router = _arp_router(gateway, interface, run)
+    if router.mac:
+        return router
+    mac = services.router(gateway, interface, own)
+    return Lookup(mac) if mac else router
+
+
+def _arp_router(gateway: IPv4Address, interface: str, run: Run) -> Lookup:
     try:
         output = run(["/usr/sbin/arp", "-n", str(gateway)])
     except CommandTimeout:
@@ -152,3 +137,12 @@ def probe_router(gateway: IPv4Address, source: IPv4Address) -> Sent:
         logger.debug("router probe from %s failed: %s", source, exc.strerror or exc)
         return _FAILURES.get(exc.errno or 0, Sent.FAILED)
     return Sent.SENT
+
+
+Probe = Callable[[IPv4Address, IPv4Address], Sent]
+
+
+def router_probe(platform: str | None = None) -> Probe | None:
+    """How to have the system look the router up, or None: not on macOS, where anything sent to a local address may
+    raise the Local Network prompt. What the system knows by itself is read there, and read again."""
+    return None if (platform or sys.platform) == "darwin" else probe_router

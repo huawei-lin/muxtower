@@ -10,10 +10,9 @@ from muxtower.config import Settings, config_path
 from muxtower.lan import ALL_IPV4, http_url
 from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
-from muxtower.lan.identify import Ports, identify, missing
+from muxtower.lan.identify import Ports, identify
 from muxtower.lan.name import local_name
 from muxtower.lan.plan import Place, Plan, places, plan
-from muxtower.lan.router import couldnt_read, next_step
 from muxtower.lan.scan import Scan, scan
 
 CAVEAT = (
@@ -63,11 +62,15 @@ def router_ports() -> Ports:
 
 
 def identified(found: Scan) -> Scan:
-    """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (a few seconds at most: said, on
-    stderr, as `expose` and `pair` may be read by a script)."""
-    if missing(found):
-        print("Asking the router for its hardware address…", file=sys.stderr, flush=True)
+    """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (about 3 seconds at most; on
+    macOS nothing is asked)."""
     return identify(found, router_ports())
+
+
+def serving(found: Scan, config: LanConfig, covered: set[str]) -> Plan:
+    """What the daemon serves here, or will within seconds: it serves an approved network whose router it cannot
+    confirm too, once it has asked for a while."""
+    return plan(found, config, covered, set(), {place.address for place in places(found)})
 
 
 def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
@@ -80,17 +83,20 @@ def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
     if config.mode is Mode.APPROVED:
         found = identified(found)
     view.here = places(found)
-    view.plan = plan(found, config, covered(settings, config.extra_hosts), set())
+    view.plan = serving(found, config, covered(settings, config.extra_hosts))
     view.name = config.name or local_name()
     return view
 
 
-def _listening(address: str, port: int) -> bool:
+def _listening(address: str, port: int) -> str:
+    """Said after an address. Not on macOS: a connection to a local address may raise the Local Network prompt."""
+    if sys.platform == "darwin":
+        return ""
     try:
         with socket.create_connection((address, port), timeout=0.5):
-            return True
+            return " (listening)"
     except OSError:
-        return False
+        return " (not listening yet)"
 
 
 def _fixed(address: str, settings: Settings, config: LanConfig) -> str | None:
@@ -122,17 +128,14 @@ def lan_status(settings: Settings) -> list[str]:
         state = (
             "served" if place.address in view.plan.open
             else fixed if (fixed := _fixed(place.address, settings, config))
-            else "not served" if place.address in unidentified
             else "not approved" if place.address in unapproved
             else "not served"
         )  # fmt: skip
-        # Only where the router's address is what keeps it from being served, not where a listener has it already.
-        if place.why and place.address in unidentified | unapproved:
-            state += f" ({couldnt_read(place.why)}). {next_step(place.why, place.network.gateway)}"
+        if place.address in unidentified:
+            state += f", router not confirmed ({place.why})" if place.why else ", router not confirmed"
         lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
     for address in sorted(view.plan.open):
-        listening = "listening" if _listening(address, settings.port) else "not listening yet"
-        lines.append(f"LAN: {http_url(address, settings.port)} ({listening})")
+        lines.append(f"LAN: {http_url(address, settings.port)}{_listening(address, settings.port)}")
     if view.name_url:
         lines.append(f"LAN name URL: {view.name_url}")
     lines += [f"note: {note}" for note in view.plan.notes]

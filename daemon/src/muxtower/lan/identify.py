@@ -1,23 +1,20 @@
 """Asking for the MAC address of a router the ARP table lacks, for a command that needs the answer now.
 
-macOS sends one ARP request for a packet to an unresolved address, at most one a second, and sends none again by
-itself: a single datagram whose request or answer is lost (a phone's hotspot asleep, busy Wi-Fi) never resolves,
-however long one waits. So the datagram is sent again. At most five in a row: a sixth unanswered one makes macOS
-refuse the address for 20 s."""
+One datagram is one ARP request, and a request or its answer can be lost (a phone's hotspot asleep, busy Wi-Fi), so it
+is asked again, a little over a second apart. Three times, then the command goes on without: nothing is refused for
+want of the address. On macOS nothing is sent (`router.router_probe`): what the scan read is all there is."""
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from ipaddress import IPv4Address
+from dataclasses import dataclass, field, replace
 
 from muxtower.lan.commands import ScanError
-from muxtower.lan.router import Sent, Unknown, probe_router
+from muxtower.lan.router import Probe, Sent, Unknown, router_probe
 from muxtower.lan.scan import Interface, Scan, scan
 
-PROBES = 5
-PROBE_EVERY = 1.1
+ASK_EVERY = 1.1
 LOOK_EVERY = 0.25
-GIVE_UP = 6.0  # seconds, and the one look then under way
+GIVE_UP = 3.0  # seconds, and the one look then under way
 
 
 @dataclass
@@ -25,7 +22,7 @@ class Ports:
     """What identifying does outside the process, replaced in tests."""
 
     scan: Callable[[], Scan] = scan
-    probe: Callable[[IPv4Address, IPv4Address], Sent] = probe_router
+    probe: Probe | None = field(default_factory=router_probe)
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
 
@@ -35,12 +32,12 @@ def missing(found: Scan) -> list[Interface]:
     return [i for i in found.usable() if i.addresses and i.gateway is not None and i.mac is None]
 
 
-def _probe(interface: Interface, ports: Ports) -> Sent:
+def _ask(interface: Interface, probe: Probe) -> Sent:
     gateway = interface.gateway
     if gateway is None:
         return Sent.FAILED
     source = next((a for a in interface.addresses if gateway in a.network), interface.addresses[0])
-    return ports.probe(gateway, source.ip)
+    return probe(gateway, source.ip)
 
 
 def _with_routers(found: Scan, again: Scan) -> Scan:
@@ -60,31 +57,34 @@ def _with_routers(found: Scan, again: Scan) -> Scan:
 
 
 def _why(interface: Interface, sent: list[Sent]) -> Unknown | None:
-    """Why the router stayed unknown, once what became of the datagrams is known too. The system refuses to send
-    for want of a permission every time; refused once and not again, it gave the address up by itself."""
-    if interface.why not in (Unknown.NO_ENTRY, Unknown.INCOMPLETE) or not sent or Sent.SENT in sent:
+    """Why the router stayed unknown, once what became of the datagrams is known too."""
+    if interface.why not in (Unknown.NO_ENTRY, Unknown.INCOMPLETE) or Sent.SENT in sent:
         return interface.why
-    if Sent.DOWN in sent:
-        return Unknown.DOWN
     return Unknown.REFUSED if set(sent) == {Sent.REFUSED} else Unknown.UNSENT
 
 
 def identify(found: Scan, ports: Ports) -> Scan:
     """Blocking, up to GIVE_UP. The scan with the routers that answered; `why` says what kept the others."""
-    began = ports.clock()
-    probes, next_probe = 0, began
+    if ports.probe is None:
+        return found
+    began = next_ask = ports.clock()
     sent: dict[str, list[Sent]] = {}
     while unknown := missing(found):
         now = ports.clock()
         if now - began >= GIVE_UP:
             break
-        if probes < PROBES and now >= next_probe:
+        if now >= next_ask:
             for interface in unknown:
-                sent.setdefault(interface.name, []).append(_probe(interface, ports))
-            probes, next_probe = probes + 1, now + PROBE_EVERY
+                sent.setdefault(interface.name, []).append(_ask(interface, ports.probe))
+            next_ask = now + ASK_EVERY
         ports.sleep(LOOK_EVERY)
         try:
             found = _with_routers(found, ports.scan())
         except ScanError:
             continue  # this look failed: the next one may not
-    return Scan(tuple(i if i.mac else replace(i, why=_why(i, sent.get(i.name, []))) for i in found.interfaces))
+
+    def told(interface: Interface) -> Interface:
+        tries = sent.get(interface.name)
+        return replace(interface, why=_why(interface, tries)) if tries and interface.mac is None else interface
+
+    return Scan(tuple(told(i) for i in found.interfaces))

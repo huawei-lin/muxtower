@@ -2,8 +2,8 @@
 included) with its private IPv4 addresses, the router on it and that router's MAC address.
 
 Linux: `ip -o addr show`, /proc/net/route, /proc/net/arp and /sys/class/net/<if>/type. macOS: `ifconfig -a`,
-`netstat -rn -f inet` and `arp -n <router>`. Commands run under LC_ALL=C with a short timeout. Blocking: callers
-run it in a thread."""
+`netstat -rn -f inet` and `arp -n <router>`, then `scutil` when `arp` tells no MAC address; none of them sends
+anything. Commands run under LC_ALL=C with a short timeout. Blocking: callers run it in a thread."""
 
 import ipaddress
 import re
@@ -15,6 +15,7 @@ from muxtower.lan import VIRTUAL
 from muxtower.lan.commands import Read, Run, ScanError, read_file, run_command
 from muxtower.lan.networks import Network, rfc1918
 from muxtower.lan.router import Lookup, Unknown, find, linux_router, mac_router
+from muxtower.lan.services import Services
 
 ARPHRD_ETHER = "1"  # /sys/class/net/<if>/type of Ethernet and Wi-Fi
 
@@ -34,8 +35,16 @@ class Interface:
         return self.ethernet and not self.name.startswith(VIRTUAL)
 
     def networks(self) -> list[tuple[str, Network]]:
+        """Each address with its network; a router outside that network (a second address beside the router's own
+        network) is none of its."""
         return [
-            (str(a.ip), Network(a.network, self.gateway, self.mac if self.gateway else None)) for a in self.addresses
+            (
+                str(a.ip),
+                Network(a.network, self.gateway, self.mac)
+                if self.gateway is not None and self.gateway in a.network
+                else Network(a.network, None),
+            )
+            for a in self.addresses
         ]
 
 
@@ -153,15 +162,18 @@ def mac_gateways(output: str) -> dict[str, IPv4Address]:
 def scan_macos(run: Run = run_command) -> Scan:
     found = mac_interfaces(run(["/sbin/ifconfig", "-a"]))
     gateways = mac_gateways(run(["/usr/sbin/netstat", "-rn", "-f", "inet"]))
+    services = Services(run)
     interfaces = []
     for name, (ethernet, addresses) in found.items():
         if not addresses:
             continue
         gateway = gateways.get(name)
-        router = mac_router(gateway, name, run) if gateway is not None and ethernet else Lookup()
+        router = Lookup()
+        if gateway is not None and ethernet:
+            router = mac_router(gateway, name, tuple(a.ip for a in addresses), run, services)
         interfaces.append(Interface(name, ethernet, tuple(addresses), gateway, router.mac, router.why))
     return Scan(tuple(interfaces))
 
 
-def scan(platform: str = sys.platform, run: Run = run_command, read: Read = read_file) -> Scan:
-    return scan_macos(run) if platform == "darwin" else scan_linux(run, read)
+def scan(platform: str | None = None, run: Run = run_command, read: Read = read_file) -> Scan:
+    return scan_macos(run) if (platform or sys.platform) == "darwin" else scan_linux(run, read)

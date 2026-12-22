@@ -208,7 +208,7 @@ def test_lan_runs_expose_lan_in_its_approved_networks_mode(tmp_path: Path, monke
 
     run_step(machine.context(), connection.CONNECTION)
     kind, args, kw = exposed.calls[0]
-    assert kind == "lan" and args.approved and not args.any_private and not args.off and kw["interactive"] is True
+    assert kind == "lan" and args.approved and not args.any_private and not args.off
     ctx = machine.context()
     ctx.reload()
     assert connection.current(ctx) == "LAN: approved networks (1)"

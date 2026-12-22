@@ -11,15 +11,20 @@ import pytest
 
 from muxtower.lan.commands import ScanError
 from muxtower.lan.live import LanServer, LiveUnavailable
+from muxtower.lan.router import Sent
 from muxtower.lan.scan import Interface, Scan
-from muxtower.lan.service import NOTIFIED_FILE, LanPorts, LanService
+from muxtower.lan.service import NOTIFIED_FILE, TICK_SECONDS, WAITING_TICK_SECONDS, LanPorts, LanService
+from muxtower.lan.waits import awake_or_not
 
 MAC = "02:00:5e:00:53:01"
-HOME = f"192.168.77.0/24 via 192.168.77.1 at {MAC}"
+OTHER = "02:00:5e:00:53:99"
+PLACE = "192.168.77.0/24 via 192.168.77.1"
+HOME = f"{PLACE} at {MAC}"
 
 
-def home(mac: str | None = MAC) -> Interface:
-    return Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.1"), mac)
+def home(mac: str | None = MAC, router: str | None = "192.168.77.1") -> Interface:
+    gateway = IPv4Address(router) if router else None
+    return Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), gateway, mac if gateway else None)
 
 
 def office() -> Interface:
@@ -64,7 +69,7 @@ class World:
         self.scan: Scan | Exception = Scan((home(),))
         self.told: list[tuple[str, str]] = []
         self.inbox: list[int] = []
-        self.probes: list[tuple[str, str]] = []
+        self.asks: list[tuple[str, str]] = []
         self.now = 1000.0
         self.server = FakeServer()
 
@@ -77,9 +82,20 @@ class World:
         return LanPorts(
             scan=scan,
             name=lambda: "build-box.local",
-            probe=lambda gw, src: self.probes.append((str(gw), str(src))),
+            probe=self.probe,
             clock=lambda: self.now,
         )
+
+    def probe(self, gateway: IPv4Address, source: IPv4Address) -> Sent:
+        self.asks.append((str(gateway), str(source)))
+        return Sent.SENT
+
+    async def pass_time(self, lan: LanService, seconds: float) -> None:
+        """As the loop does: a check, the pause it asks for, a check."""
+        until = self.now + seconds
+        while self.now < until:
+            self.now = min(until, self.now + lan._pause())
+            await lan.tick()
 
     def service(self, covered: set[str] | None = None) -> LanService:
         lan = LanService(
@@ -210,23 +226,199 @@ async def test_widening_tells_the_owner_once_and_across_restarts(world: World) -
     assert len(world.told) == 2 and f"network approved: {HOME}" in world.told[1][1]
 
 
-async def test_an_unknown_router_is_probed_at_once_after_it_was_known_then_once_a_minute(world: World) -> None:
+SERVED = {"192.168.77.20"}
+
+
+async def test_an_unconfirmed_router_is_asked_for_then_its_network_served(world: World) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    world.scan = Scan((home(mac=None),))
+    lan = world.service()
+    await lan.tick()
+    assert world.asks == [("192.168.77.1", "192.168.77.20")]
+    assert lan._pause() == WAITING_TICK_SECONDS
+    await world.pass_time(lan, 9)
+    assert world.server.listening == set() and len(world.asks) == 5
+    await world.pass_time(lan, 1)
+    assert world.server.listening == SERVED and lan.warnings() is None and world.told == []
+    assert lan._pause() == TICK_SECONDS
+    await world.pass_time(lan, 40)
+    assert len(world.asks) == 5  # no more than five in a row
+    await world.pass_time(lan, 125)
+    assert len(world.asks) == 7  # then once a minute
+    world.scan = Scan((home(mac=OTHER),))
+    await lan.tick()
+    assert world.server.listening == set() and "router changed" in (lan.warnings() or [""])[0]
+    world.scan = Scan((home(mac=None),))  # its entry expires: still that other router
+    await world.pass_time(lan, 60)
+    assert world.server.listening == set()
+    world.scan = Scan((home(),))
+    await lan.tick()
+    assert world.server.listening == SERVED
+
+
+async def test_a_router_known_before_keeps_its_network_served_and_is_asked_at_once(world: World) -> None:
     world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
     lan = world.service()
     await lan.tick()
-    world.scan = Scan((home(mac=None),))  # the ARP entry expired, or the link changed
+    assert world.asks == []
+    for unseen in (home(mac=None), home(router=None)):  # the ARP entry expired; a VPN hides the default route
+        world.scan = Scan((unseen,))
+        await world.pass_time(lan, 20)
+        assert world.server.listening == SERVED
+    assert len(world.asks) == 5
+
+
+async def test_the_wait_starts_again_on_another_network(world: World) -> None:
+    second = "192.168.77.0/24 via 192.168.77.254 at 02:00:5e:00:53:07"
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}", "{second}"]\n')
+    world.scan = Scan((home(mac=None),))
+    lan = world.service()
     await lan.tick()
-    assert world.probes == [("192.168.77.1", "192.168.77.20")]
-    assert world.server.listening == {"192.168.77.20"}  # stayed bound: a missing MAC closes nothing
-    await lan.tick()
-    assert len(world.probes) == 1  # within the minute
-    world.now += 61
-    await lan.tick()
-    assert len(world.probes) == 2
-    world.scan = Scan((home(mac="02:00:5e:00:53:99"),))  # another router at the same address
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+    world.scan = Scan((home(mac=None, router="192.168.77.254"),))
     await lan.tick()
     assert world.server.listening == set()
-    assert "router changed or not identified" in (lan.warnings() or [""])[0]
+    await world.pass_time(lan, 8)
+    assert world.server.listening == set()
+    await world.pass_time(lan, 2)
+    assert world.server.listening == SERVED
+
+
+async def test_a_confirmed_network_is_not_trusted_behind_another_router(world: World) -> None:
+    second = "192.168.77.0/24 via 192.168.77.254 at 02:00:5e:00:53:07"
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}", "{second}"]\n')
+    lan = world.service()
+    await lan.tick()
+    world.scan = Scan((home(mac=None, router="192.168.77.254"),))
+    await lan.tick()
+    assert world.server.listening == set()
+
+
+@pytest.mark.parametrize("before", [None, MAC])
+async def test_after_sleep_an_unconfirmed_network_waits_again(world: World, before: str | None) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    world.scan = Scan((home(mac=before),))
+    lan = world.service()
+    await lan.tick()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+    world.scan = Scan((home(mac=None),))
+    world.now += 3600  # no check meanwhile: it may have woken up elsewhere
+    await lan.tick()
+    assert world.server.listening == set()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+
+
+def test_the_clock_counts_sleep() -> None:
+    import time
+
+    assert awake_or_not() >= time.monotonic() - 1
+
+
+async def test_an_approval_without_a_mac_is_served_at_once_whatever_the_router(world: World) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{PLACE}"]\n')
+    lan = world.service()
+    for mac in (None, MAC, OTHER):
+        world.scan = Scan((home(mac=mac),))
+        await lan.tick()
+        assert world.server.listening == SERVED
+    assert world.asks == [] and lan.warnings() is None
+
+
+async def test_a_refuted_router_that_is_hidden_stays_refuted(world: World) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    lan = world.service()
+    hidden = home(router=None)  # a VPN takes the default route
+    for seen in (home(mac=OTHER), hidden, home(mac=None), hidden, home(mac=OTHER)):
+        world.scan = Scan((seen,))
+        await lan.tick()
+        await world.pass_time(lan, 30)
+        assert world.server.listening == set(), seen
+    world.scan = Scan((home(),))
+    await lan.tick()
+    assert world.server.listening == SERVED
+
+
+async def test_a_refuted_router_is_forgotten_with_its_address(world: World) -> None:
+    second = "192.168.77.0/24 via 192.168.77.254 at 02:00:5e:00:53:07"
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}", "{second}"]\n')
+    world.scan = Scan((home(mac=OTHER),))
+    lan = world.service()
+    await lan.tick()
+    world.scan = Scan((home(mac=None, router="192.168.77.254"),))
+    await lan.tick()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+
+
+async def test_another_change_of_the_config_forgives_no_router(world: World) -> None:
+    approved = f'lan = "approved"\nlan_networks = ["{HOME}"]\n'
+    world.write(approved)
+    world.scan = Scan((home(mac=OTHER),))
+    lan = world.service()
+    await lan.tick()
+    world.write(f'{approved}lan_name = "box.example"\n')
+    world.scan = Scan((home(mac=None),))
+    await lan.tick()
+    await world.pass_time(lan, 30)
+    assert world.server.listening == set()
+
+
+async def test_a_new_approval_forgives_a_refuted_router(world: World) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    world.scan = Scan((home(mac=OTHER),))
+    lan = world.service()
+    await lan.tick()
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}", "{PLACE} at {OTHER}"]\n')
+    world.scan = Scan((home(mac=None),))
+    await lan.tick()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+
+
+async def test_what_a_removed_approval_confirmed_is_confirmed_anew(world: World) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{PLACE}"]\n')
+    world.scan = Scan((home(mac=None),))
+    lan = world.service()
+    await lan.tick()
+    assert world.server.listening == SERVED
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    await lan.tick()
+    assert world.server.listening == set()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == SERVED
+
+
+async def told_after(world: World, before: str, after: str) -> list[str]:
+    world.write(before)
+    lan = world.service()
+    await lan.tick()
+    world.write(after)
+    await lan.tick()
+    return [text.partition("exposes: ")[2].partition(". If you")[0] for _, text in world.told]
+
+
+NONE_YET, EVERY = 'lan = "approved"\n', 'lan = "private"\n'
+WIDER = "LAN mode now serves any private network, cafés and hotels too"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "told"),
+    [
+        ("", EVERY, [f"LAN mode turned on; {WIDER}"]),  # one notice for both
+        (NONE_YET, EVERY, [WIDER]),
+        (EVERY, NONE_YET, []),
+        (EVERY, f'{NONE_YET}lan_networks = ["{HOME}"]\n', [f"network approved: {HOME}"]),
+        (NONE_YET, f'{NONE_YET}lan_networks = ["{PLACE}"]\n', [f"network approved: {PLACE}"]),
+        (f'{NONE_YET}lan_networks = ["{HOME}"]\n', f'{NONE_YET}lan_networks = ["{PLACE}"]\n',
+         [f"network approved: {PLACE}"]),  # the MAC address is not checked any more
+        (f'{NONE_YET}lan_networks = ["{PLACE}"]\n', f'{NONE_YET}lan_networks = ["{HOME}"]\n', []),  # it is now
+    ],
+)  # fmt: skip
+async def test_what_widens_is_told(world: World, before: str, after: str, told: list[str]) -> None:
+    assert await told_after(world, before, after) == told
 
 
 async def test_a_removed_wildcard_is_said_until_restart(world: World) -> None:

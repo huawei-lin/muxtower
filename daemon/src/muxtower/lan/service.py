@@ -3,7 +3,8 @@ listen on exactly the private addresses the plan allows (`plan.py`), through the
 
 Fails closed: a scan that fails, or a config file that does not parse, closes every LAN listener until a good
 read. A socket bound to 192.168.1.20 would serve again on the next network that hands out that address, so
-without a scan there is no telling it is still the approved network.
+without a scan there is no telling it is still the approved network. A router whose MAC address cannot be read is
+asked for (not on macOS), and its network served on trust after a while (`waits.py`).
 
 Agents run as the owner and can write the config file, so a change that widens what LAN mode exposes (it turns
 on, any private network, a network approved) tells the owner once, in Todo and a push; the last state told is
@@ -11,9 +12,8 @@ kept in the state folder, so a change made while the daemon was stopped is told 
 
 import asyncio
 import logging
-import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import IPv4Address
 from pathlib import Path
 
@@ -23,15 +23,16 @@ from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, Signature, ho
 from muxtower.lan.live import LanServer, LiveUnavailable
 from muxtower.lan.name import local_name
 from muxtower.lan.notices import NOTIFIED_FILE, WideningNotices
-from muxtower.lan.plan import Plan, plan
-from muxtower.lan.router import probe_router
+from muxtower.lan.plan import Plan, places, plan
+from muxtower.lan.router import Probe, router_probe
 from muxtower.lan.scan import Scan, scan
+from muxtower.lan.waits import Behind, RouterWaits, awake_or_not, behind
 
 logger = logging.getLogger("muxtower.lan")
 
 TICK_SECONDS = 5.0
+WAITING_TICK_SECONDS = 2.0  # while a router is asked for
 NAME_SECONDS = 60.0
-PROBE_SECONDS = 60.0
 
 
 @dataclass
@@ -40,8 +41,8 @@ class LanPorts:
 
     scan: Callable[[], Scan] = scan
     name: Callable[[], str | None] = local_name
-    probe: Callable[[IPv4Address, IPv4Address], object] = probe_router
-    clock: Callable[[], float] = time.monotonic
+    probe: Probe | None = field(default_factory=router_probe)
+    clock: Callable[[], float] = awake_or_not
 
 
 class LanService:
@@ -73,10 +74,9 @@ class LanService:
         self._last_problem: str | None = None
         self._name: str | None = None
         self._name_at: float | None = None
-        self._matched: set[str] = set()  # bound addresses whose router's MAC last matched an approval
+        self._matched: dict[str, Behind] = {}  # served addresses, and the network each was last confirmed on
+        self._waits = RouterWaits()
         self._told = False  # a widening was told since the loop last said the Inbox changed
-        self._macs: dict[str, str | None] = {}  # a bound address → its router's MAC address at the last scan
-        self._probed: dict[str, float] = {}  # a router → when it was last probed
 
     # --- what others read ---------------------------------------------------------------------------------
 
@@ -114,7 +114,10 @@ class LanService:
                 logger.exception("LAN mode check failed")
                 self._fail("LAN mode is off: its check failed")
             server = self.server
-            await asyncio.sleep(0.2 if server is not None and not server.started else TICK_SECONDS)
+            await asyncio.sleep(0.2 if server is not None and not server.started else self._pause())
+
+    def _pause(self) -> float:
+        return WAITING_TICK_SECONDS if self._waits.waiting(self.ports.clock()) else TICK_SECONDS
 
     def close(self) -> None:
         if self.server is not None:
@@ -153,22 +156,17 @@ class LanService:
         except ScanError as exc:
             self._fail(f"LAN mode is off: this machine's networks could not be read ({exc})")
             return
-        # Kept with an unknown router only what was last seen on an approved router (never a private-mode bind).
-        result = plan(found, config, self.covered, server.bound() & self._matched)
-        await asyncio.to_thread(self._probe, result)
+        now = self.ports.clock()
+        if self._waits.late(now):
+            self._matched.clear()
+        held = self._held(found, server.bound())
+        result = plan(found, config, self.covered, held, self._waits.over(places(found), now))
+        self._follow(found, result, held, now)
         for address in server.bound() - set(result.open):
             server.remove(address)
-            self._macs.pop(address, None)
-            self._matched.discard(address)
             logger.info("LAN: stopped listening on %s", address)
         problems = await self._open(server, result)
-        for address, place in result.open.items():
-            self._macs[address] = place.network.mac
-            if place.network.mac is not None:
-                if any(e.same_place(place.network) and e.mac == place.network.mac for e in config.networks):
-                    self._matched.add(address)
-                else:
-                    self._matched.discard(address)
+        await asyncio.to_thread(self._ask, result, now)  # last: what must close is closed by now
         if set(result.open) and (self._name_at is None or self.ports.clock() - self._name_at > NAME_SECONDS):
             self._name = await asyncio.to_thread(self.ports.name)
             self._name_at = self.ports.clock()
@@ -201,32 +199,50 @@ class LanService:
             self._unreadable = str(exc)
             self._signature = now
             return self._config
+        before, after = set(self._config.networks), set(config.networks)
+        if before - after:
+            self._matched.clear()  # what an approval that is gone confirmed is confirmed anew
+        if before != after:
+            self._waits.forgive()
         self._signature, self._config, self._unreadable = now, config, None
         self._told = self.notices.seen(config) or self._told
         return config
 
-    def _probe(self, result: Plan) -> None:
-        """Ask the kernel for an unknown router's MAC address: at once when it was known on the last scan (a link
-        change flushes the ARP table), else at most once a minute per router."""
-        now = self.ports.clock()
+    def _held(self, found: Scan, bound: set[str]) -> set[str]:
+        """Bound addresses still on the network they were last confirmed on, as far as can be seen: no router seen
+        now is no other router. Never a private-mode bind."""
+        held = set()
+        for place in places(found):
+            subnet, gateway = self._matched.get(place.address, (None, None))
+            if place.address in bound and subnet == place.network.subnet and place.network.gateway in (None, gateway):
+                held.add(place.address)
+        return held
+
+    def _follow(self, found: Scan, result: Plan, held: set[str], now: float) -> None:
+        """Keeps what this check said of each router."""
+        kept = {address: self._matched[address] for address in held if address in result.open}
+        self._matched = kept | {a: behind(p) for a, p in result.open.items() if a in result.confirmed}
+        for address in result.confirmed:
+            if self._waits.answered(address):
+                logger.info("LAN: the router of %s is known now", address)
+        for place in places(found):
+            if place.address in result.refuted:
+                self._waits.refute(place, now)
+
+    def _ask(self, result: Plan, now: float) -> None:
+        """Has the kernel look up the MAC address of each router not confirmed, for the next check to read. On macOS
+        nothing is sent: the next check only reads again."""
         for place in result.unidentified:
-            gateway = place.network.gateway
-            if gateway is None:
-                continue
-            was_known = self._macs.get(place.address) is not None
-            last = self._probed.get(str(gateway))
-            if was_known or last is None or now - last >= PROBE_SECONDS:
-                self._probed[str(gateway)] = now
+            due, gateway = self._waits.due(place, now), place.network.gateway
+            if due and gateway is not None and self.ports.probe is not None:
                 self.ports.probe(gateway, IPv4Address(place.address))
-            if was_known:
-                self._macs[place.address] = None
 
     def _close_every(self) -> None:
         if self.server is not None:
             for address in self.server.bound():
                 self.server.remove(address)
-        self._macs.clear()
         self._matched.clear()
+        self._waits.clear()
 
     def _fail(self, problem: str) -> None:
         self._close_every()

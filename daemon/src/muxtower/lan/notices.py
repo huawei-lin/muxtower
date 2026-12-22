@@ -30,7 +30,8 @@ def widening(before: Told, now: Told) -> list[str]:
         said.append("LAN mode turned on" + (" for approved networks" if now.mode == Mode.APPROVED else ""))
     if now.mode == Mode.PRIVATE and before.mode != Mode.PRIVATE:
         said.append("LAN mode now serves any private network, cafés and hotels too")
-    said += [f"network approved: {n}" for n in now.networks if n not in before.networks]
+    # A MAC address added to an approval that had none narrows it.
+    said += [f"network approved: {n}" for n in now.networks if not {n, n.partition(" at ")[0]} & set(before.networks)]
     return said
 
 

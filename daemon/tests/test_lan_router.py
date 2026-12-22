@@ -8,10 +8,19 @@ from ipaddress import IPv4Address, IPv4Interface
 
 import pytest
 
-from muxtower.lan.commands import CommandFailed, CommandTimeout, ScanError, run_command
-from muxtower.lan.identify import GIVE_UP, PROBES, Ports, identify
-from muxtower.lan.router import Lookup, Sent, Unknown, find, linux_arp, mac_router, next_step, probe_router
+from muxtower.lan.commands import CommandFailed, CommandTimeout, Run, ScanError, run_command
+from muxtower.lan.identify import GIVE_UP, Ports, identify
+from muxtower.lan.router import (
+    Lookup,
+    Sent,
+    Unknown,
+    find,
+    linux_arp,
+    mac_router,
+    probe_router,
+)
 from muxtower.lan.scan import Interface, Scan, mac_gateways, scan
+from muxtower.lan.services import SCUTIL, Services
 
 GATEWAY = IPv4Address("192.0.2.168")
 MAC = "7a:00:5e:00:53:0a"
@@ -19,6 +28,10 @@ SCOPED = "? (192.0.2.168) at 7a:0:5e:0:53:a on en0 ifscope [ethernet]\n"
 INCOMPLETE = "? (192.0.2.168) at (incomplete) on en0 ifscope [ethernet]\n"
 OTHER = "? (192.0.2.168) at 7a:0:5e:0:53:a on en1 ifscope [ethernet]\n"
 NO_ENTRY = "192.0.2.168 (192.0.2.168) -- no entry\n"
+
+
+def arp(run: Run) -> Lookup:
+    return mac_router(GATEWAY, "en0", (IPv4Address("192.0.2.107"),), run, Services(run))
 
 
 @pytest.mark.parametrize(
@@ -35,7 +48,7 @@ NO_ENTRY = "192.0.2.168 (192.0.2.168) -- no entry\n"
     ],
 )
 def test_macos_arp_output(output: str, expected: Lookup) -> None:
-    assert mac_router(GATEWAY, "en0", lambda argv: output) == expected
+    assert arp(lambda argv, stdin="": "" if argv == SCUTIL else output) == expected
 
 
 @pytest.mark.parametrize(
@@ -48,10 +61,10 @@ def test_macos_arp_output(output: str, expected: Lookup) -> None:
     ],
 )
 def test_macos_arp_failures_are_told_apart(error: ScanError, why: Unknown) -> None:
-    def fail(argv: list[str]) -> str:
+    def fail(argv: list[str], stdin: str = "", /) -> str:
         raise error
 
-    assert mac_router(GATEWAY, "en0", fail) == Lookup(why=why)
+    assert arp(fail) == Lookup(why=why)
 
 
 def test_a_failed_command_keeps_what_it_printed() -> None:
@@ -70,6 +83,15 @@ default            192.0.2.1          UGScIg                en0
 192.0.2.168/32     link#6             UCS                   en0      !
 """
     assert mac_gateways(routes) == {"en0": GATEWAY, "en1": IPv4Address("198.51.100.7")}
+
+
+def test_a_vpn_that_has_the_default_route_hides_no_router() -> None:
+    routes = """Destination        Gateway            Flags               Netif Expire
+default            10.250.0.1         UGScg               utun9
+default            192.0.2.168        UGScIg                en0
+"""
+    assert mac_gateways(routes) == {"utun9": IPv4Address("10.250.0.1"), "en0": GATEWAY}
+    assert arp(lambda argv, stdin="": SCOPED) == Lookup(MAC)
 
 
 def test_linux_arp_states() -> None:
@@ -135,7 +157,7 @@ class Fake:
 
 
 def test_a_router_that_misses_the_first_request_is_asked_again() -> None:
-    """The owner's failure: one datagram is one ARP request on macOS, so waiting longer for it never helps."""
+    """One datagram is one ARP request, so waiting longer for a lost one never helps."""
     fake = Fake(answers=3)
     assert fake.identify(Scan((wifi(),))).mac == MAC
     assert len(fake.probes) == 3
@@ -146,7 +168,7 @@ def test_asking_ends() -> None:
     fake = Fake()
     result = fake.identify(Scan((wifi(),)))
     assert result.mac is None and result.why is Unknown.INCOMPLETE
-    assert len(fake.probes) == PROBES and fake.now - 100 <= GIVE_UP + 1
+    assert len(fake.probes) == 3 and fake.now - 100 <= GIVE_UP + 1
 
 
 def test_a_known_router_is_not_asked() -> None:
@@ -163,14 +185,10 @@ def test_a_failed_look_is_tried_again() -> None:
 @pytest.mark.parametrize(
     ("sent", "why"),
     [
-        ([Sent.REFUSED] * 5, Unknown.REFUSED),  # a denial holds every time
-        # Run again right after a failure, on macOS: this send starts the 20 s in which the rest fail.
-        ([Sent.REFUSED] + [Sent.DOWN] * 4, Unknown.DOWN),
-        ([Sent.DOWN] * 5, Unknown.DOWN),  # the daemon's own probe, or `expose`, gave the address up before
-        ([Sent.DOWN] * 4 + [Sent.SENT], Unknown.INCOMPLETE),
-        ([Sent.SENT] + [Sent.REFUSED] * 4, Unknown.INCOMPLETE),
-        ([Sent.FAILED] * 5, Unknown.UNSENT),
-        ([Sent.REFUSED] + [Sent.FAILED] * 4, Unknown.UNSENT),
+        ([Sent.REFUSED] * 3, Unknown.REFUSED),  # a denial holds every time
+        ([Sent.SENT] + [Sent.REFUSED] * 2, Unknown.INCOMPLETE),
+        ([Sent.FAILED] * 3, Unknown.UNSENT),
+        ([Sent.REFUSED] + [Sent.FAILED] * 2, Unknown.UNSENT),
     ],
 )
 def test_what_became_of_the_datagrams_says_why(sent: list[Sent], why: Unknown) -> None:
@@ -187,7 +205,7 @@ def test_a_lookup_that_failed_is_said_before_the_datagrams() -> None:
     ("code", "expected"),
     [
         (None, Sent.SENT),
-        (errno.EHOSTDOWN, Sent.DOWN),
+        (errno.EHOSTDOWN, Sent.FAILED),
         (errno.EHOSTUNREACH, Sent.REFUSED),
         (errno.EPERM, Sent.REFUSED),
         (errno.ENETUNREACH, Sent.FAILED),
@@ -215,17 +233,3 @@ def test_a_network_joined_meanwhile_is_not_taken() -> None:
     fake = Fake(answers=1)
     fake.after = wifi("02:00:5e:00:53:99", address="192.168.77.99/24")
     assert fake.identify(Scan((wifi(),))).mac is None
-
-
-def test_one_next_step_for_each_failure() -> None:
-    for platform in ("darwin", "linux"):
-        for why in Unknown:
-            step = next_step(why, GATEWAY, platform)
-            assert step.endswith("then run `muxtower expose lan`.") and "moment" not in step
-    assert "Local Network" in next_step(Unknown.REFUSED, GATEWAY, "darwin")
-    assert "arp -n 192.0.2.168" in next_step(Unknown.TIMEOUT, GATEWAY, "darwin")
-    refused = next_step(Unknown.REFUSED, GATEWAY, "linux")
-    assert refused.startswith("A firewall or a missing route may be blocking sends to the router")
-    assert "ping" not in next_step(Unknown.REFUSED, GATEWAY, "linux")
-    for platform in ("darwin", "linux"):  # an address given up is no missing permission
-        assert next_step(Unknown.DOWN, GATEWAY, platform) == "Wait 20 s, then run `muxtower expose lan`."
