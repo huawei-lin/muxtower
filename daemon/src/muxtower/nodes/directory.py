@@ -15,7 +15,7 @@ from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
-from muxtower.sessions.directory import SessionDirectory, at_prompt, shown_is_dialog
+from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt, shown_is_dialog
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
@@ -45,12 +45,12 @@ class HubDirectory(SessionDirectory):
         machine = session.machine
         if machine is None and session.node is None and not session.on_host:
             machine = self.node_processes.machine_for(session.cwd)
+        return self._on_machine(session, self._shown_machine(machine, session.machine_label))
+
+    def _shown_machine(self, machine: str | None, label: str | None) -> Shown:
         if machine:
             machine = self.node_processes.named(machine) or machine
-        label = self.labels.label(machine) if self.labels is not None else None
-        if machine == session.machine and label == session.machine_label:
-            return session
-        return session.model_copy(update={"machine": machine, "machine_label": label})
+        return machine, self.labels.label(machine) if self.labels is not None else None
 
     def _on_node(self, session_id: str) -> bool:
         """Its node has it, and it is not one kept in the archive here."""

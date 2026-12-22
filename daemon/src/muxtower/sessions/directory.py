@@ -93,6 +93,9 @@ VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
 
 
+Shown = tuple[str | None, str | None]  # a machine's name, and the owner's label for it
+
+
 def _as_listed(session: Session, listed_as: dict[str, str]) -> Session:
     """A fork names its parent's Remote Control id; a parent in tmux here is listed under its own. One
     whose "parent" is a Remote Control session its own agent ran before (the same conversation, resumed
@@ -162,8 +165,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.folder_paths = FolderPaths()
         self._folder_spelling: FolderSpelling | None = None
         # Each archived session as last listed: from which session (the same object: one is never changed in place),
-        # its folders spelled how. Under `_listing`.
-        self._archived_spelled: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
+        # its folders spelled how, its machine shown how. Under `_listing`.
+        self._archived_spelled: dict[str, tuple[Session, tuple[tuple[str | None, ...], Shown], Session]] = {}
         self._bridges_noted: set[tuple[str, str]] = set()  # (session, bridge) already kept (`note_remote_ids`)
         self.name_store: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self.accounts = accounts  # the account a session here runs as (`agents/accounts.py`)
@@ -234,6 +237,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if held or notice or unsent
             else session
         )
+
+    def _shown_machine(self, machine: str | None, label: str | None) -> Shown:
+        """A session's machine as shown now, given how its entry has it: the owner's names (`nodes/directory.py`)."""
+        return machine, label
+
+    def _on_machine(self, session: Session, shown: Shown) -> Session:
+        if shown == (session.machine, session.machine_label):
+            return session
+        return session.model_copy(update={"machine": shown[0], "machine_label": shown[1]})
 
     def held_views(self, session_id: str) -> list[HeldInputView]:
         """Its held messages as the owner sees them (`Session.held_inputs`), as they are now."""
@@ -340,16 +352,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return live + self._spell_archived(archived, spelling)
 
     def _spell_archived(self, archived: builtins.list[Session], spelling: FolderSpelling) -> builtins.list[Session]:
-        """`_folder_paths` of each, the result of the last listing where nothing it depends on changed."""
+        """`_folder_paths` of each, on its machine as shown now (its entry has the label it was archived with): the
+        result of the last listing where nothing it depends on changed, the same object (the stream keeps its text)."""
         spelled: dict[str, str] = {}
-        kept: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
+        machines: dict[Shown, Shown] = {}  # hundreds of sessions, a few machines
+        kept: dict[str, tuple[Session, tuple[tuple[str | None, ...], Shown], Session]] = {}
         for s in archived:
-            folders = spelling.of(s, spelled) if self.owns_folder(s) else ()
+            machine = (s.machine, s.machine_label)
+            if (shown := machines.get(machine)) is None:
+                shown = machines[machine] = self._shown_machine(*machine)
+            depends = (spelling.of(s, spelled) if self.owns_folder(s) else (), shown)
             was = self._archived_spelled.get(s.id)
-            if was is not None and was[0] is s and was[1] == folders:
+            if was is not None and was[0] is s and was[1] == depends:
                 kept[s.id] = was
             else:
-                kept[s.id] = (s, folders, self._folder_paths(s, spelling))
+                kept[s.id] = (s, depends, self._on_machine(self._folder_paths(s, spelling), shown))
         self._archived_spelled = kept
         return [kept[s.id][2] for s in archived]
 
@@ -415,7 +432,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _get(self, session_id: str) -> Session:
         if self.archive_store and (archived := self.archive_store.get(session_id)):
-            return self._continuable(archived)  # its own entry first, a bridge archived on its own too
+            # Its own entry first, a bridge archived on its own too.
+            shown = self._shown_machine(archived.machine, archived.machine_label)
+            return self._on_machine(self._continuable(archived), shown)
         if self.archive_store:
             # The Remote Control session of a session archived here: that one (`archived_bridges.py`).
             owner = self.local.repo.remote_ids().get(session_id)

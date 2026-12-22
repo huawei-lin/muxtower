@@ -367,6 +367,55 @@ def test_a_session_started_and_one_archived_come_with_the_order(
         assert made == phone.held  # as the whole list has it
 
 
+def test_a_renamed_machine_is_shown_so_on_archived_sessions_too(
+    app: FastAPI, client: TestClient, auth: dict[str, str], six: list[str]
+) -> None:
+    """In the changes, over HTTP and by id; the archived ones of other machines stay the objects they were, whose text
+    the stream keeps."""
+    hub, (node, _) = app.state.daemon_name, app.state.nodes.claim("build-box")
+    label = lambda machine, to: client.patch(f"/v1/machines/{machine}", headers=auth, json={"label": to})  # noqa: E731
+    label(hub, "Old desk")
+    live, here, there = six[0], six[1], six[2]
+    for sid in (here, there):
+        app.state.archiver.archive(sid)  # kept with the label of then
+    store = app.state.directory.archive_store
+    store.keep(store.get(there).model_copy(update={"machine": node, "machine_label": None}), None, [])
+
+    def shown(sessions: list[dict[str, Any]]) -> dict[str, tuple[str, str | None]]:
+        return {s["id"]: (s["machine"], s["machine_label"]) for s in sessions if s["id"] in (live, here, there)}
+
+    def everywhere(phone: _Phone) -> dict[str, tuple[str, str | None]]:
+        listed = shown(client.get("/v1/sessions", headers=auth).json())
+        assert listed == shown(phone.held)
+        assert listed == shown([client.get(f"/v1/sessions/{sid}", headers=auth).json() for sid in listed])
+        return listed
+
+    def told(phone: _Phone) -> set[str]:
+        frame = phone.receive()
+        assert frame["type"] == "sessions_changes"
+        return {s["id"] for s in frame["changed"]}
+
+    objects = lambda: {s.id: s for s in app.state.directory.list()}  # noqa: E731
+    with _open(client, auth) as ws:
+        phone = _Phone(ws)
+        phone.subscribe()
+        assert everywhere(phone) == {live: (hub, "Old desk"), here: (hub, "Old desk"), there: (node, None)}
+        before = objects()
+        assert objects()[here] is before[here]  # nothing changed: kept
+        assert label(node, "Lab").status_code == 200
+        assert told(phone) == {there}
+        assert everywhere(phone) == {live: (hub, "Old desk"), here: (hub, "Old desk"), there: (node, "Lab")}
+        assert objects()[here] is before[here] and objects()[there] is not before[there]
+        assert label(node, None).status_code == 200  # cleared: its name again
+        assert told(phone) == {there} and everywhere(phone)[there] == (node, None)
+    with _open(client, auth) as ws:
+        phone = _Phone(ws)
+        phone.subscribe()
+        assert label(hub, "Desk").status_code == 200
+        phone.receive()  # all but one session changed: the whole list may be the shorter
+        assert everywhere(phone) == {live: (hub, "Desk"), here: (hub, "Desk"), there: (node, None)}
+
+
 def test_one_change_told_after_others_were_dropped_brings_them_all(
     app: FastAPI, client: TestClient, auth: dict[str, str], six: list[str]
 ) -> None:
