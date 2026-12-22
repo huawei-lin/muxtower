@@ -2,7 +2,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 from muxtower.infra.db import Database
-from muxtower.teams.ports import Task, TeamRecord
+from muxtower.teams.ports import Release, Task, TeamRecord
 
 
 class SqliteTeamRepository:
@@ -105,6 +105,38 @@ class SqliteTaskRepository:
                     task.held_reason,
                     task.typed_id,
                     task.id,
+                ),
+            )
+
+    def releases(self) -> dict[str, Release]:
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT * FROM task_releases").fetchall()
+        return {
+            r["session_id"]: Release(
+                datetime.fromisoformat(r["since"]),
+                r["step"],
+                datetime.fromisoformat(r["due_at"]) if r["due_at"] else None,
+                bool(r["asked"]),
+                datetime.fromisoformat(r["released_at"]) if r["released_at"] else None,
+            )
+            for r in rows
+        }
+
+    def save_release(self, session_id: str, release: Release | None) -> None:
+        with self.db.connect() as conn:
+            if release is None:
+                conn.execute("DELETE FROM task_releases WHERE session_id = ?", (session_id,))
+                return
+            conn.execute(
+                "INSERT OR REPLACE INTO task_releases (session_id, since, step, due_at, asked, released_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    session_id,
+                    release.since.isoformat(),
+                    release.step,
+                    release.due_at.isoformat() if release.due_at else None,
+                    release.asked,
+                    release.released_at.isoformat() if release.released_at else None,
                 ),
             )
 

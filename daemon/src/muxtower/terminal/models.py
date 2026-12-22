@@ -33,6 +33,11 @@ class SendInput(BaseModel):
     key: str | None = None
     enter: bool = False
     dialog_rule: str | None = Field(default=None, description="type text only if this dialog rule still matches")
+    after_error: bool | None = Field(
+        default=None,
+        description="a held message let through to a session whose last turn failed: typed only while its input box "
+        "shows for certain, empty, with no dialog up. Without it such a session is sent none",
+    )
     images: list[ImageInput] = Field(default_factory=list, max_length=MAX_IMAGES)
     attachments: list[str] = Field(
         default_factory=list, max_length=MAX_IMAGES,

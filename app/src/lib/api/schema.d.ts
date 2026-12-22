@@ -1845,6 +1845,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,
+         *     however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.
+         */
+        post: operations["retry_v1_sessions__session_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/screen": {
         parameters: {
             query?: never;
@@ -5244,6 +5265,14 @@ export interface components {
              */
             reason: string;
         };
+        /** RetryResult */
+        RetryResult: {
+            /**
+             * Task Id
+             * @description the held task that goes to it now; null: none is held for it
+             */
+            task_id: number | null;
+        };
         /** Revert */
         Revert: {
             /** Version */
@@ -5568,6 +5597,11 @@ export interface components {
          *     carry `images` where the session takes them (`capabilities.images`).
          */
         SendInput: {
+            /**
+             * After Error
+             * @description a held message let through to a session whose last turn failed: typed only while its input box shows for certain, empty, with no dialog up. Without it such a session is sent none
+             */
+            after_error?: boolean | null;
             /**
              * Attachments
              * @description files uploaded for this message (POST …/attachments), by id: each pasted as its path, ahead of the words, after any images
@@ -10970,6 +11004,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_v1_sessions__session_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryResult"];
                 };
             };
             /** @description Validation Error */

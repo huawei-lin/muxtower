@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
-from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.deps import CurrentDevice, OwnerDevice
 from muxtower.auth.routes import Audit
 from muxtower.sessions.models import Session
 from muxtower.teams.ports import HeldReason, Task
@@ -108,6 +108,19 @@ def session_tasks(
 ) -> list[TeamTask]:
     """The tasks it was sent and sent, newest first."""
     return [TeamTask.of(t, tasks) for t in tasks.repo.involving(session_id, limit)]
+
+
+class RetryResult(BaseModel):
+    task_id: int | None = Field(description="the held task that goes to it now; null: none is held for it")
+
+
+@router.post("/sessions/{session_id}/retry")
+def retry(session_id: str, device: OwnerDevice, tasks: Tasks, audit: Audit) -> RetryResult:
+    """Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,
+    however often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail."""
+    task_id = tasks.retry(session_id)
+    audit.record(device.name, "retry", session_id, f"task={task_id}")
+    return RetryResult(task_id=task_id)
 
 
 @router.get("/tasks/latest")

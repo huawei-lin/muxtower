@@ -149,6 +149,18 @@ describe('a usage limit the agent shows', () => {
     expect(screen.queryByText(/Waiting for the choices/)).toBeNull()
   })
 
+  it('a failed turn offers Try again, and says what it did', async () => {
+    let held: number | null = 7
+    server.use(http.post(`${DAEMON_URL}/v1/sessions/s1/retry`, () => HttpResponse.json({ task_id: held })))
+    const failed = { ...quota, state: 'error', kind: null, options: [], detail: 'Slow down.' } as PendingAction
+    show({ ...failed, error: { kind: 'rate_limited', since: new Date(NOW).toISOString() } })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('The next task goes once its message box is empty.')).toBeInTheDocument()
+    held = null
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/^No task is waiting for it/)).toBeInTheDocument()
+  })
+
   it('says nothing when the reset is not said, from an older daemon, or has passed', () => {
     show(quota)
     show({ ...quota, resets_at: null })

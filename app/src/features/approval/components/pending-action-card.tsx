@@ -1,4 +1,4 @@
-import { Check, Send, X } from 'lucide-react'
+import { Check, RotateCw, Send, X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
@@ -9,7 +9,7 @@ import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
-import { useAnswer, useApprove, useDeny } from '../api/use-approval'
+import { useAnswer, useApprove, useDeny, useRetry } from '../api/use-approval'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
 import { QuestionForm } from './question-form'
 
@@ -47,7 +47,7 @@ export function PendingActionCard({
   usePickByNumber(options.length, (n) => !busy && approve.mutate(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message')
     return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
-  if (pending.state === 'error') return <FailedTurn pending={pending} headed={headed} />
+  if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
 
   return (
@@ -120,8 +120,21 @@ function ResetsLine({ at }: { at?: string | null }) {
   )
 }
 
-/** Its last turn failed: why, in the agent's words, and how it goes on. Nothing to choose or deny. */
-function FailedTurn({ pending, headed }: { pending: PendingAction; headed: boolean }) {
+/** Its last turn failed: why, in the agent's words, and how it goes on. Nothing to choose or deny; Try again lets the
+ *  next task held for it through (a daemon that says no `error` has none to ask). */
+function FailedTurn({
+  daemonId,
+  sessionId,
+  pending,
+  headed,
+}: {
+  daemonId: string
+  sessionId: string
+  pending: PendingAction
+  headed: boolean
+}) {
+  const size = useControlSize()
+  const retry = useRetry(daemonId, sessionId)
   const { title, then } = errorWords(pending)
   return (
     <div className="flex flex-col gap-3">
@@ -129,6 +142,19 @@ function FailedTurn({ pending, headed }: { pending: PendingAction; headed: boole
       {pending.detail ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
       <ResetsLine at={pending.resets_at} />
       <p className={ink.hint}>{then}</p>
+      {pending.error ? (
+        <Button variant="outline" size={size} className="self-start" disabled={retry.isPending} onClick={() => retry.mutate()}>
+          <RotateCw /> Try again
+        </Button>
+      ) : null}
+      {retry.data ? (
+        <p role="status" className={ink.hint}>
+          {retry.data.task_id === null
+            ? 'No task is waiting for it: send it a message to go on.'
+            : 'The next task goes once its message box is empty.'}
+        </p>
+      ) : null}
+      {retry.error ? <Banner tone="error">{retry.error.message}</Banner> : null}
     </div>
   )
 }

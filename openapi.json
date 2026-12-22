@@ -5650,6 +5650,27 @@
         "title": "ResumeBlock",
         "type": "object"
       },
+      "RetryResult": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the held task that goes to it now; null: none is held for it",
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "RetryResult",
+        "type": "object"
+      },
       "Revert": {
         "properties": {
           "version": {
@@ -6310,6 +6331,18 @@
       "SendInput": {
         "description": "Either literal `text` (optionally followed by Enter) or one tmux `key` name. A message (`text`) may\ncarry `images` where the session takes them (`capabilities.images`).",
         "properties": {
+          "after_error": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a held message let through to a session whose last turn failed: typed only while its input box shows for certain, empty, with no dialog up. Without it such a session is sent none",
+            "title": "After Error"
+          },
           "attachments": {
             "description": "files uploaded for this message (POST \u2026/attachments), by id: each pasted as its path, ahead of the words, after any images",
             "items": {
@@ -15145,6 +15178,49 @@
         "summary": "Resume",
         "tags": [
           "recovery"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/retry": {
+      "post": {
+        "description": "Try again, on a session whose last turn failed: the next task held for it goes, once its input box is empty; one,\nhowever often this is asked. The others wait for how its turn ends. 409 when its last turn did not fail.",
+        "operationId": "retry_v1_sessions__session_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "teams"
         ]
       }
     },

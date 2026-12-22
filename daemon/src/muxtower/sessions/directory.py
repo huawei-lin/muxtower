@@ -776,14 +776,29 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""
         with self._input_lock(session_id):
-            if self._linker(session_id) is not None and (
-                self.get(session_id).state != AgentState.IDLE or not self._takes_message(session_id)
-            ):
-                return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
-            if self.get(session_id).needs_attention or shown_is_dialog(self._input_screen(session_id, required=True)):
+            state = self.get(session_id).state
+            after_error = bool(body.after_error) and state == AgentState.ERROR
+            if linked := self._linker(session_id) is not None:
+                if not (state == AgentState.IDLE or after_error) or not self._takes_message(session_id):
+                    return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
+            if self.get(session_id).needs_attention and not after_error:
+                return False
+            if shown_is_dialog(self._input_screen(session_id, required=True)):
+                return False
+            if after_error and not linked and not self._box_empty(session_id):
                 return False
             self.send_input(session_id, body, push=True)
             return True
+
+    def _box_empty(self, session_id: str) -> bool:
+        """Its pane's input box shows for certain, with nothing in it (`Runtime.composer_empty`); a session with no
+        pane here takes its messages whole, and has none."""
+        if self.source_of(session_id) is not None:
+            return True
+        record = self.local.record(session_id)
+        runtime = self.local.runtime_of(record)
+        captured = self.local.tmux.capture_box(record.pane) if runtime else None
+        return runtime is not None and captured is not None and runtime.composer_empty(*captured)
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
         if self.source_of(session_id) is not None:

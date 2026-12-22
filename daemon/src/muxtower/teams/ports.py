@@ -60,7 +60,24 @@ class Task:
     typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
 
 
+@dataclass(frozen=True)
+class Release:
+    """When a session whose last turn failed gets one held task all the same (`teams/releases.py`)."""
+
+    since: datetime  # the failure it is about
+    step: int = 0  # how many releases in a row found it still failing
+    due_at: datetime | None = None  # None: not by time
+    asked: bool = False  # the owner pressed Try again
+    released_at: datetime | None = None  # the last task let through
+
+
 class TaskRepository(Protocol):
+    def releases(self) -> dict[str, Release]:
+        """By session id."""
+        ...
+
+    def save_release(self, session_id: str, release: Release | None) -> None: ...
+
     def since(self, at: datetime, limit: int) -> list[Task]: ...
 
     def add(self, task: Task) -> Task:

@@ -5,9 +5,10 @@ it). team_tasks is the queue: `send` checks the task, stores it held and wakes t
 alone sends (one writer, like every loop here). It goes through each receiver's held tasks in order: one
 on Remote Control gets them at once (structured messages, queued by Claude Code); one in tmux too, typed
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
-prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
-already in its input box (a draft), which it would join: it waits until the box is empty, a message of muxtower's
-own left there sent first (`TerminalService._box_empty`); nor
+prompt: its tasks then wait until it stops waiting, the later behind the earlier. One whose last turn failed gets
+one task once that is due (`releases.py`), typed only into an input box that is empty for certain. Nor is one typed
+after text already in its input box (a draft), which it would join: it waits until the box is empty, a message of
+muxtower's own left there sent first (`TerminalService._box_empty`); nor
 while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
 just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
 nothing is typed into an agent still loading (READY_SECONDS at most, then as any other).
@@ -49,6 +50,7 @@ from muxtower.teams.heads import (
     strip_brought,
 )  # fmt: skip
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
+from muxtower.teams.releases import Releases
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import SendInput
 
@@ -147,6 +149,7 @@ class TaskService:
         self.directory = directory
         self.repo = repo
         self.answer_seconds: float | None = None  # set by a test; else `answer_wait`
+        self.releases = Releases(repo)  # of tasks to a session whose last turn failed
         self._proved: list[str] = []  # messages sent after all, by id: settled by the loop
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wake: asyncio.Event | None = None
@@ -300,6 +303,7 @@ class TaskService:
         """Blocking; the delivery loop's only, which alone sends. Each receiver's held tasks in order: one
         that cannot go now (its receiver waits on the owner, or the send failed) keeps the later ones back."""
         self._set_right()
+        self.releases.look(self.directory.find)
         queues: dict[str, list[Task]] = defaultdict(list)
         for task in self.repo.held():
             queues[task.to_id].append(task)
@@ -335,13 +339,17 @@ class TaskService:
         if self._still_loading(session):  # typed now, it could land in an agent not yet drawn
             self._held(task, None)
             return "waiting"
+        failed = session.state == AgentState.ERROR
+        if failed and not self.releases.due(session):
+            self._held(task, HeldReason.ERROR)
+            return "waiting"
         mark = self.directory.typed_mark()
         try:
-            body = SendInput(text=message, enter=True)
+            body = SendInput(text=message, enter=True, after_error=failed)
             if _by_remote_control(session):
                 self.directory.send_input(session.id, body)
             elif not self.directory.send_if_no_dialog(session.id, body):
-                self._held(task, HeldReason.PROMPT)
+                self._held(task, HeldReason.ERROR if failed else HeldReason.PROMPT)
                 return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
             if box_taken(exc):
@@ -350,6 +358,8 @@ class TaskService:
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
+        if failed:
+            self.releases.released(session)
         if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
             # Not typed again: once it is sent from the box, a second copy would go too.
             task.typed_id = self.directory.typed_id(session.id)
@@ -363,6 +373,20 @@ class TaskService:
         self.repo.update(task)
         self.changed()
         return "delivered"
+
+    def retry(self, session_id: str) -> int | None:
+        """Blocking. The owner's Try again on a session whose last turn failed: the held task that goes to it now, one
+        however often it is asked; None when none is held."""
+        session = self.directory.get(session_id)
+        waiting = next((t.id for t in self.repo.held() if t.to_id == session.id), None)
+        if session.state != AgentState.ERROR:
+            raise Conflict("its last turn did not fail")
+        if waiting is None:
+            return None
+        if not self.releases.ask(session):
+            raise Conflict("its machine's muxtower is too old to try again from here: update it")
+        self.wake()
+        return waiting
 
     def _undeliverable(self, task: Task, why: str, then: str = "") -> str:
         """Marked so, and said: to its sender, a session still there (a task back), else to the owner. `then`:
