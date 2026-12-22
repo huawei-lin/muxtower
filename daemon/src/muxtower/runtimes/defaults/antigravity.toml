@@ -115,6 +115,14 @@ deny = []
 last_lines = 12
 pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trust this folder\n[> ] No, exit\n\n?  ↑/↓ Navigate · enter Confirm\Z'
 
+# A queued composer retained above a dialog has its own cursor: which one takes Enter is ambiguous, so the
+# dialog is neither offered nor answered from muxtower (answer it in the terminal).
+[[rules]]
+name = "queued-dialog"
+state = "busy"
+last_lines = 48
+pattern = '(?m)^ *Press up to edit queued messages\n(?:[^\n]*\n){1,40}?[^\n]*\besc to cancel\b[^\n]*\Z'
+
 [[rules]]
 name = "file-edit"
 state = "needs_permission"
