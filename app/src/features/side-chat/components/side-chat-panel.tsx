@@ -55,7 +55,7 @@ export function SideChatPanel({
     <SidePanel open={enabled && open} onOpenChange={(next) => !next && close(sessionKey)} label="Side chat">
       <PaneHeader
         title="Side chat"
-        subtitle="Latest thread + recent side answers · read-only"
+        subtitle="Session context + recent side answers · read-only"
         actions={
           <>
             <Button

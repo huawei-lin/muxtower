@@ -1,5 +1,6 @@
 """Prompt and context builder for per-session side chat (pure)."""
 
+import re
 from collections.abc import Sequence
 
 from muxtower.sessions.models import ConversationItem, ConversationItemKind
@@ -9,6 +10,8 @@ MAX_CONTEXT_ITEMS = 40
 MAX_CONTEXT_CHARS = 12_000
 MAX_HISTORY_MESSAGES = 20
 MAX_HISTORY_CHARS = 12_000
+SCREEN_LINES = 120
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
 
 INSTRUCTIONS = (
     "You are answering a side-chat question alongside an active coding-agent session. "
@@ -42,6 +45,14 @@ def format_session_context(items: Sequence[ConversationItem]) -> str:
         elif item.kind == ConversationItemKind.REPLY and item.text:
             chunks.append(f"Assistant:\n{item.text.strip()}")
     return _clip_tail(chunks, MAX_CONTEXT_CHARS)
+
+
+def format_screen(screen: str) -> str:
+    """The end of what a pane shows, as plain text."""
+    plain = ANSI.sub("", screen).strip()
+    if len(plain) > MAX_CONTEXT_CHARS:
+        plain = "…" + plain[-(MAX_CONTEXT_CHARS - 1) :]
+    return plain
 
 
 def format_history(messages: Sequence[SideChatMessage]) -> str:

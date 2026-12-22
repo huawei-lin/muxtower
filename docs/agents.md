@@ -218,9 +218,17 @@ binary = "agy-headless"
 
 ## Side chat
 
-In a supported session, open **Side chat** in the header or select text and choose **Side chat**. By default, each question starts a temporary fork of the latest main thread on its own machine, using that session’s CLI login. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question.
+In a supported session, open **Side chat** in the header or select text and choose **Side chat**. Each question runs that session’s CLI separately, on its own machine and login, and never types into its pane. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question.
 
-Requires a running Codex CLI terminal launched by muxtower, a known thread and login folder, and an updated hub and node. No particular CLI release is required; one that no longer knows a switch used to confine the fork fails the question instead of running without it. Environment-only credentials are unsupported. Side chat requests a read-only sandbox and disables shell, hooks, plugins, apps and web search. A fork can inherit subagent capabilities and incur additional model charges.
+Side chat is offered on every running session, with an updated hub and node. A thread is forked only for a session muxtower launched whose conversation is known; any other session (one taken over from tmux, or not yet identified) is asked about with its recent prompts and replies, or with what its pane shows where there is no record. No particular CLI release is required; one that no longer knows a switch used to confine it fails the question instead of running without it. Environment-only credentials are unsupported.
+
+| Agent | What each question runs | How it is confined |
+|---|---|---|
+| Codex | a temporary fork of the latest main thread (`codex exec … fork`) | read-only sandbox; shell, hooks, plugins, apps and web search off |
+| Claude Code | an unsaved fork of it (`claude -p --resume … --fork-session`) | safe mode, no tools, no MCP servers |
+| Antigravity CLI | a print run given the recent prompts and replies, as it cannot fork | a private HOME holding only the login and your chosen model, with rules and a hook that refuse every tool |
+
+OpenCode has no side chat. A fork can inherit subagent capabilities and, as it carries the whole thread, costs what that much context costs.
 
 A failed fork is never retried automatically. **Retry** repeats the failed request. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither path reads the terminal screen or types into it.
 

@@ -8,7 +8,7 @@ from muxtower.side_chat.models import SideChatMessage
 
 
 class SideChatRunner(Protocol):
-    def ask(self, runtime: RuntimeConfig, home: Path, parent: str | None, payload: str) -> str: ...
+    def ask(self, runtime: RuntimeConfig, home: Path | None, parent: str | None, payload: str) -> str: ...
 
 
 class SideChatStore(Protocol):

@@ -35,7 +35,7 @@ Treat the Agent Client Protocol (ACP) as optional. Check each runtime for the co
 
 ### Side chat (design decision)
 
-By default, each question starts a fresh CLI fork with the latest main context and recent side exchanges. Separate input leaves the main pane’s focus alone. If the fork fails, the user can choose a [recent excerpt](agents.md#side-chat) instead of a fork.
+Each question starts a separate, confined CLI run with recent side exchanges, on the session’s own machine and login. Separate input leaves the main pane’s focus alone. Where the agent can copy a thread (Claude Code, Codex) it is a fresh fork with the latest main context; if the fork fails, the user can choose a [recent excerpt](agents.md#side-chat) instead. An agent that cannot (Antigravity CLI), and a session muxtower did not launch, are given the recent messages.\n\nAn agent without a switch that removes its tools is confined by its own refusals (permission rules and a hook) in a private HOME holding only the login.
 
 For side chat, the shared server could stream replies without starting a process per question. Revisit it when it can reach the same live thread and enforce the side chat’s tool restrictions. A read-only filesystem alone does not restrict MCP tools.
 

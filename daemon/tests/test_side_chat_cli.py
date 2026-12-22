@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -10,7 +11,7 @@ import pytest
 
 from muxtower.errors import Unavailable
 from muxtower.runtimes.spec import builtin_spec
-from muxtower.side_chat import cli
+from muxtower.side_chat import adapters, cli
 
 
 @pytest.fixture
@@ -81,3 +82,72 @@ def test_launcher_interpreter_outside_the_system_path(fake: Path, monkeypatch: p
     assert cli.CliSideChatRunner().ask(builtin_spec("codex"), fake, None, "question") == "public answer"
     env = json.loads((fake / "observed").read_text())[1]
     assert env["PATH"].split(os.pathsep) == [str(node.parent), "/usr/bin", "/bin"]
+
+
+def _fake(folder: Path, name: str, body: str) -> None:
+    binary = folder / name
+    binary.write_text(f"#!{sys.executable}\nimport json,os,sys\nfrom pathlib import Path\n{body}")
+    binary.chmod(0o700)
+
+
+RECORD = (
+    "settings=Path(os.environ['HOME'],'.gemini/antigravity-cli/settings.json')\n"
+    "tokens=sorted(p.name for p in settings.parent.glob('antigravity-oauth-token*') if p.is_symlink())\n"
+    "Path({out!r}).write_text(json.dumps([sys.argv,dict(os.environ),sys.stdin.read(),str(Path.cwd()),"
+    "settings.read_text() if settings.exists() else None,tokens,"
+    "(h.read_text() if (h:=Path(os.environ['HOME'],'.gemini/config/hooks.json')).exists() else None)]))\n"
+    "print('public answer')\n"
+)
+
+
+@pytest.mark.parametrize("fork", [False, True])
+def test_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fork: bool) -> None:
+    out = tmp_path / "observed"
+    _fake(tmp_path, "claude", RECORD.format(out=str(out)))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "me"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "excluded")
+    parent = str(uuid4()) if fork else None
+    spec = builtin_spec("claude-code")
+    other = tmp_path / "work-login"
+    assert cli.CliSideChatRunner().ask(spec, other, parent, "--trust\nMore") == "public answer"
+    argv, env, stdin, cwd, *_ = json.loads(out.read_text())
+    assert stdin == "--trust\nMore" and "--trust" not in argv and "excluded" not in env.values()
+    for switch in ("-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence"):
+        assert switch in argv
+    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--setting-sources") + 1] == ""
+    assert ("--fork-session" in argv) == fork and (argv[argv.index("--resume") + 1] == parent if fork else True)
+    assert env["HOME"] == str(tmp_path / "me") and env["CLAUDE_CONFIG_DIR"] == str(other) and cwd != env["HOME"]
+    # its default folder is not named to it: naming it changes where the login is looked for
+    assert cli.CliSideChatRunner().ask(spec, tmp_path / "me" / ".claude", parent, "q") == "public answer"
+    assert "CLAUDE_CONFIG_DIR" not in json.loads(out.read_text())[1]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_antigravity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
+    out, me = tmp_path / "observed", tmp_path / "me"
+    real = me / ".gemini" / "antigravity-cli"
+    real.mkdir(parents=True)
+    (real / "antigravity-oauth-token").write_text("login")
+    (real / "settings.json").write_text('{"model":"Chosen (Medium)","permissions":{"allow":["command(*)"]}}')
+    _fake(tmp_path, "agy", RECORD.format(out=str(out)))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("HOME", str(me))
+    monkeypatch.setattr(adapters.sys, "platform", platform)
+    payload = "--trust\n$(touch x) “quoted”; µ 中文"
+    assert cli.CliSideChatRunner().ask(builtin_spec("antigravity"), None, None, payload) == "public answer"
+    argv, env, stdin, cwd, settings, tokens, hooks = json.loads(out.read_text())
+    (gate,) = json.loads(hooks)["muxtower-side-chat"]["PreToolUse"]
+    assert gate["matcher"] == ".*"
+    command = ["/bin/sh", "-c", gate["hooks"][0]["command"]]
+    verdict = subprocess.run(command, input="{}", capture_output=True, text=True, check=True)  # noqa: S603
+    assert json.loads(verdict.stdout)["decision"] == "deny"  # as agy runs it
+    assert argv[-1] == f"-p={payload}" and stdin == ""
+    assert {"--no-server", "--sandbox", "--disable-slash-commands"} <= set(argv)
+    assert "--dangerously-skip-permissions" not in argv
+    assert env["HOME"] != str(me) and env["HOME"].startswith(cwd) and not Path(env["HOME"]).exists()
+    assert tokens == ["antigravity-oauth-token"]
+    assert set(json.loads(settings)) == {"model", "permissions"} and json.loads(settings)["model"] == "Chosen (Medium)"
+    assert set(json.loads(settings)["permissions"]) == {"deny"}
+    assert {"command(*)", "read_file(*)", "write_file(*)", "mcp(*)"} <= set(json.loads(settings)["permissions"]["deny"])
+    assert (real / "antigravity-oauth-token").read_text() == "login"  # the owner's login is left as it was
