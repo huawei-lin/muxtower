@@ -524,7 +524,8 @@ def test_dead_pane_cleanup_checks_inside_tmux_after_a_respawn(tmp_path: Path) ->
         tmux.send_text(ref, "exit 1")
         tmux.send_key(ref, "Enter")
         deadline = time.monotonic() + 5
-        while not ((dead := tmux.pane_info(ref)) and dead.dead):
+        # tmux says a pane is dead a moment before it says how its process exited.
+        while not ((dead := tmux.pane_info(ref)) and dead.dead and dead.dead_status is not None):
             assert time.monotonic() < deadline, "exit not retained"
             time.sleep(0.05)
         assert dead.dead_status == 1
@@ -552,9 +553,11 @@ def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None
             tmux.send_text(ref, "exit 1")
             tmux.send_key(ref, "Enter")
             deadline = time.monotonic() + 5
-            while not ((dead := tmux.pane_info(ref)) and dead.dead):
-                assert time.monotonic() < deadline
+            # tmux says a pane is dead a moment before it says how its process exited.
+            while not ((dead := tmux.pane_info(ref)) and dead.dead and dead.dead_status is not None):
+                assert time.monotonic() < deadline, "exit not retained"
                 time.sleep(0.05)
+            assert dead.dead_status == 1
             assert tmux.started(ref) is not None
             assert tmux.pane_info(ref) == dead
     finally:
