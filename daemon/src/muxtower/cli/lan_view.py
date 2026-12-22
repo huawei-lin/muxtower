@@ -116,7 +116,8 @@ def lan_status(settings: Settings) -> list[str]:
             else "not approved" if place.address in unapproved
             else "not served"
         )  # fmt: skip
-        if place.why and state != "served":
+        # Only where the router's address is what keeps it from being served, not where a listener has it already.
+        if place.why and place.address in unidentified | unapproved:
             state += f" ({couldnt_read(place.why)}). {next_step(place.why, place.network.gateway)}"
         lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
     for address in sorted(view.plan.open):

@@ -218,6 +218,14 @@ def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machin
     assert any(line.endswith("(192.168.77.20): served") for line in lan_view.lan_status(machine.daemon().settings))
 
 
+def test_expose_status_asks_nothing_of_a_router_that_keeps_nothing_closed(machine: Machine) -> None:
+    """Any private network, on an address a fixed listener holds: LAN mode adds none, whatever the router says."""
+    machine.scans = [Scan((home(None, Unknown.NO_ENTRY),))]
+    machine.file.write_text('lan = "private"\nextra_hosts = ["192.168.77.20"]\n')
+    lines = lan_view.lan_status(machine.daemon().settings)
+    assert "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not served" in lines
+
+
 def test_another_router_at_the_same_address_is_added_beside(machine: Machine, capsys: Any) -> None:
     machine.lan()
     machine.scans = [Scan((home(mac="02:00:5e:00:53:99"),))]  # a café with the same factory-default subnet
