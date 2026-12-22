@@ -17,7 +17,9 @@ from muxtower.sessions.live import ScreenState
 from muxtower.sessions.models import UnsentInput
 from muxtower.terminal.ports import PaneRef, StoredTyped
 
-SHOWN_WHOLE = 200  # characters of a one-line paste every agent still shows as its words, never as a token
+# Characters of a one-line paste still shown as its words, never as a token: well under where the runtimes with a
+# `[submit].pasted` pattern are documented to collapse one (Claude Code past 800, Codex past 1,000).
+SHOWN_WHOLE = 200
 
 
 def flat(text: str) -> str:
