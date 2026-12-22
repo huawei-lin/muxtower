@@ -37,7 +37,7 @@ from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
-from muxtower.sessions.failures import TurnMark, after_event, after_linked, after_mark, after_screen
+from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
@@ -184,6 +184,8 @@ class SessionService:
             raw = self.repo.load_hook_state(session_id)
             if record := self.repo.get(session_id):
                 pane_threads.restore(fresh, record, self.transcript_key(record.runtime), raw)
+                if (kept := self.repo.load_failed_turn(session_id)) is not None:
+                    fresh.failure = fresh.kept_failure = FailedTurn.load(kept)
             # One per session even when two threads ask at once (a hook, a link): its `writing` lock is shared.
             live = self.live.setdefault(session_id, fresh)
         return live
@@ -469,6 +471,7 @@ class SessionService:
             # A conflicting metadata upsert deliberately leaves activity alone. Only a successful
             # archive reopen advances it here, and never over a newer hook received during launch.
             self.repo.save_hook_state(session_id, None, now if not again.interrupted_at else None)
+            self.repo.save_failed_turn(session_id, None)
             self.live.pop(session_id, None)
             record = self.record(session_id)
         if password is not None and self.linker is not None:
@@ -840,12 +843,17 @@ class SessionService:
             live.mark = mark
             live.failure = after_mark(live.failure, mark, live.hook, errors, time.monotonic())
             entered = self.refresh(record, live, before.state)
-            return live.effective != before, entered
+            # Not for one that failed before this daemon knew the session: no alerts for old errors at startup.
+            fresh = live.failure is not None and live.failure.at >= live.known_since
+            return live.effective != before, entered and fresh
         finally:
             live.writing.release()
 
     def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
         effective = self._merge(record, live)
         live.effective = effective
+        if live.failure != live.kept_failure:
+            self.repo.save_failed_turn(record.id, live.failure.dump() if live.failure else None)
+            live.kept_failure = live.failure
         after = effective.state
         return after != before and after in ATTENTION_STATES

@@ -49,6 +49,6 @@ def turn_mark(line: Any) -> TurnMark | None:
     at, turn_id = _written(line), turn if isinstance(turn, str) else None
     why = failure_of(payload) if sub in TURN_ENDS else None
     if why is None:
-        return TurnMark(at, turn_id)
+        return TurnMark(at, turn_id, ended=sub not in TURN_STARTS)
     info = payload["error"].get("codex_error_info") if isinstance(payload["error"], dict) else None
-    return TurnMark(at, turn_id, failed=True, text=why, code=error_code(info))
+    return TurnMark(at, turn_id, ended=True, failed=True, text=why, code=error_code(info))

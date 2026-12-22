@@ -130,6 +130,8 @@ class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
+    kept_failure: FailedTurn | None = None  # as last stored
+    known_since: float = field(default_factory=time.monotonic)  # when this daemon first looked at it
     mark: TurnMark | None = None  # its transcript's last turn mark, taken into account
     last_message: str | None = None
     replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one

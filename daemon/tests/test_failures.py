@@ -18,7 +18,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.failures import TurnMark, after_event, after_linked, after_mark, after_screen
+from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.live import LiveSession, ScreenState, merge
 from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
@@ -210,7 +210,7 @@ def test_a_rollouts_last_turn_mark_is_read_with_its_folder(tmp_path: Path) -> No
     read = TranscriptCwds()
     assert read.latest(str(t), "codex-rollout") == "/w"
     mark = read.turn(str(t))
-    assert mark == TurnMark(2.0, "t1", True, "You've hit your usage limit.", "usage_limit_exceeded")
+    assert mark == TurnMark(2.0, "t1", True, True, "You've hit your usage limit.", "usage_limit_exceeded")
     with t.open("a") as f:
         f.write(filler * 3)
     read.latest(str(t), "codex-rollout")
@@ -249,16 +249,16 @@ def test_a_failure_only_its_transcript_tells_of(monkeypatch: pytest.MonkeyPatch)
     tall = "  more\n" * 60 + "\n  status"
     assert pane.screen(tall, later=5) == S.BUSY
     assert (
-        mark(TurnMark(9000.0 + pane.now - 1, "t1", True, "You've hit your usage limit.", "usage_limit_exceeded"))
+        mark(TurnMark(9000.0 + pane.now - 1, "t1", True, True, "You've hit your usage limit.", "usage_limit_exceeded"))
         == S.ERROR
     )
     assert pane.live.failure and pane.live.failure.kind == ErrorKind.USAGE_LIMIT
     pane.now += 5
     assert pane.hook("UserPromptSubmit") == S.BUSY
     # The failure before that prompt, read late: not of the turn that runs.
-    assert mark(TurnMark(9000.0 + pane.now - 3, "t1", True, "x", "unauthorized")) == S.BUSY
+    assert mark(TurnMark(9000.0 + pane.now - 3, "t1", True, True, "x", "unauthorized")) == S.BUSY
     pane.now += 5
-    assert mark(TurnMark(9000.0 + pane.now, "t2", True, "x", "unauthorized")) == S.ERROR
+    assert mark(TurnMark(9000.0 + pane.now, "t2", True, True, "x", "unauthorized")) == S.ERROR
     pane.now += 5
     assert mark(TurnMark(9000.0 + pane.now, "t3")) != S.ERROR  # a later turn started
 
@@ -269,34 +269,93 @@ def test_the_agents_own_code_replaces_what_the_screen_said(monkeypatch: pytest.M
     pane.hook("UserPromptSubmit")
     pane.screen("› hi\n\n■ Something odd.\n\n" + CODEX_BOX, later=5)
     assert pane.live.failure and pane.live.failure.kind == ErrorKind.UNKNOWN
-    mark = TurnMark(9000.0 + pane.now, "t1", True, "Something odd.", "unauthorized")
+    mark = TurnMark(9000.0 + pane.now, "t1", True, True, "Something odd.", "unauthorized")
     pane.live.failure = after_mark(pane.live.failure, mark, pane.live.hook, pane.runtime.errors, pane.now)
     assert pane.state() == S.ERROR and pane.live.failure and pane.live.failure.kind == ErrorKind.LOGIN_REQUIRED
 
 
+class Machine:
+    """A daemon that watches one Codex pane and its rollout, and can start again."""
+
+    def __init__(self, folder: Path) -> None:
+        self.tmux = FakeTmux()
+        self.pane = self.tmux.add_pane("default", "work", "codex", cwd="/w")
+        self.pane.info = dataclasses.replace(self.pane.info, pid=4242)
+        self.pane.screen = "› draft\n\n  status"  # no error in sight
+        self.folder, self.rollout = folder, folder / "rollout-x.jsonl"
+        self.start()
+
+    def start(self, follows: bool = True) -> None:
+        settings = load_settings(
+            config_file=self.folder / "none.toml", env={},
+            overrides={"state_dir": self.folder / "s", "config_dir": self.folder / "c", "serve_ui": False},
+        )  # fmt: skip
+        self.sessions = create_app(settings, tmux=self.tmux, run_loops=False).state.sessions
+        self.monitor = Monitor(self.sessions, FakeProcesses({}, {4242: str(self.rollout)} if follows else {}))
+
+    def writes(self, *lines: str) -> None:
+        with self.rollout.open("a") as f:
+            f.write("".join(lines))
+
+    def tick(self) -> tuple[S, int]:
+        """The session's state, and how many alerts."""
+        alerts = len(self.monitor.tick().attention)
+        return self.sessions.list()[0].state, alerts
+
+
 def test_the_daemon_takes_a_rollouts_failure_and_the_turn_after_it(tmp_path: Path) -> None:
-    tmux = FakeTmux()
-    pane = tmux.add_pane("default", "work", "codex", cwd="/w")
-    pane.info = dataclasses.replace(pane.info, pid=4242)
-    pane.screen = "› draft\n\n  status"
-    t = tmp_path / "rollout-x.jsonl"
-    now = time.time()
-    t.write_text(rollout("task_started", now - 9, turn_id="t1") + rollout("task_complete", now - 5, error=SPENT))
-    settings = load_settings(
-        config_file=tmp_path / "none.toml", env={},
-        overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
-    )  # fmt: skip
-    app = create_app(settings, tmux=tmux, run_loops=False)
-    monitor = Monitor(app.state.sessions, FakeProcesses({}, {4242: str(t)}))
-    first = monitor.tick()
-    [listed] = app.state.sessions.list()
-    assert listed.state == S.ERROR and listed.pending and listed.pending.detail == SPENT["message"]
-    assert first.attention == [listed.id]
-    assert monitor.tick().attention == []
-    with t.open("a") as f:
-        f.write(rollout("task_started", time.time(), turn_id="t2"))
-    monitor.tick()
-    assert app.state.sessions.list()[0].state == S.IDLE
+    machine = Machine(tmp_path)
+    machine.writes(rollout("task_started", time.time() - 9, turn_id="t1"))
+    assert machine.tick() == (S.IDLE, 0)
+    machine.writes(rollout("task_complete", time.time(), error=SPENT))
+    assert machine.tick() == (S.ERROR, 1)
+    pending = machine.sessions.list()[0].pending
+    assert pending and pending.detail == SPENT["message"]
+    assert machine.tick() == (S.ERROR, 0)
+    machine.writes(rollout("task_started", time.time(), turn_id="t2"))
+    assert machine.tick() == (S.IDLE, 0)
+
+
+def test_an_error_from_before_the_daemon_knew_the_session_shows_without_an_alert(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.writes(rollout("task_complete", time.time() - 3600, error=SPENT))
+    assert machine.tick() == (S.ERROR, 0)
+
+
+def test_a_failure_is_kept_across_a_restart_until_its_transcript_says_a_turn_started(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.tick()
+    machine.writes(rollout("task_complete", time.time(), error=SPENT))
+    machine.tick()
+    machine.start(follows=False)  # nothing but what was kept tells of it
+    assert machine.tick() == (S.ERROR, 0)
+    record = machine.sessions.repo.list()[0]
+    failure = machine.sessions.live_of(record.id).failure
+    assert failure and (failure.kind, failure.text) == (ErrorKind.USAGE_LIMIT, SPENT["message"])
+    machine.writes(rollout("task_started", time.time(), turn_id="t2"))  # while it was down
+    machine.start()
+    assert machine.tick() == (S.IDLE, 0)
+    machine.start(follows=False)  # its end is kept too
+    assert machine.tick() == (S.IDLE, 0)
+
+
+def test_a_kept_failure_reads_back_as_it_was() -> None:
+    resets = datetime(2026, 1, 5, 15, tzinfo=UTC)
+    failure = FailedTurn(ErrorKind.RATE_LIMITED, time.monotonic() - 60, "Slow down…", "rate_limit", resets, "link")
+    back = FailedTurn.load(failure.dump())
+    assert back and back.at == pytest.approx(failure.at, abs=0.5)
+    assert dataclasses.replace(back, at=failure.at) == failure
+    for unreadable in ("", "[]", "{}", '{"kind": "from a newer one", "at": 1, "source": "hook"}'):
+        assert FailedTurn.load(unreadable) is None
+
+
+def test_a_turn_end_without_an_error_does_not_clear_an_error_only_the_screen_tells_of() -> None:
+    now = time.monotonic()
+    failure = FailedTurn(ErrorKind.UNKNOWN, now - 5, "Odd.", source="screen")
+    ended, started = TurnMark(time.time(), "t1", ended=True), TurnMark(time.time(), "t2")
+    assert after_mark(failure, ended, None, None, now) == failure
+    assert after_mark(dataclasses.replace(failure, source="hook"), ended, None, None, now) is None
+    assert after_mark(failure, started, None, None, now) is None
 
 
 # --- sources with no pane ---------------------------------------------------------------------

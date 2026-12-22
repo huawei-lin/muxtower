@@ -106,6 +106,15 @@ class SqliteSessionRepository:
                 {"state": state, "at": _stamp(at) if at else None, "id": session_id},
             )
 
+    def save_failed_turn(self, session_id: str, failed: str | None) -> None:
+        with self.db.connect() as conn:
+            conn.execute("UPDATE sessions SET failed_turn = ? WHERE id = ?", (failed, session_id))
+
+    def load_failed_turn(self, session_id: str) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT failed_turn FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            return row["failed_turn"] if row else None
+
     def screen_activity(self, session_id: str, at: datetime) -> None:
         with self.db.connect() as conn:
             conn.execute(
