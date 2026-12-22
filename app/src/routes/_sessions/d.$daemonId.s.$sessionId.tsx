@@ -1,6 +1,10 @@
-import { useContainSelection } from '@/components/ui/use-contain-selection'
+import { MessageSquarePlus } from 'lucide-react'
+import { SideChatButton } from '@/features/side-chat/components/side-chat-button'
+import { SideChatPanel } from '@/features/side-chat/components/side-chat-panel'
+import { useSideChatStore } from '@/features/side-chat/store'
+import { quoteOf } from '@/features/terminal/quotes'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { BookPlus, History, Info, MessageSquarePlus, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
+import { BookPlus, History, Info, MessagesSquare, Reply, SquareTerminal, Unplug } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryState } from '@/components/query-state'
 import { Banner } from '@/components/ui/banner'
@@ -11,14 +15,15 @@ import { Pager } from '@/components/ui/pager'
 import { Segmented } from '@/components/ui/segmented'
 import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
-import { PendingActionCard } from '@/features/approval/components/pending-action-card'
+import { useContainSelection } from '@/components/ui/use-contain-selection'
+import { StatusIcon } from '@/components/ui/status-icon'
+import { AsideLine, DockedPrompt, promptTitle } from '@/features/approval/components/docked-prompt'
+import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
-import { FilePreviewDialog } from '@/features/conversation/components/file-preview-dialog'
-import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
@@ -28,9 +33,6 @@ import { SessionSkeleton } from '@/features/sessions/components/session-skeleton
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
-import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
-import { SessionOptionsButton } from '@/features/sessions/components/session-options-button'
-import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
@@ -67,19 +69,20 @@ import { useDictation } from '@/features/voice/hooks/use-dictation'
 import { composerNote, entryKey, waitingNote } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import { useOutgoing } from '@/lib/use-outbox'
-import type { ShownOutgoing } from '@/lib/outbox'
-import { base64 } from '@/features/terminal/images'
 import { withKeys } from '@/lib/shortcuts'
 import { useShortcut } from '@/lib/use-shortcut'
 import { directPlace, useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
-import { SideChatButton } from '@/features/side-chat/components/side-chat-button'
-import { SideChatPanel } from '@/features/side-chat/components/side-chat-panel'
-import { useSideChatStore } from '@/features/side-chat/store'
-import { quoteOf } from '@/features/terminal/quotes'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
+import { FilePreviewDialog } from '@/features/conversation/components/file-preview-dialog'
+import { useFilePreviewStore } from '@/features/conversation/file-preview-store'
+import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
+import { SessionOptionsButton } from '@/features/sessions/components/session-options-button'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
+import type { ShownOutgoing } from '@/lib/outbox'
+import { base64 } from '@/features/terminal/images'
 
 /** States in which an agent shows a dialog of its own instead of its prompt. */
 const DIALOG_STATES = new Set(['needs_permission', 'needs_answer', 'needs_trust', 'plan_review'])
@@ -189,7 +192,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     active,
     atPrompt,
     session.capabilities.shell_prefixes,
-    !!session.capabilities.submit_checked,
+    !!session.capabilities.submit_checked, // older daemons: absent, so waited for as any message
   )
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
@@ -208,6 +211,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
   useSeenWhileOpen(daemonId, session)
   const views = useRef<HTMLDivElement>(null)
+  // A selection dragged out in the views stays there (never into the session list beside them).
   useContainSelection(views)
   const addQuote = useDrafts((s) => s.addQuote)
   const setDraft = useDrafts((s) => s.setDraft)
@@ -289,6 +293,26 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     key === 'Left' && session.capabilities.left_backgrounds && !dialogShown
       ? `On an empty prompt, ← moves this conversation to the background in ${session.runtime_label || 'its agent'}. Tap again to send.`
       : null
+  // The agent's prompt: docked where the message box is while the conversation shows (or there is no terminal);
+  // with the terminal in front, it is answered there (it draws it), a line over it saying so, the key pad open
+  // and the digits going to it. "Reply" puts it aside for the message box, until the next prompt.
+  const prompt = session.needs_attention && session.pending ? session.pending : null
+  const promptId = prompt ? (prompt.request_id ?? `${prompt.kind ?? ''}:${prompt.tool_name ?? ''}:${prompt.detail ?? ''}`) : null
+  const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
+  const docked = !!prompt && !inTerminal
+  const [asideFor, setAsideFor] = useState<string | null>(null)
+  // Never over a message box in use: a prompt that comes while it has the focus, holds a draft or takes Live's
+  // words starts aside (its line over the box), so the focus stays, a digit typed stays text, and Live's chip
+  // stays in sight. Decided once per prompt, as it comes (while rendering: no frame shows the box covered).
+  const [composerFocused, setComposerFocused] = useState(false)
+  const draftHeld = useDraftHeld(daemonId, session.id)
+  const [promptSeen, setPromptSeen] = useState<string | null>(null)
+  if (promptId !== promptSeen) {
+    setPromptSeen(promptId)
+    if (promptId && writable && (composerFocused || draftHeld || liveOn)) setAsideFor(promptId)
+  }
+  const aside = docked && writable && asideFor === promptId
+  const coversComposer = docked && !aside && !prompt.takes_text
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
   // conversation's Markdown), come in a render of their own right after, which React does in the
@@ -370,14 +394,22 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           }
         />
 
-        {(session.needs_attention && session.pending) || session.trigger_approvals?.length ? (
-          // What it waits on the owner for, over both its views: its agent's prompt, and triggers its agent made.
+        {session.trigger_approvals?.length ? (
+          // Triggers its agent made, waiting on the owner, over both its views.
           <div className={`${look.bar.bottom} flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3 sm:px-4`}>
-            {session.needs_attention && session.pending ? (
-              <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={session.pending} agent={runtimeLabel(session)} />
-            ) : null}
-            {session.trigger_approvals?.length ? <SessionTriggerApprovals daemonId={daemonId} session={session} /> : null}
+            <SessionTriggerApprovals daemonId={daemonId} session={session} />
           </div>
+        ) : null}
+
+        {inTerminal ? (
+          // The terminal draws the prompt: answered there with the keys (the pad opens for it). A line says so.
+          <HeaderStrip
+            icon={<StatusIcon state={session.state} />}
+            action={hasConversation ? 'Answer here' : undefined}
+            onClick={hasConversation ? () => setView('conversation') : undefined}
+          >
+            Needs you: {promptTitle(prompt, runtimeLabel(session))}
+          </HeaderStrip>
         ) : null}
 
         {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
@@ -484,6 +516,18 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
         <ReadAloudDock />
 
+        {docked && !aside ? (
+          <DockedPrompt
+            key={promptId} // each prompt its own: its digits armed anew
+            daemonId={daemonId}
+            session={session}
+            pending={prompt}
+            agent={runtimeLabel(session)}
+            onReply={writable ? () => setAsideFor(promptId) : undefined}
+          />
+        ) : null}
+        {aside ? <AsideLine session={session} pending={prompt} agent={runtimeLabel(session)} onBack={() => setAsideFor(null)} /> : null}
+
         {writable || canSideChat ? (
           /* Select what the agent wrote, then Reply: it waits above the message box as a quote. */
           <SelectionAction
@@ -507,7 +551,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         ) : null}
 
         {writable ? (
-          <FooterBar>
+          <FooterBar
+            className={coversComposer ? 'hidden' : undefined}
+            onFocus={() => setComposerFocused(true)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setComposerFocused(false)}
+          >
             {dictation.error ? (
               <Banner tone="error" aligned>
                 {dictation.error}
@@ -567,6 +615,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}
+              promptKeys={inTerminal && writable ? promptId : null}
+              promptDigits={!!session.capabilities.digits_pick} // its runtime's dialogs pick by number
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />

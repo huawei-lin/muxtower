@@ -19,7 +19,9 @@ class Features(BaseModel):
 
 
 class Me(BaseModel):
-    lan_warnings: list[str] | None = Field(default=None, description="LAN listeners skipped at last startup")
+    lan_warnings: list[str] | None = Field(
+        default=None, description="what LAN listeners lack now: fixed ones that failed at start, LAN mode's problems"
+    )
     token_name: str
     daemon_name: str
     features: Features
@@ -52,7 +54,7 @@ def me(request: Request, device: CurrentDevice) -> Me:
     features = Features(summaries=state.summaries.available, asr=state.asr.available)
     expired = bool(state.remote_control and state.remote_control.login_expired)
     return Me(
-        lan_warnings=getattr(state, "lan_warnings", None),
+        lan_warnings=state.lan.warnings(),
         token_name=device.name,
         daemon_name=state.daemon_name,
         features=features,

@@ -3,17 +3,15 @@
 // page. On the demo's made-up hub.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { ROW_GAP } from '../src/components/ui/row-anchor'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 const LAST = 400
 
-test.setTimeout(90_000) // a cold dev server
-
 async function open(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${DEMO}?long=${LAST}#/d/demo/s/plan-launch`)
+  await openDemo(page, `?long=${LAST}#/d/demo/s/plan-launch`)
   const log = page.getByRole('log', { name: 'Conversation' })
-  await expect(log.locator(`[data-seq="${LAST}"]`)).toBeVisible({ timeout: 30_000 })
+  await expect(log.locator(`[data-seq="${LAST}"]`)).toBeVisible()
   return log
 }
 

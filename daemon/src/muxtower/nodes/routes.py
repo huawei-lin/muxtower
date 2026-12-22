@@ -24,6 +24,8 @@ from muxtower.nodes.hub import Nodes
 from muxtower.nodes.labels import MAX_LABEL, MachineLabels
 from muxtower.nodes.link import NodeLink, parse
 from muxtower.nodes.models import HubStatus, JoinHub, NodeClaim, NodeClaimResult, NodeInfo
+from muxtower.security.middleware import mark
+from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.triggers import routes as trigger_routes
 
 logger = logging.getLogger("muxtower.nodes")
@@ -161,6 +163,7 @@ async def node_link(ws: WebSocket) -> None:
     await ws.accept(subprotocol=WS_SUBPROTOCOL if WS_SUBPROTOCOL in offered else None)
     name = nodes.authenticate(token)
     if name is None:  # said after accepting, so the node can tell it apart from a gate's refusal
+        mark(ws.scope, FailureKind.NODE_TOKEN if token.strip() else NotAGuess.NO_CREDENTIAL)
         await ws.close(code=protocol.CLOSE_REVOKED, reason="unknown node")
         return
     # First, so a node this hub refuses below knows which version to install (`nodes/update.py`).

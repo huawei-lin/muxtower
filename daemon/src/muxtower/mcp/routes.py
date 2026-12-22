@@ -20,6 +20,8 @@ from muxtower.infra.tmux import TmuxError
 from muxtower.mcp.caller import CALLER, Caller, parse_session_token
 from muxtower.mcp.service import McpTools
 from muxtower.mcp.team_tools import INSTRUCTIONS
+from muxtower.security.middleware import mark
+from muxtower.security.models import FailureKind, NotAGuess
 
 logger = logging.getLogger("muxtower.mcp")
 router = APIRouter(prefix="/v1", tags=["mcp"])
@@ -48,11 +50,21 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
             concierge = request.app.state.concierge
             is_concierge = concierge is not None and concierge.session_id == parsed[0]
             return Caller("concierge" if is_concierge else f"session {parsed[0]}", parsed[0])
-        if unexpanded(presented) and not getattr(request.app.state, "mcp_unexpanded_told", False):
-            # It names no session (its id is in the token it failed to send): told once per daemon run, and
-            # never what it sent, which a header that is no `${…}` could make a secret.
-            request.app.state.mcp_unexpanded_told = True
-            logger.warning(UNEXPANDED)
+        if unexpanded(presented):  # the owner's own agent, its config not expanded: no credential, no guess
+            mark(request.scope, NotAGuess.NO_CREDENTIAL)
+            if not getattr(request.app.state, "mcp_unexpanded_told", False):
+                # It names no session (its id is in the token it failed to send): told once per daemon run, and
+                # never what it sent, which a header that is no `${…}` could make a secret.
+                request.app.state.mcp_unexpanded_told = True
+                logger.warning(UNEXPANDED)
+        elif parse_session_token(presented):
+            mark(request.scope, FailureKind.SESSION_TOKEN)
+        elif presented.strip():
+            mark(request.scope, FailureKind.DEVICE_TOKEN)
+    if scheme.lower() != "bearer" and presented.strip():
+        mark(request.scope, FailureKind.DEVICE_TOKEN)
+    elif not presented.strip():
+        mark(request.scope, NotAGuess.NO_CREDENTIAL)
     raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
 
 

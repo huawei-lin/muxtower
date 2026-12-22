@@ -1,3 +1,6 @@
+import { Link } from '@tanstack/react-router'
+import { MonitorCheck } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { DevicesList } from '@/features/daemons/components/devices-list'
 import { UsageList } from '@/features/daemons/components/usage-list'
@@ -16,6 +19,14 @@ export function DevicesPanel({ hubs }: { hubs: Daemon[] }) {
       ))}
       <p className={ink.hint}>Show a QR code that pairs another phone or computer with every daemon here, without typing anything.</p>
       <ShareDevicesDialog />
+      <p className={ink.hint}>
+        A screen that is not paired shows a code and a QR at the daemon's address: let it in from here, after checking its match code.
+      </p>
+      <Button variant="outline" className="self-start" asChild>
+        <Link to="/pair/approve">
+          <MonitorCheck /> Approve a device
+        </Link>
+      </Button>
     </div>
   )
 }

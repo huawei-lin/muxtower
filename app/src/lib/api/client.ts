@@ -25,12 +25,15 @@ export class ApiError extends Error {
   /** The daemon answered (rather than something in front of it). */
   readonly fromDaemon: boolean
   readonly conflict?: ConflictResponse
+  /** A 429's `Retry-After`, in seconds, when the answer said (and the browser may read it). */
+  readonly retryAfter?: number
 
-  constructor(status: number, detail: unknown, fromDaemon = true, conflict?: ConflictResponse) {
+  constructor(status: number, detail: unknown, fromDaemon = true, conflict?: ConflictResponse, retryAfter?: number) {
     super(typeof detail === 'string' ? detail : `request failed (${status})`)
     this.status = status
     this.fromDaemon = fromDaemon
     this.conflict = conflict
+    this.retryAfter = retryAfter
   }
 
   /** The daemon rejected this device's token: it was revoked. */
@@ -60,7 +63,8 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
         ? 'A sign-in page in front of this daemon refused the request.'
         : (result.error as { detail?: unknown } | undefined)?.detail
     const conflict = result.response.status === 409 && typeof detail === 'string' ? (result.error as ConflictResponse) : undefined
-    throw new ApiError(result.response.status, detail, kind !== 'blocked', conflict)
+    const wait = Number(result.response.headers.get('Retry-After') ?? NaN)
+    throw new ApiError(result.response.status, detail, kind !== 'blocked', conflict, Number.isFinite(wait) && wait >= 0 ? wait : undefined)
   }
   return result.data as T
 }

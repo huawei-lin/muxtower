@@ -28,6 +28,7 @@ from muxtower.inbox.models import (
     OnDue,
 )  # fmt: skip
 from muxtower.inbox.store import InboxStore, Row
+from muxtower.inbox.system import summary_of
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.sessions.directory import SessionDirectory
@@ -75,6 +76,7 @@ class InboxService:
             updated_at=row.updated_at, done_at=row.done_at, handed=handed, order=row.position, version=row.version,
             due=when, due_has_time=row.due_at is not None, on_due=row.on_due, due_target=target,
             due_state=due.state(when, row.status, now or datetime.now(UTC), zone), due_fired_at=row.due_fired_at,
+            security=summary_of(row),
         )  # fmt: skip
 
     def inbox(self, done: bool = False) -> Inbox:

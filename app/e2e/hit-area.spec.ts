@@ -3,15 +3,16 @@
 // demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now in the composer's toolbar,
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
+import { messageBox } from './message-box'
 import { settled } from './settled'
 
 /** A context whose main pointer is a finger (`isMobile` with `hasTouch`: `pointer: coarse`) or a mouse. */
 async function start(browser: Browser, width: number, touch: boolean, query = '', path = '/d/demo/s/web-app') {
-  const page = await (await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })).newPage()
-  await page.goto(`${DEMO}${query}#${path}`)
+  const page = await openDemo(browser, `${query}#${path}`, { viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch })
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(touch)
-  if (path.startsWith('/d/')) await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  // web-app waits on a question in the demo, unless it is working through its queue.
+  if (path.startsWith('/d/')) await messageBox(page, { prompt: !query.includes('queued=web-app') })
   return page
 }
 

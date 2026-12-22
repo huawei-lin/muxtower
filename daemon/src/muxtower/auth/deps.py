@@ -6,6 +6,8 @@ from fastapi import Depends, HTTPException, Request
 
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
+from muxtower.security.middleware import mark
+from muxtower.security.models import FailureKind, NotAGuess
 
 WS_SUBPROTOCOL = "muxtower"
 # On every 401 muxtower itself sends, so a client can tell "this daemon rejected the token" from "a
@@ -42,6 +44,7 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
     device = tokens.verify(presented) if scheme.lower() == "bearer" else None
     if device is None:
+        mark(request.scope, FailureKind.DEVICE_TOKEN if presented.strip() else NotAGuess.NO_CREDENTIAL)
         raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
     if device.name == CLI_TOKEN_NAME and request.method not in READS:
         route = request.scope.get("route")
@@ -52,9 +55,18 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
     return device
 
 
+def require_owner_device(device: Annotated[DeviceToken, Depends(require_device)]) -> DeviceToken:
+    """A device's token, not the `muxtower` command's: what only the owner reads (409 for the command's, a valid
+    token refused for its kind)."""
+    if device.name == CLI_TOKEN_NAME:
+        raise HTTPException(status_code=409, detail=NOT_THE_CLIS)
+    return device
+
+
 def is_cli(device: DeviceToken) -> bool:
     """The `muxtower` command's token (`CLI_WRITES`), not a device's."""
     return device.name == CLI_TOKEN_NAME
 
 
 CurrentDevice = Annotated[DeviceToken, Depends(require_device)]
+OwnerDevice = Annotated[DeviceToken, Depends(require_owner_device)]

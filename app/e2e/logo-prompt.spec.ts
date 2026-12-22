@@ -4,18 +4,15 @@
 // keeps its storage), and Download asks the hub's existing fetch (`PUT /v1/runtimes/marks`, answered in the page
 // by the demo, which keeps each body in `window.muxtowerMarksPuts`).
 import { expect, test, type Browser } from '@playwright/test'
-import { DEMO } from './demo'
-
-test.setTimeout(60_000) // a cold dev server's first page
+import { demoReady, openDemo } from './demo'
 
 const PROMPT = 'Vendor logos are on, but none are downloaded yet.'
 const SHOTS = process.env.MUXTOWER_E2E_SHOTS
 
 async function open(browser: Browser, query: string, width = 1280) {
   const touch = width < 600
-  const page = await (await browser.newContext({ viewport: { width, height: 800 }, hasTouch: touch, isMobile: touch })).newPage()
-  await page.goto(`${DEMO}${query}`)
-  await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible({ timeout: 30_000 })
+  const page = await openDemo(browser, query, { viewport: { width, height: 800 }, hasTouch: touch, isMobile: touch })
+  await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible()
   return page
 }
 
@@ -25,7 +22,8 @@ for (const width of [1280, 368]) {
     const prompt = page.getByRole('status', { name: 'Vendor logos' })
     await expect(prompt).toContainText(PROMPT)
     await page.reload() // not dismissed: asked again on the next visit
-    await expect(prompt).toContainText(PROMPT, { timeout: 30_000 })
+    await demoReady(page)
+    await expect(prompt).toContainText(PROMPT)
     const box = (await prompt.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(width) // no overflow at a narrow phone's width
@@ -37,7 +35,8 @@ for (const width of [1280, 368]) {
     await prompt.getByRole('button', { name: 'Dismiss' }).click()
     await expect(prompt).toBeHidden()
     await page.reload()
-    await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible({ timeout: 30_000 })
+    await demoReady(page)
+    await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible()
     // The hub's answer is in (the rows' marks ask it too) and drawn: had it been forgotten, the prompt would show.
     await page.waitForFunction(() => ((window as unknown as { muxtowerMarksGets?: number }).muxtowerMarksGets ?? 0) > 0)
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))

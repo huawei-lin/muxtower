@@ -22,6 +22,7 @@ import { ImageCards } from './image-cards'
 import { AttachmentRow, FileCards } from './file-cards'
 import { AttachPickers, PanelAttach, PhotoButton, SendButton, attachChoices, type AttachRefs } from './composer-controls'
 import { KeyPad, PAD_KEYS } from './key-pad'
+import { matches, PROMPT_ARM_MS, PROMPT_DIGITS } from '@/lib/shortcuts'
 import { QuoteCards } from './quote-cards'
 import { submitters } from '../draft-box'
 import { useTokenMenu, type TokenSource } from '@/components/ui/token-menu'
@@ -83,6 +84,7 @@ const PAD_OF: Record<string, string> = {
   Escape: 'Escape',
 }
 const REPEATS = new Set(['Up', 'Down', 'Left', 'Right'])
+const DIGITS = new Set<string>(PROMPT_DIGITS)
 const DRIVES = 'Keyboard drives these keys while the box is empty'
 
 /** The pad key a key press stands for, or none: one of `PAD_OF` alone, or Shift+Tab. */
@@ -128,6 +130,8 @@ function Composer({
   noteAction,
   chips,
   above,
+  promptKeys,
+  promptDigits = false,
 }: {
   daemonId: string
   sessionId: string
@@ -154,6 +158,14 @@ function Composer({
   chips?: ReactNode
   /** Notices over the box, with its own (a tip shown once). */
   above?: ReactNode
+  /** A prompt of the agent's waits, answered in its terminal (the terminal view in front): which one (its
+   *  request, or any word that changes with it). The key pad opens once for each (closing it stays closed),
+   *  and, with `promptDigits`, a computer's keyboard sends the digits 1–9 from the empty box as keys
+   *  (`padDigits`). */
+  promptKeys?: string | null
+  /** With `promptKeys`: its agent's dialogs pick an option by its number (`capabilities.digits_pick`), so the
+   *  digits go as keys, once the prompt has shown `PROMPT_ARM_MS`. Without it, digits are text as always. */
+  promptDigits?: boolean
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -207,6 +219,15 @@ function Composer({
   // The + panel (keys; pictures on a phone): this session's while its page shows, never kept; a swipe up
   // on the composer opens it, down closes it (touch).
   const [open, setOpen] = useComposerPanel(draftKey)
+  const [padFor, setPadFor] = useState<string | null>(null)
+  const digitsFrom = useRef(Infinity) // when the digits start going as keys for this prompt
+  useEffect(() => {
+    digitsFrom.current = promptKeys ? performance.now() + PROMPT_ARM_MS : Infinity
+  }, [promptKeys])
+  if (promptKeys && promptKeys !== padFor) {
+    setPadFor(promptKeys) // once per prompt, while rendering (no effect): the pad shows with the prompt's first paint
+    if (!open) setOpen(true)
+  }
   const composer = useRef<HTMLDivElement>(null)
   usePanelSwipe(composer, open, setOpen)
   const narrow = useMediaQuery(PHONE_QUERY) // a phone's toolbar: Uploading… as its spinner alone
@@ -350,10 +371,13 @@ function Composer({
   // key shows pressed. Anything in the box: the keys edit and send it as always. Not on a phone.
   const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
   const [held, setHeld] = useState<string | null>(null)
+  const digitKey = (e: KeyboardEvent<HTMLTextAreaElement>) =>
+    !!promptKeys && promptDigits && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
   const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!open || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
-    const key = padKeyOf(e)
-    return key && PAD_KEYS.includes(key) && (!keys.length || keys.includes(key)) ? key : undefined
+    if (!(open || promptKeys) || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
+    if (!open && !digitKey(e)) return undefined
+    const key = padKeyOf(e) ?? (digitKey(e) ? e.key : undefined)
+    return key && (PAD_KEYS.includes(key) || DIGITS.has(key)) && (!keys.length || keys.includes(key)) ? key : undefined
   }
 
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

@@ -9,6 +9,7 @@ import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
 import { START_MODE_SETTING, TriggersSettings } from '@/features/triggers/components/triggers-settings'
 import { DictionarySettings } from '@/features/voice/components/dictionary'
+import { SecurityHistoryPanel } from '@/features/security/components/security-history-panel'
 import { TtsSettings } from '@/features/voice/components/tts-settings'
 import type { MachineSettings } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -17,6 +18,7 @@ import { useSettingsPage } from '../model/use-settings-page'
 import { SUB_PAGES } from '../model/words'
 import { VendorMarksPanel } from './vendor-marks'
 import { Car } from './car'
+import { ConnectionsPanel } from './connections'
 import { DaemonsHere, type OpenPairing } from './daemons-here'
 import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
@@ -150,6 +152,13 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },
   { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
   {
+    id: 'history',
+    hub: true,
+    title: 'History',
+    words: 'security history incidents failed sign-ins attempts addresses pairing revoked',
+    Component: ({ hub }) => (hub ? <SecurityHistoryPanel daemon={hub} /> : null),
+  },
+  {
     id: 'vendor-marks',
     hub: true,
     title: 'Use vendor logos',
@@ -158,6 +167,12 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   },
   { id: 'install', title: 'Install the app', words: 'install app home screen', Component: () => <InstallApp titled={false} /> },
   { id: 'daemons-here', title: 'Daemons', words: 'daemons pair add forget address', Component: DaemonsHere },
+  {
+    id: 'connections',
+    title: 'Connections',
+    words: 'connection path public private internet exposure Tailscale Funnel Cloudflare tunnel proxy LAN encrypted https',
+    Component: ConnectionsPanel,
+  },
   { id: 'diagnostics', title: 'Diagnostics', words: 'diagnostics errors web usage memory', titled: true, Component: DiagnosticsPanel },
   // Drawn with the diagnostics, in its fold; here for its words.
   { id: 'push-log', title: 'Push log', words: 'push log notifications received', Component: () => null },

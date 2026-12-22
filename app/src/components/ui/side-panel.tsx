@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import type { ReactNode } from 'react'
+import { useBackLayer } from './back-stack'
 import { escapeForPopup } from './dialog'
 
 /** A trailing overlay keeps the terminal at its existing size and focus inside the question. */
@@ -14,6 +15,7 @@ export function SidePanel({
   label: string
   children: ReactNode
 }) {
+  useBackLayer(open, () => onOpenChange(false))
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>

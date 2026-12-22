@@ -10,11 +10,12 @@
 // phone's speed): MUXTOWER_LONG_CPU=4. Another target (MUXTOWER_LONG_URL) counts a session of its own:
 // MUXTOWER_LONG_START='#/d/<daemon>/s/<session>'.
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO } from './demo'
 
 // Another build of the demo to measure (a production one, served as files: `npm run build:demo`), else the
-// suite's dev server (React's development build: slower, and reloading on any edit while it runs).
-const TARGET = process.env.MUXTOWER_LONG_URL || DEMO
+// suite's dev server (React's development build: slower, and reloading on any edit while it runs), whose URL
+// playwright.config.ts sets. Read here, not through `openDemo`: the target may be another build.
+const TARGET = process.env.MUXTOWER_LONG_URL || process.env.MUXTOWER_E2E_DEMO
+if (!TARGET) throw new Error('MUXTOWER_E2E_DEMO is unset: run the e2e suite through playwright.config.ts')
 const MINUTES = Number(process.env.MUXTOWER_LONG_MINUTES || 0)
 const ROUNDS = MINUTES ? Infinity : 4
 const CPU = Number(process.env.MUXTOWER_LONG_CPU || 1)
@@ -259,7 +260,13 @@ test('a long session: what grows, by area, and what is slow', async ({ page }) =
   }
   await page.addInitScript(recordInteractions)
   await page.goto(`${TARGET}${START}`)
-  await expect(page.locator('textarea').first()).toBeVisible({ timeout: 30_000 })
+  // The target's scene is not known here (another build, another session): its message box, or its agent's
+  // prompt docked in the box's place, which Reply puts aside so the box can be typed into.
+  const box = page.locator('textarea').first()
+  const docked = page.getByRole('region', { name: 'Needs you' })
+  await expect(box.or(docked).first()).toBeVisible({ timeout: 30_000 })
+  if (await docked.isVisible()) await docked.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(box).toBeVisible()
   await page.waitForTimeout(1000)
   // Every round counts the same page: the session it started on, in the view it showed then. A round ends on
   // whatever session it opened last, and the demo's are of two kinds (a terminal of some 700 elements, or a

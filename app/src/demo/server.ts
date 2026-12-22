@@ -10,6 +10,9 @@ import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
 import { triggers } from './triggers'
 import { inboxRoute } from './inbox'
+import { hubConnection } from './connection'
+import { securityRoute } from './security'
+import { pairRoute } from './pairing'
 import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
@@ -31,6 +34,8 @@ const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings()
+/** When this visit began: the security history's times are as of it, as the Todo item's incident. */
+const VISIT_START = Date.now()
 /** The demo's update state: current, looked on PyPI a minute ago. */
 const demoUpdate = (): UpdateState => {
   const asked = new Date(Date.now() - 60_000).toISOString()
@@ -384,6 +389,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
     PROJECT_COLOURS.set(world, { ...projectColours(world), [body.project]: hue })
     return json({ hues: projectColours(world) })
   },
+  'GET /v1/connection': () => hubConnection(),
   'GET /v1/health': () => json({ status: 'ok', version: 'demo' }),
   'GET /v1/search/status': () =>
     json({ here: { state: 'caught_up', size_bytes: 3_200_000 }, nodes: [{ node: 'laptop', status: { state: 'off', size_bytes: 0 } }] }),
@@ -543,6 +549,8 @@ export async function respond(world: World, request: Request): Promise<Response>
     else MACHINE_LABELS.delete(machine)
     return json({ name: machine, label: MACHINE_LABELS.get(machine) ?? null })
   }
+  const security = securityRoute(method, pathname, url, VISIT_START)
+  if (security) return security
   const slash = pathname.startsWith('/v1/slash-commands') ? slashRoute(world, method, pathname, url) : null
   if (slash) return slash
   if (pathname.startsWith('/v1/inbox') || /^\/v1\/projects\/.+\/handoff(-targets)?$/.test(pathname)) {
@@ -565,6 +573,16 @@ export async function respond(world: World, request: Request): Promise<Response>
       body = {} // a malformed body asks for nothing: the logos stay as they are
     }
     const answer = marksRoute(method, body)
+    if (answer) return answer
+  }
+  if (pathname.startsWith('/v1/pair/')) {
+    let body: Record<string, unknown> = {}
+    try {
+      body = JSON.parse((await request.text()) || '{}') as Record<string, unknown>
+    } catch {
+      return refuse(422, 'not JSON')
+    }
+    const answer = pairRoute(world, method, pathname, body)
     if (answer) return answer
   }
   const fixed = ROUTES[`${method} ${pathname}`]

@@ -5,11 +5,14 @@ import { publishLevel } from '@/features/voice/live/level'
 import { useSpeech } from '@/features/voice/live/speech'
 import type { Heard } from '@/features/voice/live/pipeline'
 import { useDaemonsStore } from '@/lib/daemons/store'
+import { extraDaemons } from './connection'
 import { scenes } from './scenes'
 import { crowd } from './scenes/crowd'
 import { DEMO_DAEMON, NODE, demoSession } from './scenes/session'
 import { respond } from './server'
 import { DemoSocket } from './socket'
+import { promptKnob } from './prompt-knob'
+import { allowWaiting } from './pairing'
 import { installUploads } from './upload'
 import { type Step, World } from './world'
 
@@ -34,8 +37,14 @@ const SESSION_KNOBS: Record<string, Partial<Session>> = {
   },
 }
 
-const knobFields = (query: URLSearchParams, id: string): Partial<Session> =>
-  Object.assign({}, ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})))
+const knobFields = (query: URLSearchParams, id: string): Partial<Session> => {
+  const prompt = promptKnob(query)
+  return Object.assign(
+    {},
+    ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
+    prompt?.id === id && !query.has('later') ? prompt.fields : {},
+  )
+}
 
 /**
  * Points the app at the simulated daemon: requests and the stream socket for its address are answered
@@ -63,6 +72,11 @@ export function installDemo() {
   const latency = Number(new URLSearchParams(location.search).get('latency') ?? 0)
   const later = <T>(answer: () => Promise<T>) => (latency > 0 ? new Promise<T>((r) => setTimeout(() => r(answer()), latency)) : answer())
 
+  // `?prompt=<kind>&later=<id>`: `window.muxtowerAsk()` brings that session that prompt now (`promptKnob`).
+  const asked = promptKnob(query)
+  const askedLater = query.get('later')
+  if (asked && askedLater) Object.assign(window, { muxtowerAsk: () => world.mark(askedLater, asked.fields) })
+
   // `?restart`: `window.muxtowerRestart(ms)` restarts the hub: its sockets close, and for `ms` it knows no
   // session yet (a conversation read or subscribed to is refused), as just after a real restart (e2e).
   let forgetUntil = 0
@@ -80,6 +94,9 @@ export function installDemo() {
     })
   const forgotten = (request: Request) => forgets() && new URL(request.url).pathname.endsWith('/conversation')
 
+  // `?paths`: a daemon more for each way of being reached (Settings › This device, e2e).
+  const extra = extraDaemons(query.get('paths'))
+
   const fetchOut = globalThis.fetch.bind(globalThis)
   globalThis.fetch = (input, init) => {
     const request = new Request(input, init)
@@ -87,7 +104,7 @@ export function installDemo() {
     if (at(request.url, origin) && failing(request)) return Promise.reject(new TypeError('Failed to fetch'))
     if (at(request.url, origin)) return hubDown ? Promise.reject(new TypeError('Failed to fetch')) : later(() => respond(world, request))
     if (at(request.url, DIRECT_URL)) return respondAsNode(world, request)
-    return fetchOut(input, init)
+    return extra.respond(request) ?? fetchOut(input, init)
   }
 
   // Uploads (XMLHttpRequest, for their progress) to the demo daemon: answered here too.
@@ -96,7 +113,8 @@ export function installDemo() {
   const SocketOut = globalThis.WebSocket
   function DemoWebSocket(url: string | URL, protocols?: string | string[]) {
     const to = String(url)
-    if ((at(to, origin) && hubDown) || at(to, DIRECT_URL)) return new SocketOut('wss://nowhere.invalid') // polled instead
+    if ((at(to, origin) && hubDown) || at(to, DIRECT_URL) || extra.daemons.some((d) => at(to, d.url)))
+      return new SocketOut('wss://nowhere.invalid') // polled instead
     if (!at(to, origin)) return new SocketOut(url, protocols)
     const socket = new DemoSocket(world, latency, forgets)
     sockets.add(socket)
@@ -133,8 +151,14 @@ export function installDemo() {
     })
   }
 
+  // `?unpaired`: this browser is not paired yet: the page a daemon shows it (pairing by request), waiting until
+  // `window.muxtowerAllowPairing()`, as a phone's Allow, lets it in (e2e).
+  const unpaired = query.has('unpaired')
+  if (unpaired) Object.assign(window, { muxtowerAllowPairing: () => allowWaiting(world) })
+
   const laptop = { id: `${DEMO_DAEMON.id}~${NODE}`, name: NODE, url: DIRECT_URL, token: 'demo-direct', via: DEMO_DAEMON.id, node: NODE }
-  useDaemonsStore.setState({ daemons: [{ ...DEMO_DAEMON, streamAuth: 'subprotocol' }, ...(hubDown ? [laptop] : [])] })
+  const hub = { ...DEMO_DAEMON, streamAuth: 'subprotocol' as const, ...(unpaired ? { token: null } : {}) }
+  useDaemonsStore.setState({ daemons: [hub, ...(hubDown ? [laptop] : []), ...extra.daemons] })
 }
 
 type Listed = { id: string; node?: string | null }

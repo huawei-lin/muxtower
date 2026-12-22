@@ -8,24 +8,19 @@ code and iPhones accept the daemon's notifications. `--off` undoes both."""
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from muxtower.cli.client import LocalDaemon
+from muxtower.cli.config_file import Value, with_key, write_keys
+from muxtower.cli.expose_lan import cmd_lan
+from muxtower.cli.lan_view import CAVEAT, lan_status
 from muxtower.config import config_path
-from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses, private_ip
-
-# The Mac App Store app keeps its command line inside the app bundle, off PATH.
-TAILSCALE_APPS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
-
-
-def find_tailscale() -> str | None:
-    return shutil.which("tailscale") or next((p for p in TAILSCALE_APPS if os.access(p, os.X_OK)), None)
+from muxtower.infra.tailscale import find_tailscale, proxies_to
+from muxtower.lan import ALL_IPV4, http_url, lan_addresses, private_ip
 
 
 def _json(tailscale: str, *args: str) -> Any:
@@ -46,6 +41,15 @@ def machine_name(tailscale: str) -> str | None:
     return (status.get("Self") or {}).get("DNSName", "").rstrip(".") or None
 
 
+TAILNET_SUFFIX = ".ts.net"
+
+
+def is_tailnet_url(url: str | None) -> bool:
+    """An address `muxtower expose tailscale` would set: https on a name under the tailnet's ts.net domain."""
+    parts = urlsplit(url or "")
+    return parts.scheme == "https" and (parts.hostname or "").endswith(TAILNET_SUFFIX)
+
+
 def tailscale_url(port: int) -> str | None:
     """Where `tailscale serve` puts this daemon (its `port`) on the tailnet over https, as `muxtower expose
     tailscale` sets it up; None when Tailscale is not up here, or serves nothing or another daemon (a second one
@@ -60,22 +64,9 @@ def tailscale_url(port: int) -> str | None:
         if served_name != name or not (listen or "443").isdigit():
             continue
         https = int(listen or "443")
-        if _proxies_to(served(tailscale, name, https), port):
+        if proxies_to(served(tailscale, name, https), port):
             return f"https://{name}" + ("" if https == 443 else f":{https}")
     return None
-
-
-def _proxies_to(target: str | None, port: int) -> bool:
-    """A proxy target that is this machine's `port` (http://127.0.0.1:8731, localhost, or a bare port)."""
-    if not target:
-        return False
-    if target.isdigit():
-        return int(target) == port
-    parts = urlsplit(target if "://" in target else f"http://{target}")
-    try:
-        return parts.port == port and parts.hostname in ("127.0.0.1", "localhost", "::1")
-    except ValueError:
-        return False
 
 
 def served(tailscale: str, name: str, port: int) -> str | None:
@@ -89,62 +80,24 @@ def served(tailscale: str, name: str, port: int) -> str | None:
 
 def with_public_url(text: str, url: str | None) -> str:
     """The config file's text with its top-level `public_url` set to `url` (None: removed)."""
-    return _with_key(text, "public_url", url)
+    return with_key(text, "public_url", url)
 
 
-def _with_key(text: str, key: str, value: str | list[str] | None) -> str:
-    lines = text.splitlines()
-    top = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
-    found = next((i for i in range(top) if lines[i].partition("=")[0].strip() == key), None)
-    entry = [] if value is None else [f"{key} = {json.dumps(value)}"]
-    if found is not None:
-        # Preserve a trailing comment even when removing the key.
-        for index, char in enumerate(lines[found]):
-            if char == "#":
-                try:
-                    tomllib.loads(lines[found][:index])
-                except tomllib.TOMLDecodeError:
-                    continue
-                entry.append(lines[found][index:])
-                break
-        lines[found : found + 1] = entry
-    else:
-        lines[0:0] = entry + ([""] if entry and lines else [])
-    result = "\n".join(lines) + "\n" if lines else ""
-    try:
-        expected = tomllib.loads(text)
-        if value is None:
-            expected.pop(key, None)
-        else:
-            expected[key] = value
-        done = tomllib.loads(result) == expected
-    except tomllib.TOMLDecodeError:
-        done = False
-    if not done:  # a multi-line value, say: leave the file alone
-        raise ValueError(f"cannot set {key} in the config file; set it by hand")
-    return result
-
-
-def _write(file: Path, key: str, value: str | list[str] | None) -> bool:
-    try:
-        text = _with_key(file.read_text() if file.exists() else "", key, value)
-    except ValueError as exc:
-        print(f"{file}: {exc}", file=sys.stderr)
-        return False
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(text)
-    return True
+def _write(file: Path, key: str, value: Value) -> bool:
+    return write_keys(file, {key: value})
 
 
 def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     if args.via is None:
         settings = daemon.settings
         print(f"Primary: {http_url(settings.host, settings.port)}")
-        print("LAN:", ", ".join(http_url(ip, settings.port) for ip in settings.extra_hosts) or "off")
+        print("Fixed LAN listeners:", ", ".join(http_url(ip, settings.port) for ip in settings.extra_hosts) or "none")
+        for line in lan_status(settings):
+            print(line)
         print("Public URL:", settings.public_url or "not set")
         return 0
     if args.via == "lan":
-        return _lan(args, daemon)
+        return _fixed(args, daemon) if args.ip or args.all else cmd_lan(args, daemon)
     tailscale = find_tailscale()
     if tailscale is None:
         print("Tailscale is not installed here: https://tailscale.com/download", file=sys.stderr)
@@ -196,68 +149,41 @@ def cmd_expose(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     return 0
 
 
-CAVEAT = (
-    "Plain HTTP: no installable app or push. Tokens travel unencrypted. "
-    "Avoid shared Wi-Fi; use `muxtower expose tailscale` for HTTPS."
-)
-
-
-def _choose(ip: str | None, assigned: dict[str, str]) -> str:
-    if ip is not None:
-        address = private_ip(ip)
-        if address is None or address not in assigned:
-            raise ValueError("Choose a private address on a LAN interface.")
-        return address
-    available = menu_addresses(assigned)
-    if not available:
-        raise ValueError("No suggested LAN addresses found. Use --ip with a private address on this machine.")
-    for number, (address, interface) in enumerate(available.items(), 1):
-        print(f"{number}. {address} ({interface})")
-    try:
-        choice = int(input("LAN address number: "))
-    except (EOFError, ValueError):
-        choice = 0
-    if not 1 <= choice <= len(available):
-        raise ValueError("Choose a number from the list.")
-    return list(available)[choice - 1]
-
-
-def _lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
+def _fixed(args: argparse.Namespace, daemon: LocalDaemon) -> int:
+    """`--ip` and `--all`: a fixed listener (extra_hosts), bound only as the daemon starts."""
     settings = daemon.settings
-    dropped: list[str] = []
-    hosts: list[str] = []
-    if args.off:
-        message = "LAN exposure removed."
+    try:
+        assigned = lan_addresses()
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if args.all:
+        address = ALL_IPV4
     else:
-        try:
-            assigned = lan_addresses()
-            address = ALL_IPV4 if args.all else _choose(args.ip, assigned)
-        except ValueError as exc:
-            print(exc, file=sys.stderr)
+        address = private_ip(args.ip) or ""
+        if address not in assigned:
+            print("Choose a private address on a LAN interface.", file=sys.stderr)
             return 1
-        for stored in settings.extra_hosts:
-            if stored == ALL_IPV4 or stored in assigned:
-                hosts.append(stored)
-            else:
-                dropped.append(stored)
-        if address == ALL_IPV4:
-            print("Warning: this exposes muxtower on every IPv4 interface, including public ones.")
-        elif ALL_IPV4 in hosts:
-            print(
-                "Warning: muxtower still listens on every IPv4 interface. "
-                "To narrow it, run `muxtower expose lan --off` first, then add the address."
-            )
-        if address not in hosts:
-            hosts.append(address)
-        message = f"LAN: {http_url(address, settings.port)}"
-    if not _write(config_path(), "extra_hosts", hosts or None):
+    hosts: list[str] = []
+    dropped: list[str] = []
+    for stored in settings.extra_hosts:
+        (hosts if stored == ALL_IPV4 or stored in assigned else dropped).append(stored)
+    if address == ALL_IPV4:
+        print("Warning: this exposes muxtower on every IPv4 interface, including public ones.")
+    elif ALL_IPV4 in hosts:
+        print(
+            "Warning: muxtower still listens on every IPv4 interface. "
+            "To narrow it, run `muxtower expose lan --off` first, then add the address."
+        )
+    if address not in hosts:
+        hosts.append(address)
+    if not _write(config_path(), "extra_hosts", hosts):
         return 1
     for old in dropped:
         print(f"Removed LAN address {old}: not on this machine now.")
-    print(message)
+    print(f"LAN: {http_url(address, settings.port)} (a fixed listener: `muxtower expose lan` follows the network)")
     print("Restart muxtower for the change to take effect.")
-    if not args.off:
-        print(CAVEAT)
+    print(CAVEAT)
     return 0
 
 
@@ -265,11 +191,23 @@ def add_expose_parser(sub: Any) -> None:
     expose = sub.add_parser("expose", help="show configured addresses or expose on LAN or Tailscale")
     expose.set_defaults(func=cmd_expose)
     targets = expose.add_subparsers(dest="via")
-    lan = targets.add_parser("lan", help="add a private LAN listener")
+    lan = targets.add_parser("lan", help="serve muxtower on this machine's LAN (plain HTTP), following its networks")
     mode = lan.add_mutually_exclusive_group()
-    mode.add_argument("--ip", help="private address on this machine")
-    mode.add_argument("--all", action="store_true", help="listen on every IPv4 interface")
-    mode.add_argument("--off", action="store_true", help="remove all extra listeners")
+    mode.add_argument(
+        "--approved", action="store_true", help="only networks you approve, approving the ones here now (the default)"
+    )
+    mode.add_argument(
+        "--any-private", action="store_true", help="any private network this machine is on, cafés and hotels too"
+    )
+    mode.add_argument("--forget", action="store_true", help="stop approving the networks this machine is on now")
+    mode.add_argument("--off", action="store_true", help="LAN off: forget approved networks, remove fixed listeners")
+    mode.add_argument("--ip", help="advanced: a fixed listener on this private address (applied at restart)")
+    mode.add_argument("--all", action="store_true", help="advanced: a fixed listener on every IPv4 interface")
+    lan.add_argument(
+        "--no-router-network", action="append", default=[], metavar="CIDR",
+        help="approve this network without a router (e.g. 10.9.0.0/24): known only by its address range",
+    )  # fmt: skip
+    lan.add_argument("--name", help='the name devices open (default: this machine\'s .local name); "" to unset')
     tail = targets.add_parser("tailscale", help="HTTPS on your tailnet")
     tail.add_argument("--https-port", type=int, default=443, help="the port on the tailnet (default 443)")
     tail.add_argument("--off", action="store_true", help="stop serving it and remove public_url")

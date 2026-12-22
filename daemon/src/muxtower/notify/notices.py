@@ -7,7 +7,9 @@ notification to go, as a session's goes once it is seen or answered.
   app shows every account's under, goes once no account is limited (`PushService.notify_plan` keeps both).
 - recovery: no session here waits to be started again: each interrupted one was recovered or archived.
 - inbox: the item is handled: done, deleted, its due date changed or removed, or the item changed after the
-  notification came (any write of it, the owner's or the hub's).
+  notification came (any write of it, the owner's or the hub's). A security incident's item (`security/`), which
+  muxtower rewrites in place while the incident lasts, is settled only once it is done or deleted, or its incident
+  has ended and the notification is TRIGGER_NEWS_SECONDS old.
 - trigger: the trigger is gone or paused, or its news is TRIGGER_NEWS_SECONDS old: a trigger's push is news
   of an event, never a question, and no later state says the owner saw it.
 - trigger_approval: the agent's trigger it asks about is approved or rejected, or gone (deleted or renamed).
@@ -23,8 +25,11 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Protocol
 
+from pydantic import ValidationError
+
 from muxtower.errors import NotFound
 from muxtower.notify.service import NoticeSettled
+from muxtower.security.models import IncidentState, IncidentSummary
 
 TRIGGER_NEWS_SECONDS = 2 * 3600
 INFO_NEWS_SECONDS = 3600
@@ -37,6 +42,8 @@ class InboxRow(Protocol):
     def updated_at(self) -> datetime: ...
     @property
     def due_fired_at(self) -> datetime | None: ...
+    @property
+    def security_json(self) -> str | None: ...
 
 
 class ApprovalLike(Protocol):
@@ -64,7 +71,7 @@ def recovery(waiting: Callable[[], int]) -> NoticeSettled:
     return lambda _about, _at: waiting() == 0
 
 
-def inbox(item: Callable[[int], InboxRow]) -> NoticeSettled:
+def inbox(item: Callable[[int], InboxRow], clock: Callable[[], float] = time.time) -> NoticeSettled:
     """`item` raises NotFound for an item deleted."""
 
     def settled(about: str, shown_at: float) -> bool:
@@ -76,7 +83,15 @@ def inbox(item: Callable[[int], InboxRow]) -> NoticeSettled:
             row = item(item_id)
         except NotFound:
             return True
-        return row.status == "done" or row.due_fired_at is None or row.updated_at.timestamp() > shown_at
+        if row.status == "done":
+            return True
+        if row.security_json is not None:  # rewritten in place: its writes settle nothing
+            try:
+                incident = IncidentSummary.model_validate_json(row.security_json)
+            except ValidationError:  # written by another version: kept, never raised into the push dispatcher
+                return False
+            return incident.state is IncidentState.CLOSED and clock() - shown_at >= TRIGGER_NEWS_SECONDS
+        return row.due_fired_at is None or row.updated_at.timestamp() > shown_at
 
     return settled
 

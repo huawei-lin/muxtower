@@ -2,7 +2,8 @@
 // panes flush with no gap, persists across reloads, and resets on double-click.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
+import { messageBox } from './message-box'
 
 async function dragBy(page: Page, handle: Locator, dx: number) {
   const box = (await handle.boundingBox())!
@@ -16,8 +17,8 @@ async function dragBy(page: Page, handle: Locator, dx: number) {
 
 test('desktop 1440: drag sidebar and session list widths, persist to storage, double-click resets', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  await openDemo(page, '#/d/demo/s/web-app')
+  await messageBox(page, { prompt: true })
 
   const nav = page.getByRole('complementary', { name: 'Navigation' })
   const list = page.locator('section[aria-label="Sessions"]').first()
@@ -52,7 +53,8 @@ test('desktop 1440: drag sidebar and session list widths, persist to storage, do
 
 test('the keyboard and an abandoned drag announce the rendered width, also when clamped', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await openDemo(page, '#/d/demo/s/web-app')
+  await messageBox(page, { prompt: true }) // the keys under it, later
   const handle = page.getByRole('separator', { name: 'Resize session list' })
   const list = page.locator('section[aria-label="Sessions"]').first()
   const width = async (px: number) => {
@@ -91,7 +93,7 @@ test('the keyboard and an abandoned drag announce the rendered width, also when 
 
 test('the narrowest docked list keeps its links, row name, project and marks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${DEMO}?clip#/d/demo/s/web-app`)
+  await openDemo(page, '?clip#/d/demo/s/web-app')
   await page.getByRole('radio', { name: 'List and session', exact: true }).click()
   const list = page.locator('section[aria-label="Sessions"]').first()
   const header = list.locator('header').first()
@@ -137,21 +139,20 @@ test('the narrowest docked list keeps its links, row name, project and marks', a
 })
 
 test('phone 390: no resize handles shown when panes are not docked', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
-  await page.goto(`${DEMO}#/`)
-  await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible({ timeout: 20_000 })
+  const page = await openDemo(browser, '#/', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible()
   await expect(page.getByRole('separator', { name: /^Resize / })).toHaveCount(0)
   const listWidth = Math.round((await page.locator('section[aria-label="Sessions"]').boundingBox())!.width)
   expect(listWidth).toBe(390)
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await openDemo(page, '#/d/demo/s/web-app')
   await page.getByRole('button', { name: /^Show sessions/ }).tap()
   await expect(page.getByRole('dialog', { name: 'Sessions' })).toBeVisible()
   await expect(page.getByRole('separator', { name: /^Resize / })).toHaveCount(0)
 })
 
 test('the docked touch divider leaves every key reachable at the narrowest split', async ({ browser }) => {
-  const page = await browser.newPage({ viewport: { width: 768, height: 844 }, hasTouch: true, isMobile: true })
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 768, height: 844 }, hasTouch: true, isMobile: true })
+  await messageBox(page, { prompt: true })
   await page.getByRole('button', { name: /^Show keys/ }).tap()
   const keys = page.getByRole('toolbar', { name: 'Keys' })
   await expect(keys).toBeVisible()
@@ -173,7 +174,7 @@ test('the docked touch divider leaves every key reachable at the narrowest split
 
 test('a shrinking viewport bounds the drag and its commit, while Escape preserves the preference', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
+  await openDemo(page, '#/d/demo/s/web-app')
   const handle = page.getByRole('separator', { name: 'Resize session list' })
   const list = page.locator('section[aria-label="Sessions"]').first()
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('muxtower.layout') ?? '{}').state?.listWidth)

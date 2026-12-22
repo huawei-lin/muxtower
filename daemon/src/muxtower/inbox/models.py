@@ -9,6 +9,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from muxtower.chips.service import MAX_PROJECT_NAME
+from muxtower.security.models import IncidentSummary
 from muxtower.teams.service import ROLE_CHARS
 
 TEXT_CHARS = 4000  # maximum length of a task
@@ -103,6 +104,11 @@ class InboxItem(BaseModel):
     due_target: HandTarget | None = Field(default=None, description="whom it is handed to when due (hand_off)")
     due_state: DueState = DueState.NONE
     due_fired_at: datetime | None = Field(default=None, description="when the hub acted on its due date")
+    security: IncidentSummary | None = Field(
+        default=None,
+        description="the security incident this item tells of, as muxtower last wrote it (at most a "
+        "minute old while it is open)",
+    )
 
 
 class Inbox(BaseModel):

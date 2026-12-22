@@ -4,6 +4,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from muxtower.hooks.events import SESSION_HEADER, HookResult
 from muxtower.hooks.harnesses import harness
+from muxtower.security.middleware import mark
+from muxtower.security.models import NotAGuess
 
 router = APIRouter(prefix="/v1/hooks", include_in_schema=False)
 
@@ -18,6 +20,7 @@ async def receive_hook(name: str, request: Request) -> Response:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     session_id = request.headers.get(SESSION_HEADER.lower(), "")
     if scheme.lower() != "bearer" or not token or not session_id:
+        mark(request.scope, NotAGuess.NO_CREDENTIAL)
         raise HTTPException(status_code=401, detail="missing hook credentials")
     try:
         event = found.event(await request.body())

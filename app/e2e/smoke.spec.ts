@@ -3,21 +3,19 @@
 // sidebar over it. What each step does in detail is vitest's (the composer, the prompt's card, the drawers);
 // this only says the pieces still work together.
 import { expect, test } from '@playwright/test'
-import { DEMO } from './demo'
-
-test.setTimeout(60_000) // a cold dev server's first page
+import { openDemo } from './demo'
+import { messageBox } from './message-box'
 
 test('desktop: open a session from the list, send a message, answer a permission prompt', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
-  await page.goto(DEMO)
+  const page = await openDemo(browser, '', { viewport: { width: 1280, height: 800 } })
   const list = page.locator('section[aria-label="Sessions"]')
-  await expect(list).toBeVisible({ timeout: 30_000 })
+  await expect(list).toBeVisible()
 
   // A session opened from the list, its conversation shown.
   await list.locator('a[data-row-link][href$="/s/web-app"]').click()
   await expect(page).toHaveURL(/\/s\/web-app$/)
-  const box = page.getByPlaceholder('Message the agent')
-  await expect(box).toBeVisible()
+  // It waits on a question, docked in the message box's place: Reply brings the box back.
+  const box = await messageBox(page, { prompt: true })
   await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toBeVisible()
@@ -39,9 +37,8 @@ test('desktop: open a session from the list, send a message, answer a permission
 })
 
 test('phone: the list opens in its drawer, and the sidebar over it', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 30_000 })
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await messageBox(page, { prompt: true })
   await page.getByRole('button', { name: /^Show sessions/ }).click()
   const list = page.getByRole('dialog', { name: 'Sessions' })
   await expect(list).toHaveAttribute('aria-modal', 'true')
@@ -54,10 +51,9 @@ test('phone: the list opens in its drawer, and the sidebar over it', async ({ br
 test('desktop: Settings closes back to the session it was opened from, with its view; opened directly, to the list', async ({
   browser,
 }) => {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
-  await page.goto(DEMO)
+  const page = await openDemo(browser, '', { viewport: { width: 1280, height: 800 } })
   const list = page.locator('section[aria-label="Sessions"]')
-  await expect(list).toBeVisible({ timeout: 30_000 })
+  await expect(list).toBeVisible()
   await list.locator('a[data-row-link][href$="/s/web-app"]').click()
   await expect(page).toHaveURL(/\/s\/web-app$/)
   await page.getByRole('radio', { name: 'Conversation' }).click()
@@ -90,8 +86,7 @@ test('desktop: Settings closes back to the session it was opened from, with its 
   await expect(page.getByRole('radio', { name: 'Conversation' })).toBeChecked()
 
   // Opened directly: the list.
-  const direct = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
-  await direct.goto(`${DEMO}#/settings/voice`)
+  const direct = await openDemo(browser, '#/settings/voice', { viewport: { width: 1280, height: 800 } })
   await direct.getByRole('button', { name: 'Close settings' }).click()
   await expect(direct).toHaveURL(/#\/$/)
   await expect(direct.locator('section[aria-label="Sessions"]')).toBeVisible()

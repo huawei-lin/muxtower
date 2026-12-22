@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from muxtower.security.models import Mark
+
 
 class ConflictCode(StrEnum):
     AGENT_LOGIN_MISSING = "agent_login_missing"
@@ -62,16 +64,25 @@ class Conflict(Exception):
 
 
 class Forbidden(Exception):
-    pass
+    def __init__(self, detail: str = "", mark: Mark | None = None) -> None:
+        super().__init__(detail)
+        self.mark = mark  # what the 403 means to the incident count (`security/middleware.py`)
 
 
 class Unauthorized(Exception):
     """A credential was presented and is wrong. The only domain error that answers 401, so fail2ban-style
-    log watchers can treat 401/403 as "someone is guessing" (see README > Security model)."""
+    log watchers can treat 401/403 as "someone is guessing" (see README > Security model). `mark` says which
+    credential, or why it is no guess (`security/middleware.py`); none counts as `other`."""
+
+    def __init__(self, detail: str = "", mark: Mark | None = None) -> None:
+        super().__init__(detail)
+        self.mark = mark
 
 
 class TooManyRequests(Exception):
-    pass
+    def __init__(self, detail: str = "too many requests", *, retry_after: int | None = None) -> None:
+        super().__init__(detail)
+        self.retry_after = retry_after  # seconds, sent as Retry-After when known
 
 
 class TooLarge(Exception):

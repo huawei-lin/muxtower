@@ -40,6 +40,7 @@ CATEGORIES: tuple[Category, ...] = (
     Category("voice", "Voice", "Read aloud, dictation and Live"),
     Category("teams", "Teams", "How your agents work together"),
     Category("machines", "Machines", "The hub, the computers joined to it, and paired devices"),
+    Category("security", "Security", "Failed sign-ins, pairing and devices revoked"),
     Category("device", "This device", "What only this phone or browser keeps"),
     Category("advanced", "Advanced", "Diagnostics, usage and limits"),
 )
@@ -67,8 +68,10 @@ GROUPS: tuple[Group, ...] = (
     Group("teams.together", "Working together"),
     Group("machines.list", "Machines", panels=("machines", "join")),
     Group("machines.devices", "Phones and browsers", panels=("devices",)),
+    Group("security.history", "Security history", panels=("history",)),
     Group("device.app", "App", panels=("install",)),
     Group("device.daemons", "Daemons on this device", panels=("daemons-here",)),
+    Group("device.connections", "How this device reaches each daemon", panels=("connections",)),
     Group("device.live", "Live"),
     Group("advanced.diagnostics", "Diagnostics", panels=("diagnostics", "push-log")),
     Group("advanced.usage", "Machine usage", panels=("usage",)),

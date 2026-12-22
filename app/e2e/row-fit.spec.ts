@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 // A session row's role and folder line (`FitLine`, the row's `PLACE_FIT`): a long worktree folder is cut
 // before the role, nothing in the row runs past it, and a mouse resting on the cut folder shows it whole until
@@ -12,8 +12,8 @@ const ROLE = 'tech lead'
 type Clip = { hold: () => void; add: (fields: Partial<Session>) => void }
 
 async function open(page: Page) {
-  await page.goto(`${DEMO}?clip`)
-  await page.getByRole('button', { name: 'List options' }).waitFor({ timeout: 20_000 })
+  await openDemo(page, '?clip')
+  await page.getByRole('button', { name: 'List options' }).waitFor()
   await page.evaluate(
     ({ folder, role }) => {
       const clip = (window as unknown as { muxtowerClip: Clip }).muxtowerClip

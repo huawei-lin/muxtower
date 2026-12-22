@@ -1,13 +1,12 @@
 import type { ConversationItem } from '@/lib/api/types'
+import { clock, dayLabel } from '@/lib/time'
 import type { Row } from './rows'
 
 /** A pause this long between two messages gets a quiet time of its own. */
 export const GAP_MS = 10 * 60_000
 
 // Made once: a formatter built per call costs about a tenth of a millisecond, too much for 400 rows.
-const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const CLOCK_SECONDS = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 const DAY_YEAR = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
 /** A time as the source gave it (`at`); none for an item without one (a headless Codex item, a message
@@ -18,18 +17,9 @@ export function timeOf(at: string | null | undefined): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d
 }
 
-/** A clock time, 24 h, in this device's zone, as the plan-usage chip says it: "14:32". */
-export const clock = (d: Date) => CLOCK.format(d)
+export { clock, dayLabel } from '@/lib/time'
 
 const dayStart = (d: Date) => new Date(d).setHours(0, 0, 0, 0)
-
-/** A day for people: "Today", "Yesterday", "Thu, Nov 27", or with its year when not this one's. */
-export function dayLabel(d: Date, now: Date) {
-  const days = Math.round((dayStart(now) - dayStart(d)) / 86_400_000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d)
-}
 
 /** The whole time of a message, made only when it is asked for: "Thu, Nov 27, 2026, 16:02:31". */
 export function fullTime(at: string) {

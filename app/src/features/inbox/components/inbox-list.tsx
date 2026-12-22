@@ -10,6 +10,7 @@ import { Loading } from '@/components/ui/skeleton'
 import { sortLook, useReducedMotion, useSortSensors } from '@/components/ui/sortable'
 import type { InboxItem } from '@/lib/api/types'
 import { keysOf } from '@/lib/shortcuts'
+import { SecurityRow, isSecurityItem } from '@/features/security/components/security-row'
 import { useDoneItems } from '../api/use-inbox'
 import { splitDue } from '../model/due'
 import { InboxRow, SortableInboxRow, type RowActions } from './inbox-row'
@@ -19,6 +20,15 @@ import { InboxRow, SortableInboxRow, type RowActions } from './inbox-row'
 export function orderWith(all: readonly InboxItem[], rest: readonly number[]): number[] {
   const queue = [...rest]
   return all.map((i) => (rest.includes(i.id) ? queue.shift()! : i.id))
+}
+
+/** An item as its row: a security incident's of its own kind, any other as a Todo row. */
+function AnyRow({ item, actions }: { item: InboxItem; actions: RowActions }) {
+  return isSecurityItem(item) ? (
+    <SecurityRow item={item} actions={actions} focused={actions.focus === item.id} />
+  ) : (
+    <InboxRow item={item} actions={actions} />
+  )
 }
 
 /** "Show done (last 30 days)": the done items, read only once shown. */
@@ -36,7 +46,7 @@ function DoneItems({ actions }: { actions: RowActions }) {
         ) : done.data?.length ? (
           <ul aria-label="Done" className="flex flex-col">
             {done.data.map((item) => (
-              <InboxRow key={item.id} item={item} actions={actions} />
+              <AnyRow key={item.id} item={item} actions={actions} />
             ))}
           </ul>
         ) : (
@@ -48,15 +58,17 @@ function DoneItems({ actions }: { actions: RowActions }) {
 }
 
 /**
- * Todo: "Due soon" first (due or overdue, then the next 7 days, by date), then the rest in the owner's
- * order, put in order by hand (dnd-kit's sortable, one axis, as the list's projects: a handle for a mouse and
+ * Todo: a security incident's items first (`SecurityRow`), then "Due soon" (due or overdue, then the next 7
+ * days, by date), then the rest in the owner's order, put in order by hand (dnd-kit's sortable, one axis, as the list's projects: a handle for a mouse and
  * the keyboard, a held finger on a touch screen); then "Show done (last 30 days)".
  */
 export function InboxList({ items, actions, onReorder }: { items: InboxItem[]; actions: RowActions; onReorder: (ids: number[]) => void }) {
   const sensors = useSortSensors()
   const still = useReducedMotion()
   const [lifted, setLifted] = useState<number | null>(null)
-  const { soon, rest } = splitDue(items)
+  // A security incident's items first, apart: kept in place by the daemon, never sorted, handed or due.
+  const security = items.filter(isSecurityItem)
+  const { soon, rest } = splitDue(items.filter((i) => !isSecurityItem(i)))
   const ids = rest.map((i) => i.id)
   const textOf = (id: UniqueIdentifier) => rest.find((i) => i.id === id)?.text ?? ''
   const at = (id: UniqueIdentifier) => ids.indexOf(Number(id)) + 1
@@ -79,6 +91,15 @@ export function InboxList({ items, actions, onReorder }: { items: InboxItem[]; a
     )
   return (
     <div className="flex flex-col gap-3">
+      {security.length ? (
+        <section aria-label="Security" className="flex flex-col">
+          <ul className="flex flex-col">
+            {security.map((item) => (
+              <SecurityRow key={item.id} item={item} actions={actions} focused={actions.focus === item.id} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {soon.length ? (
         <section aria-label="Due soon" className="flex flex-col">
           <h2 className={`${ink.eyebrow} px-4 pt-3 sm:px-6`}>Due soon</h2>

@@ -8,10 +8,13 @@ Needs Python 3.11+, tmux (`brew install tmux`, `sudo apt install tmux`, …) and
 
 ```sh
 pipx install muxtower        # or, with Homebrew: brew install jiaton/muxtower/muxtower (tmux comes with it)
+muxtower setup               # checks, a background service, how your phone connects, pairing: questions in the terminal
 cd ~/code/my-project
 muxtower run claude          # starts the daemon if needed, opens Claude Code in a managed tmux session
 muxtower pair                # prints a one-time code
 ```
+
+The first time you run `muxtower` (or `muxtower run`, `muxtower pair`) on a machine where nothing is set up yet, it offers `muxtower setup`; "no" is remembered. Without a terminal (a script, a service) nothing is asked, and `MUXTOWER_NO_SETUP=1` turns the offer off. Run `muxtower setup` again any time: it shows each current value and changes only what you pick (`muxtower setup service`, `connection`, `pair` or `check` goes to one step). In an agent's shell (inside Claude Code, or a muxtower session) it only reports.
 
 Open the daemon's address on your phone and enter the code. The daemon cannot know which address your phone uses (LAN, tailnet, tunnel), so it does not guess; once you set `public_url`, `muxtower pair` also shows a QR code you can scan.
 
@@ -31,8 +34,9 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
+| `muxtower setup` | set this machine up, in plain questions: tmux and agents, a background service, how the phone connects (LAN or Tailscale), pairing; again later to change one |
 | `muxtower expose` | show the configured primary, LAN and public addresses |
-| `muxtower expose lan` | add a private address on this machine. Restart the daemon to apply it |
+| `muxtower expose lan` | serve the daemon on this machine's private LAN addresses, on networks you approve, following network changes (no restart) |
 | `muxtower expose tailscale` | serve the daemon over HTTPS on your tailnet (`tailscale serve`) and set `public_url` to that address; `--off` undoes it |
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
@@ -88,13 +92,20 @@ It runs `tailscale serve` for you, which keeps serving across restarts. The firs
 
 ## On a trusted LAN
 
-**Plain HTTP sends tokens unencrypted.** Avoid shared Wi-Fi. The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
+**Plain HTTP sends tokens unencrypted.** The app cannot install or receive push notifications over LAN HTTP. For HTTPS, use `muxtower expose tailscale`.
 
-1. Run `muxtower expose lan` and pick a numbered address, or use `muxtower expose lan --ip 192.168.1.20`. The menu skips common virtual interfaces. `--ip` accepts a private address on any interface. Linux needs `ip` (iproute2). macOS uses `ifconfig`.
-2. Restart the daemon yourself. Run `muxtower pair`, open the LAN address directly in the phone's browser and enter the code. With Tailscale enabled, the QR code still points to HTTPS.
-3. Run `muxtower expose` to see the configuration. Repeat the LAN command to add addresses. To clear them, run `muxtower expose lan --off` and restart. This leaves Tailscale alone. Likewise, `muxtower expose tailscale --off` leaves LAN listeners alone.
+1. Run `muxtower expose lan` once. It asks which networks to serve: **only networks I approve** (the default; the network this machine is on now is approved at once) or **any private network** (cafés and hotels too). Without a terminal, or with `--approved`, it takes the first; `--any-private` takes the second.
+2. The running daemon picks it up within 5 seconds: no restart. From then on it listens on this machine's current private addresses on approved networks and follows changes (a new address, another network). It never listens on a public, link-local, CGNAT (Tailscale's), IPv6 or tunnel address, nor on 0.0.0.0.
+3. Run `muxtower pair`. Without a `public_url` its QR code opens the machine's `.local` name (`http://build-box.local:8731`), which stays the same when the network or the address changes, so the pairing survives a switch; with one, `muxtower pair --lan` shows it. If the phone cannot open the name, use the address printed under the code: that pairing breaks when the address changes.
 
-`muxtower expose lan --all` opens **every IPv4 interface**, including public ones. Prefer a single address. If an address changes, Settings › Machines shows what failed at the last start. Run `muxtower expose lan` again to pick the new address. It removes addresses the machine no longer has. Restart to refresh the warning. To narrow `--all`, run `muxtower expose lan --off` before adding the addresses you want.
+On another network LAN stays off. Run `muxtower expose lan` there to approve it as well. A network is its private subnet, its router's address and its router's MAC address: a new router means approving again ("router changed or not identified"). A phone's hotspot works too. If the router's MAC address cannot be read, `muxtower expose lan` asks for it for about 6 seconds, then says why and what to do; nothing is approved, and a fixed listener you had is still served. Two networks with the same three count as one. A network without a router (a cable between two machines) is approved only when you say so (a yes at the prompt, or `--no-router-network 10.9.0.0/24`).
+
+- The `.local` name: macOS always has one. On Linux install avahi-daemon (or turn on mDNS in systemd-resolved); without either, set one with `muxtower expose lan --name build-box.local`.
+- `muxtower expose` shows LAN mode, its name, the networks here and whether each is approved, and the addresses it serves. In approved mode it, like `muxtower pair`, first asks a router whose MAC address is not known now (up to five empty UDP datagrams to its discard port, about 6 seconds at most). `--forget` stops approving the networks this machine is on; `--off` turns LAN off, forgets every approved network and removes the fixed listeners below.
+- Your paired devices get a notice (Todo and a push) whenever the config file widens what LAN mode serves: LAN turned on, any private network, a network approved. Agents run as you and can edit that file; if you did not, run `muxtower expose lan --off`.
+- A phone that opens the LAN address on another network can be answered by whoever takes that name or address there, and lose its token: away from your networks, use Tailscale.
+
+**Fixed listeners (advanced).** `muxtower expose lan --ip 192.168.1.20` adds one fixed address (`extra_hosts`), bound only when the daemon starts, on any interface and with no Host check; `--all` opens **every IPv4 interface**, including public ones. Restart after either. A failed one shows in Settings › Machines. The first `muxtower expose lan` moves fixed addresses it would serve itself over to LAN mode and says which it keeps and why; in approved mode it removes 0.0.0.0, which approval cannot limit.
 
 ## Your own domain, reachable from anywhere
 
@@ -111,11 +122,31 @@ Any device with a browser can then use it, with no VPN app. Use what you already
 
 On the open internet, muxtower's own authentication is the lock (see [Security](security.md)): every device has its own revocable token, pairing codes are single-use, expire in five minutes and are rate-limited, and only a wrong credential answers 401/403, so fail2ban or your WAF can ban whoever is guessing.
 
-**Add your own sign-in in front if you like** (Cloudflare Access, an SSO proxy such as oauth2-proxy or Authelia, a password gate). The gate must let `OPTIONS` requests through unauthenticated. The simplest setup is to sign in to the gate once in each browser: its cookie then covers the app, the API and the WebSocket, and the daemon's own token travels in `Authorization` (which gates usually ignore). If the gate is off-site and nobody has signed in, the app says so and links to the daemon, instead of retrying; it never sends anything a gate would count as a password guess. Nodes reach a hub behind a gate that wants a header of its own through `hub.headers`, and `pairing.mode = "shared"` is for gates that must know every token.
+**Add your own sign-in in front if you like** (Cloudflare Access, an SSO proxy such as oauth2-proxy or Authelia, a password gate). The gate must let `OPTIONS` requests through unauthenticated. The simplest setup is to sign in to the gate once in each browser: its cookie then covers the app, the API and the WebSocket, and the daemon's own token travels in `Authorization` (which gates usually ignore). If the gate is off-site and nobody has signed in, the app says so and links to the daemon, instead of retrying; it never sends anything a gate would count as a password guess. Nodes reach a hub behind a gate that wants a header of its own through `hub.headers`, and `pairing.mode = "shared"` is for gates that must know every token. For a device to pair by request through the gate (a car's browser, a new computer), let `POST /v1/pair/requests` and `POST /v1/pair/requests/status` through as you let `/v1/pair/claim` through.
+
+**Behind a proxy on the same machine**, make it send `X-Forwarded-For`: muxtower trusts that header from `trusted_proxies` (loopback by default) and nothing else. A proxy that sends none makes every request look made on the daemon's own machine: rate limits count them all as one address, and a pairing request is shown as made on this computer. The daemon logs a warning when that happens.
+
+## Take it off the internet
+
+Settings › This device › How this device reaches each daemon says whether a path is public. How to close one:
+
+- **Tailscale Funnel**: Turn public exposure off, there. It keeps the tailnet address. Where muxtower cannot do it safely (something else on the same port, an older Tailscale), run `tailscale funnel --https=443 off`, which takes the tailnet address too, then `muxtower expose tailscale`.
+- **Cloudflare Tunnel**: remove its public hostname in Cloudflare, or stop the tunnel where it runs. muxtower cannot do either for you.
+- **Another proxy**: remove its route to muxtower, or let only your network use it.
+- **A listener on every interface**: `muxtower expose lan --off` removes the fixed ones; `host = "0.0.0.0"` (or `"::"`) in the config goes back to `127.0.0.1`. Restart muxtower after either.
+
+Removing `public_url` closes nothing: it is only the address muxtower tells devices.
 
 ## Run it as a service
 
-### Linux (systemd)
+`muxtower setup` installs it (the Background service step), runs it at once when no other daemon holds the port, and removes it again (your sessions keep running in tmux either way):
+
+- **Linux**: a systemd user unit, `~/.config/systemd/user/muxtower.service`, enabled, plus linger (`loginctl enable-linger`) so it keeps running while you are logged out and starts at boot. Setup never runs sudo: where linger needs an administrator it prints the command. Logs: `journalctl --user -u muxtower`.
+- **macOS**: a launchd agent, `~/Library/LaunchAgents/dev.muxtower.daemon.plist`, started at each login (login agents run while you are logged in). Log: `~/.local/state/muxtower/daemon.log`.
+
+The service runs `<python> -m muxtower serve` with the Python of this install (for Homebrew its `opt` path, which outlives upgrades), restarts after a failure (every 5 s, at most 5 times in 2 minutes; launchd after a crash), and carries the PATH of the terminal setup ran in (without an active virtualenv's bin), so it finds tmux and your agents, plus `MUXTOWER_CONFIG`, `MUXTOWER_STATE_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` when set; nothing else, never a key. Installed your agents somewhere new? Run `muxtower setup service` and pick Update. Setup changes only a file it wrote, never restarts a running daemon for you, and does not start the service while a daemon started another way holds the port (it says how to switch). Once installed, `muxtower run` and `muxtower pair` start the service instead of a daemon of their own. It cannot install one for muxtower run from a source checkout, or one installed for a single run (uvx, pipx run).
+
+By hand, the unit is:
 
 ```ini
 # ~/.config/systemd/user/muxtower.service
@@ -138,7 +169,7 @@ systemctl --user enable --now muxtower && loginctl enable-linger "$USER"
 
 Installed with Homebrew, a service starts `$(brew --prefix)/opt/muxtower/bin/muxtower serve`: that path stays the same across upgrades, while the `Cellar/muxtower/<version>` one goes with the version.
 
-### macOS (LaunchAgent)
+### macOS: keep privacy permissions (TCC)
 
 ```sh
 muxtower daemon install

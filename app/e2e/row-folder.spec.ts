@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 // A session row's folder among its siblings (`model/folder-split.ts`, `CutHead`): worktrees of one project share
 // the start of their folder names, so a row cut for room drops that shared part first (an ellipsis in its place)
@@ -19,8 +19,8 @@ const KEEPS = 5 // FOLDER_KEEPS
 type Clip = { hold: () => void; add: (fields: Record<string, unknown>) => void }
 
 async function open(page: Page) {
-  await page.goto(`${DEMO}?clip`)
-  await page.getByRole('button', { name: 'List options' }).waitFor({ timeout: 20_000 })
+  await openDemo(page, '?clip')
+  await page.getByRole('button', { name: 'List options' }).waitFor()
   await page.evaluate((siblings) => {
     const clip = (window as unknown as { muxtowerClip: Clip }).muxtowerClip
     clip.hold() // the demo's story moves nothing meanwhile

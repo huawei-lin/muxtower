@@ -29,6 +29,8 @@ from muxtower.attachments.store import AttachmentStore
 from muxtower.auth.confirm import CliConfirmations
 from muxtower.auth.latch import LATCH_FILE, PairingLatch
 from muxtower.auth.pairing import PairingService
+from muxtower.auth.request_source import OwnAddresses
+from muxtower.auth.requests import PairRequests
 from muxtower.auth.routes import confirms
 from muxtower.auth.stream_cookie import StreamCookieSigner
 from muxtower.builders import (
@@ -51,7 +53,9 @@ from muxtower.concierge.launch import automatic, setting_hooks
 from muxtower.concierge.lifecycle import retire_token
 from muxtower.concierge.service import ConciergeService, overflow_text
 from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
-from muxtower.config import Settings
+from muxtower.config import Settings, config_path
+from muxtower.connection.service import ConnectionService, Listening
+from muxtower.connection.tailscale import TailscaleCli
 from muxtower.continuing.carry import CarryOver
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.continuing.ports import Place
@@ -75,6 +79,7 @@ from muxtower.infra.reaper import ProcfsReaper
 from muxtower.infra.restart import Restarter, sweep_children
 from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
+from muxtower.lan.service import LanService
 from muxtower.listen.service import ListenService
 from muxtower.mcp.flag_tools import FlagTools
 from muxtower.mcp.service import McpTools
@@ -109,6 +114,7 @@ from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
+from muxtower.security.wiring import wire_incidents
 from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
@@ -516,6 +522,8 @@ def create_app(
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
+                "lan": lan.run_loop(),
+                "security-incidents": incidents.run_loop(),
             }
 
             def reply_of(session_id: str) -> str | None:
@@ -551,9 +559,14 @@ def create_app(
         try:
             yield
         finally:
+            lan.close()  # a backstop: the server closes LAN listeners as its shutdown starts
             watchdog.stop()
             for task in tasks:
                 task.cancel()
+            try:  # the open incident's latest counts (written at most every minute while it runs)
+                await asyncio.to_thread(incidents.flush)
+            except Exception:
+                logger.exception("security incidents: could not write the open one at shutdown")
             await asyncio.to_thread(account_logins.close)
             await asyncio.to_thread(linker.close_all)
             forker.close()
@@ -652,6 +665,12 @@ def create_app(
         bus.publish("inbox", None)
 
     inbox.changed = inbox_changed
+    # Bursts of failed credentials, told as one incident (`security/`): counted by serving.py's middleware.
+    incidents, security_events = wire_incidents(
+        db, audit, inbox_store, inbox_changed, lambda *told: push.notify_inbox(*told), daemon_name,
+        lambda: hub_store.load() is not None,
+        nodes, node_api,
+    )  # fmt: skip
 
     def tell_owner(title: str, text: str) -> int:
         """One Inbox item for the owner, and a push about it (settled once it is done)."""
@@ -667,7 +686,18 @@ def create_app(
     pairing_latch = PairingLatch(
         settings.state_dir / LATCH_FILE, lambda: confirms(tokens), lambda: audit.ever("paired")
     )
+    pairing = PairingService(db, tokens, settings.pairing, daemon_name)
+    # Pairing by request: a device paired here allows it, and its code here is made by that device.
+    pair_requests = PairRequests(
+        settings.pairing.requests, lambda: confirms(tokens) > 0,
+        lambda device: pairing.create_code(device).code, daemon_name,
+    )  # fmt: skip
     cli_confirmations = CliConfirmations(tell_owner, settle, lambda: bus.publish("inbox", None))
+    # LAN mode follows the network once `muxtower serve` attaches its server (`lan/`); its keys: the file only.
+    lan = LanService(
+        settings.config_file or config_path(), settings.port, settings.state_dir, tell_owner,
+        inbox_changed=lambda: bus.publish("inbox", None),
+    )  # fmt: skip
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
@@ -802,6 +832,10 @@ def create_app(
             (machine_labels.shown(daemon_name), settings.sessions.folder()),
             *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),
         ]
+    connection = ConnectionService(
+        Listening(settings.host, settings.port, settings.extra_hosts, lan.guards), TailscaleCli(),
+        lambda who, what, detail: audit.record(who, what, detail=detail),
+    )  # fmt: skip
     state = dict(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
         origins=OriginPolicy(allowed_origins), bus=bus,
@@ -819,6 +853,7 @@ def create_app(
         team_marks=team_marks, team_trust=team_trust,
         project_colours=project_colours, runtime_icons=runtime_icons, vendor_marks=vendor_marks,
         inbox=inbox, inbox_work=inbox_work, inbox_schedule=inbox_schedule,
+        incidents=incidents, security_events=security_events,
         side_chat=side_chat,
         slash_memory=SlashMemory(SlashCommandStore(db), SlashKey(settings.state_dir / "slash_command_key")),
         search=search, indexer=indexer, listen=listen, tts=tts,
@@ -826,8 +861,9 @@ def create_app(
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
-        pairing=PairingService(db, tokens, settings.pairing, daemon_name),
-        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner,
+        pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
+        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
+        connection=connection,
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
     )  # fmt: skip
     for key, value in state.items():

@@ -39,3 +39,12 @@ class StreamCookieSigner:
         if not hmac.compare_digest(sig, self._sig(f"{name}.{expires}")) or int(expires) < time.time():
             return None
         return base64.urlsafe_b64decode(name + "=" * (-len(name) % 4)).decode()
+
+    def ours(self, value: str) -> bool:
+        """Whether this daemon made it (its signature holds), expired or not: a stale cookie of the owner's is no
+        guess (`security/`)."""
+        try:
+            name, expires, sig = value.split(".")
+        except ValueError:
+            return False
+        return hmac.compare_digest(sig, self._sig(f"{name}.{expires}"))

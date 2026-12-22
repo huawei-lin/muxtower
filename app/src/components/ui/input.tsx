@@ -9,10 +9,29 @@ export function Input({
   className,
   icon,
   compact = false,
+  code,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { icon?: ReactNode; /** smaller, quieter: a value shown for copying */ compact?: boolean }) {
+}: InputHTMLAttributes<HTMLInputElement> & {
+  icon?: ReactNode
+  /** smaller, quieter: a value shown for copying */
+  compact?: boolean
+  /** a code typed in, centred and spaced: `big` a page's one field (a short code), `digits` a few digits */
+  code?: 'big' | 'digits'
+}) {
   const input = (
-    <input className={cn(field, 'h-10', icon && 'pl-8', compact && 'h-8 text-xs text-fg-muted sm:text-xs', className)} {...props} />
+    <input
+      className={cn(
+        field,
+        'h-10',
+        icon && 'pl-8',
+        compact && 'h-8 text-xs text-fg-muted sm:text-xs',
+        code && 'text-center font-mono tracking-widest',
+        code === 'big' && 'h-12 text-xl uppercase sm:text-xl',
+        code === 'digits' && 'text-lg tabular-nums sm:text-lg',
+        className,
+      )}
+      {...props}
+    />
   )
   if (!icon) return input
   return (

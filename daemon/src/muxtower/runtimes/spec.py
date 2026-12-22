@@ -239,6 +239,10 @@ class ApproveConfig(BaseModel):
     # Key that toggles a multi-select option when it differs from `confirm_key` (e.g. "Space" in TUIs where
     # `confirm_key` submits the question immediately without a separate Next/Submit row). None: `confirm_key` toggles.
     toggle_key: str | None = None
+    # Its dialogs pick an option by its number: a digit typed while one shows answers it (the app then sends the
+    # digits 1-9 as keys from the terminal view's empty message box, `Capabilities.digits_pick`). Off unless a
+    # runtime's dialogs were seen to work so: a digit that does something else there would answer wrongly.
+    digits_pick: bool = False
 
 
 class DenyConfig(BaseModel):

@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { BackLayer } from './back-stack'
 import { DialogResizeHandles, type DialogSize } from './dialog-resize'
 
 export const Dialog = DialogPrimitive.Root
@@ -36,7 +37,8 @@ export function returnTarget(): HTMLElement | null {
 }
 
 /** Bottom sheet on phones, centered dialog from `sm` up. Esc closes it, its edits dropped (a dialog keeps
- *  nothing it was not told to save), except while a list inside it is open: then only the list. */
+ *  nothing it was not told to save), except while a list inside it is open: then only the list. Back closes
+ *  it too (`back`), keeping the page under it. */
 export function DialogContent({
   className,
   style,
@@ -50,8 +52,12 @@ export function DialogContent({
   fill = false,
   fullscreen = false,
   resizable = false,
+  back = true,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
+  /** Back closes it (a layer of the back stack). False only for a dialog that is a page of its own, which
+   *  Back leaves as it leaves any page (the phone's Todo sheet). */
+  back?: boolean
   /** A list that runs edge to edge under the title (rows ruled across): no side padding around it, the list
    *  scrolling on its own, the sheet tall on a phone. */
   fill?: boolean
@@ -67,6 +73,7 @@ export function DialogContent({
   headerActions?: ReactNode
 }) {
   const [returnTo] = useState(returnTarget)
+  const closer = useRef<HTMLButtonElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [customSize, setCustomSize] = useState<DialogSize | null>(null)
   const [resizing, setResizing] = useState(false)
@@ -123,11 +130,16 @@ export function DialogContent({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {headerActions}
-            <DialogPrimitive.Close className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg" aria-label="Close">
+            <DialogPrimitive.Close
+              ref={closer}
+              className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"
+              aria-label="Close"
+            >
               <X className="size-5" />
             </DialogPrimitive.Close>
           </div>
         </div>
+        {back ? <BackLayer close={() => closer.current?.click()} /> : null}
         {fill ? (
           <div
             data-preview-scroll="true"

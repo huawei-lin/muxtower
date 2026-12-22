@@ -6,6 +6,7 @@ import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { PendingActionCard } from './pending-action-card'
 import { QuickApproval } from './quick-approval'
+import { promptArmed } from '@/test/prompt-armed'
 
 const held: PendingAction = {
   state: 'needs_permission',
@@ -175,4 +176,62 @@ it('a free-text async question with a note does not show the waiting-for-choices
   expect(screen.getByText('Which layer are you sweeping?')).toBeInTheDocument()
   expect(screen.getByText('Type your answer in the message box and send.')).toBeInTheDocument()
   expect(screen.queryByText(/Waiting for the choices/)).toBeNull()
+})
+
+describe('docked (headed, by number)', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const tool: PendingAction = {
+    state: 'needs_permission',
+    request_id: 'r1',
+    tool_name: 'Bash',
+    detail: 'npm test -- payments',
+    recommended: '1',
+    questions: [],
+    options: [
+      { key: '1', label: 'Yes' },
+      { key: '2', label: "Yes, and don't ask again for npm test commands" },
+      { key: '3', label: 'No, and tell Claude what to do differently' },
+    ],
+  }
+
+  it('numbers its options, and a digit from the page picks one; the line above names the tool, so it does not', async () => {
+    const picked: unknown[] = []
+    server.use(
+      http.post(`${DAEMON_URL}/v1/sessions/s1/approve`, async ({ request }) => {
+        picked.push(await request.json())
+        return HttpResponse.json({ session_id: 's1', state: 'busy', option: '2' })
+      }),
+      http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    )
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={tool} headed byNumber />
+      </Wrapper>,
+    )
+    expect(screen.queryByText('Bash')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Yes, and don't ask again/ }).getAttribute('aria-keyshortcuts')).toBe('2')
+    fireEvent.keyDown(document.body, { key: '2' }) // as it appears: meant for what was there before
+    promptArmed()
+    fireEvent.keyDown(document.body, { key: '4' }) // no fourth option
+    fireEvent.keyDown(document.body, { key: '2' })
+    await waitFor(() => expect(picked).toEqual([{ option: '2', expected: 'r1' }]))
+  })
+
+  it('without byNumber, a digit does nothing', () => {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    const approve = vi.fn()
+    server.use(http.post(`${DAEMON_URL}/v1/sessions/s1/approve`, () => (approve(), HttpResponse.json({}))))
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={tool} />
+      </Wrapper>,
+    )
+    expect(screen.getByText('Bash')).toBeInTheDocument()
+    promptArmed()
+    fireEvent.keyDown(document.body, { key: '1' })
+    expect(approve).not.toHaveBeenCalled()
+  })
 })

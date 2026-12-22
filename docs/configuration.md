@@ -2,19 +2,24 @@
 
 [README](../README.md) · [Install](install.md) · [Web app](web-app.md) · [More than one computer](multi-machine.md) · [Teams](teams.md) · [Agents](agents.md) · [Configuration](configuration.md) · [Security](security.md) · [Design](design.md)
 
-`~/.config/muxtower/config.toml`. Every key can also be set with an environment variable, and the common ones with `muxtower serve` flags.
+`~/.config/muxtower/config.toml`. Every key but LAN mode's (`lan`, `lan_networks`, `lan_name`: the file only, which a running daemon reads again when it changes) can also be set with an environment variable, and the common ones with `muxtower serve` flags.
 
 | key | env | default | |
 |---|---|---|---|
 | `name` | `MUXTOWER_NAME` | hostname | how the daemon appears in the app |
 | `host` / `port` | `MUXTOWER_HOST` / `MUXTOWER_PORT` | `127.0.0.1` / `8731` | listen address |
 | `public_url` | `MUXTOWER_PUBLIC_URL` | — | the HTTPS address devices use |
+| `lan` | file only | off | LAN mode (`muxtower expose lan`): `approved` (only `lan_networks`) or `private` (any private network); read again while the daemon runs |
+| `lan_networks` | file only | — | approved networks, `"<subnet> via <router> at <router's MAC>"` or `"<subnet> via none"` |
+| `lan_name` | file only | this machine's `.local` name | the name LAN pairing uses |
+| `extra_hosts` | — | — | fixed LAN listeners (private addresses, or `0.0.0.0`), bound at start |
 | `push_contact` | `MUXTOWER_PUSH_CONTACT` | `public_url` | who push services may contact about this daemon's notifications (`mailto:` or `https://`); iPhones get no notifications without one or an HTTPS `public_url` |
 | `cors.allowed_origins` | `MUXTOWER_CORS_ALLOWED_ORIGINS` | `["*"]` | restrict which app origins may call the API |
 | `adopt_sockets` | `MUXTOWER_ADOPT_SOCKETS` | `["default"]` | other tmux servers to scan for agents |
 | `tmux_socket` | `MUXTOWER_TMUX_SOCKET` | `muxtower` | tmux server for sessions muxtower starts |
 | `pairing.mode` | `MUXTOWER_PAIRING_MODE` | `device` | `shared`: every pairing hands out `pairing.shared_token` (for gates that must know each token) |
-| `trusted_proxies` | `MUXTOWER_TRUSTED_PROXIES` | loopback | CIDRs of reverse proxies whose `X-Forwarded-For` is believed (for per-client rate limits) |
+| `pairing.requests` | `MUXTOWER_PAIRING_REQUESTS` | `true` | pairing by request: a device that is not paired asks, a paired device allows it ([Security](security.md)); `false` leaves pairing codes only. A value that is not true or false turns it off, logged |
+| `trusted_proxies` | `MUXTOWER_TRUSTED_PROXIES` | loopback | CIDRs of reverse proxies whose `X-Forwarded-For` is believed (for per-client rate limits, and the addresses a security incident shows) |
 | `state_dir` | `MUXTOWER_STATE_DIR` | `~/.local/state/muxtower` | database, keys |
 | `serve_ui` | `MUXTOWER_SERVE_UI` | `true` | serve the web app at `/` (and the glasses app at `/g2/`) |
 | `cors.extra_headers` | — | `[]` | extra request headers apps may send, e.g. a gate's own credential header |
@@ -45,5 +50,7 @@
 | `notify.agent_started` | `MUXTOWER_NOTIFY_AGENT_STARTED` | `needs` | on the hub: the notifications of a session another session starts (MCP `start_session`), set once as it starts (its "⋯" menu changes it later; sessions started already keep theirs). `needs`: only when it needs you (an approval, a question, a plan, a trust prompt, a Claude Code dialog, an error), its finished turns marked read as they end, no "Done"; `all`: like any session; `off`: none, its turns marked read. The starter may ask for another (`start_session(notify=…)`). Sessions you start (the app, `muxtower run`, ⌘K, the API from a device, a trigger) are not touched |
 | `hub.headers` | — | `{}` | as a node: headers sent with every request to the hub, for a gate in front of it |
 | `hub.update` | — | `incompatible` | as a node: install the hub's version from PyPI and restart on it when the hub no longer speaks this one's protocol (`incompatible`), whenever the hub runs a later one (`always`), or never |
+
+`MUXTOWER_NO_SETUP=1` (environment only): `muxtower` never offers `muxtower setup` by itself (it offers it only at a terminal, on a machine with nothing set up, anyway).
 
 To run the daemon as a service, see [Install](install.md#run-it-as-a-service).

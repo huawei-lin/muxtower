@@ -4,6 +4,7 @@ import { createContext, useContext, useId, useRef, useState, type ComponentProps
 import { cn } from '@/lib/cn'
 import { ariaKeys, menuKeyChords } from '@/lib/shortcuts'
 import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { BackLayer } from './back-stack'
 import { look } from './intents'
 import { Truncated } from './truncated'
 
@@ -60,7 +61,7 @@ const shortcutOf = (e: KeyboardEvent<HTMLElement>) =>
 
 /** A menu's box: beside its trigger on a desktop, never past the screen (at most 20rem wide, as tall as
  *  the room there, scrolling inside), its items cut to one line; on a phone a sheet from the bottom, full
- *  width, over the page, scrolling inside, closed by a swipe down, Esc or a tap outside. An item's own key
+ *  width, over the page, scrolling inside, closed by a swipe down, Esc, Back or a tap outside. An item's own key
  *  picks it (`DropdownMenuItem shortcut`; the keys are shown on a desktop only). */
 export function DropdownMenuContent({
   className,
@@ -130,6 +131,8 @@ export function DropdownMenuContent({
           {...props}
         >
           {sheet ? <div aria-hidden className="mx-auto my-2 h-1 w-10 shrink-0 rounded-full bg-border" /> : null}
+          {/* A sheet over the page is a layer: Back closes it, as Esc does (mounted only while it is open). */}
+          {sheet ? <BackLayer close={close} /> : null}
           {children}
         </Menu.Content>
       </Menu.Portal>

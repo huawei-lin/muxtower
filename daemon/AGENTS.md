@@ -48,6 +48,17 @@ src/muxtower/
               client.py (join, reconnect), session.py (one open link), api.py (what the hub may do
               here), update.py (installing the hub's version from PyPI), store.py; protocol.py: the
               frames between them; routes.py
+  lan/        LAN mode (`muxtower expose lan`): scan.py reads this machine's networks (no new dependency), router.py the router's MAC
+              address or why it is unknown, identify.py asks for one again (commands only), commands.py runs what they read, plan.py
+              (pure) says which private addresses to serve, live.py adds and removes listeners on the running
+              uvicorn (`LanServer`), service.py is the loop (config file read again, fails closed, widening told),
+              hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only.
+              A router lookup here that can come back empty returns why (`Unknown`), never a silent None, and the CLI says it
+              with one next step (`router.py` `next_step`)
+  connection/ how a request reached the daemon, for display only (`GET /v1/connection`): registry.py (which headers mean
+              what, a table), classify.py (pure), serve_config.py (what this machine's Tailscale serves, pure), words.py;
+              service.py also turns Tailscale Funnel off. Nothing else may import it: a label is never an input to a
+              decision (`tests/test_connection_spoofing.py`)
   continuing/ Continue in terminal: a Remote Control session only (the Claude app's) archived on the account, read
               back so, then resumed (`claude --resume`) in a pane on its machine, here or on a node (asked
               `claude_conversation` for its transcript, whether a process still holds it, and whether the start would pass
@@ -97,6 +108,10 @@ src/muxtower/
               for command hooks (relay.py), the ingest endpoint
   notify/     Web Push (VAPID, subscriptions, dispatcher)
   auth/       device tokens, pairing, request/WS auth dependencies
+  security/   security incidents: failed credentials counted (tracker.py, in bounded memory, from middleware.py, the
+              outermost middleware), stored, audited and told (service.py; notices.py: one Todo item rewritten in
+              place, a push at open and each step; a node tells its hub, `security` link event); the history API
+              (routes.py: incidents, and the audit log's security actions, events.py)
   infra/      tmux adapter (subprocess, argv only), SQLite (one shared connection) + migrations, event bus, audit log,
               watchdog.py (logs a blocked event loop with the stack it is stuck in)
   system/     health, /v1/me
@@ -111,7 +126,8 @@ src/muxtower/
   config.py   settings (TOML + MUXTOWER_* env)
   app.py      FastAPI factory: routers, CORS, lifespan, static UI
   web.py      the bundled web app at /, and the glasses app at /g2/
-  cli/        the `muxtower` entry point and its subcommands
+  cli/        the `muxtower` entry point and its subcommands; setup/: `muxtower setup`, steps as data (steps.py), the
+              background service (systemd user unit / launchd agent) behind an allow-listed System port (system.py)
 ```
 
 Each domain folder keeps four roles in separate files: `routes.py` (parse, call service, shape response), `service.py` (logic; never imports FastAPI request/response or a concrete driver), `ports.py` (Protocols), and adapters (`repository.py` / `*_client.py`, the only code touching SQLite, tmux or the network). Services get their ports injected through FastAPI dependencies built in `app.py`; no module-level mutable state (no global `enabled` flags, no module-level caches), so tests can build an isolated app.
@@ -163,11 +179,14 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 
 ## Auth & security
 
-- No user accounts (see `../docs/design.md` → Auth). Every route except `GET /v1/health`, `POST /v1/pair/claim`, `POST /v1/nodes/claim` and the static UI requires a valid device token; hook routes require that session's hook token; `/v1/nodes/link` requires a node token, which opens nothing else.
+- No user accounts (see `../docs/design.md` → Auth). Every route except `GET /v1/health`, `POST /v1/pair/claim`, `POST /v1/pair/requests`, `POST /v1/pair/requests/status`, `POST /v1/nodes/claim` and the static UI requires a valid device token; hook routes require that session's hook token; `/v1/nodes/link` requires a node token, which opens nothing else.
 - CORS: `cors.allowed_origins` defaults to `*` (safe: bearer tokens only, `allow_credentials=False`); allowed request headers are `Authorization`, `Content-Type` and the opt-in `cors.extra_headers` (a gate's credential header). WebSocket accepts same-origin or listed `Origin`s (any by default).
 - Tokens accepted as `Authorization: Bearer`, WS subprotocol `bearer.<token>`, or `?access_token=` (never `?token=`, which gates count as a guess); the access log filter redacts it. Every 401 the daemon sends carries `X-Muxtower-Auth`, so clients can tell a revoked token from a gate in front.
-- Pairing claim is rate-limited and single-use; failed token checks are rate-limited per client IP.
-- Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API.
+- Pairing claim is rate-limited and single-use. Failed token checks are not rate-limited: a burst of them is told as one
+  incident (`security/`), and blocking is left to fail2ban or a gate in front. Code that answers 401/403 (or closes a
+  socket 4401/4403) marks what it was (`security/middleware.py` `mark`, or `Unauthorized(…, mark)`): which credential
+  was wrong, or why it is no guess; one left unmarked counts as `other` and is logged. A pairing request (`auth/requests.py`) is inert, kept in memory, and seen or decided only by a device (never the command's token: 409); its secrets travel in bodies only.
+- Never launch anything but a registered runtime binary (or the configured summarizer CLI); no shell strings from the API. One more fixed command may run for a device's request: `tailscale serve --bg --https=<port> <proxy>` (`connection/tailscale.py`, `POST /v1/connection/funnel/off`), its port and proxy taken from Tailscale's own state, never the request; it only narrows what is exposed. A device's token only: no MCP tool, not in `CLI_WRITES`.
 - Text muxtower types into a session for anyone but the owner (an agent's send_message, send_task or start_session, a
   trigger's, the Inbox's, a relay) is refused when a line of it would start with one of the session's runtime
   `shell_prefixes` (`!`): the agent would run it as a shell command, outside its tools (`sessions/shell_prefix.py`).

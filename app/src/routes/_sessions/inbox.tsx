@@ -62,7 +62,7 @@ function InboxPage() {
   if (phone)
     return (
       <Dialog open onOpenChange={(o) => o || void navigate({ to: '/' })}>
-        <DialogContent title="Todo" description={subtitle} fill>
+        <DialogContent title="Todo" description={subtitle} fill back={false}>
           <PhoneAdd />
           <CliConfirmations className="mx-4 mb-3" />
           <InboxView directory={directory} focus={item} />

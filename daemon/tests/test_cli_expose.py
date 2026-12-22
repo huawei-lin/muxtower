@@ -87,7 +87,6 @@ def test_lan_stacks_and_each_target_can_be_removed(
     fake = {"192.168.1.20": "br0", "fd00::1": "utun0", "10.0.0.2": "docker0"}
     monkeypatch.setattr("muxtower.cli.expose.lan_addresses", lambda: fake)
     monkeypatch.setattr(pair, "lan_addresses", lambda: fake)
-    monkeypatch.setattr("builtins.input", lambda _: "1")
 
     def run(*args: str, status: int = 0) -> str:
         with pytest.raises(SystemExit) as done:
@@ -95,8 +94,7 @@ def test_lan_stacks_and_each_target_can_be_removed(
         assert done.value.code == status
         return capsys.readouterr().out
 
-    menu = run("lan")
-    assert "1. 192.168.1.20 (br0)" in menu and "utun0" not in menu and "docker0" not in menu
+    assert "a fixed listener" in run("lan", "--ip", "192.168.1.20")
     run("lan", "--ip", "fd00::1")
     run("lan", "--ip", "0.0.0.0", status=1)  # noqa: S104
     assert expose(tailscale) == 0
@@ -132,9 +130,8 @@ def test_lan_replaces_unassigned_addresses_after_dhcp_change(
     file.write_text('extra_hosts = ["192.168.1.20", "fd00::1"]\n')
     monkeypatch.setenv("HOME", str(tailscale))
     monkeypatch.setattr("muxtower.cli.expose.lan_addresses", lambda: {"192.168.1.21": "en0"})
-    monkeypatch.setattr("builtins.input", lambda _: "1")
     settings = load_settings(config_file=file, env={}, overrides={"port": 8749, "state_dir": tailscale / "state"})
-    args = argparse.Namespace(via="lan", ip=None, off=False, all=False)
+    args = argparse.Namespace(via="lan", ip="192.168.1.21", off=False, all=False)
     assert cmd_expose(args, LocalDaemon(settings)) == 0
     assert file.read_text() == 'extra_hosts = ["192.168.1.21"]\n'
     output = capsys.readouterr().out
