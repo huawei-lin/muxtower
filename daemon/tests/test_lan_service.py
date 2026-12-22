@@ -172,6 +172,16 @@ async def test_uvicorn_without_what_it_needs_turns_lan_mode_off(world: World) ->
     assert world.server.listening == set()
 
 
+async def test_uvicorn_is_not_checked_until_lan_mode_is_on(world: World) -> None:
+    world.server.broken = True
+    lan = world.service()
+    await lan.tick()  # no config file, no mode
+    assert lan.warnings() is None and not world.server.closed
+    world.write('lan = "private"\n')
+    await lan.tick()
+    assert world.server.closed and "cannot follow the network" in (lan.warnings() or [""])[0]
+
+
 async def test_nothing_is_added_before_uvicorn_started(world: World) -> None:
     world.write('lan = "private"\n')
     world.server.started = False

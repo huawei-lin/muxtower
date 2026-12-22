@@ -122,13 +122,6 @@ class LanService:
         server = self.server
         if server is None or not server.ready or self._disabled:
             return
-        if not self._checked:
-            self._checked = True
-            try:
-                server.check()
-            except LiveUnavailable as exc:
-                self._disable(str(exc))
-                return
         config = await asyncio.to_thread(self._read_config)
         if self._told and self.inbox_changed is not None:
             self._told = False
@@ -146,6 +139,13 @@ class LanService:
             self._close_every()
             self._settle(notes, None)
             return
+        if not self._checked:  # only once LAN mode is on: an install without it hears nothing of uvicorn
+            self._checked = True
+            try:
+                server.check()
+            except LiveUnavailable as exc:
+                self._disable(str(exc))
+                return
         try:
             found = await asyncio.to_thread(self.ports.scan)
         except ScanError as exc:

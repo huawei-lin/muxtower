@@ -3,7 +3,7 @@
 uvicorn binds its sockets once, at startup. `LanServer.add` does for one more socket what uvicorn's own startup
 does for each (`loop.create_server` with its HTTP protocol), through attributes uvicorn has kept for years but
 does not promise (`config.http_protocol_class`, `server_state`, `lifespan.state`, `config.backlog`). They are
-checked when serving starts (`check`); if one is missing, LAN mode is off with a warning and the daemon serves on.
+checked once LAN mode is on (`check`); if one is missing, LAN mode is off with a warning and the daemon serves on.
 
 These listeners are this module's own (`_bound`), never in uvicorn's `servers`: uvicorn's startup resets that
 list after the lifespan starts. Nothing is added before uvicorn has started or once it is stopping. Its
