@@ -15,6 +15,8 @@ check:
 	python3 scripts/check-runtime-names.py --self-test
 	python3 scripts/check-daemon-writes.py
 	python3 scripts/check-daemon-writes.py --self-test
+	python3 scripts/check-screen-positions.py
+	python3 scripts/check-screen-positions.py --self-test
 	python3 -I scripts/homebrew/render.py --self-test
 	cd daemon && poetry run ruff check . && poetry run ruff format --check . && poetry run mypy src && poetry run pytest -q
 	cd daemon && poetry run python -I ../scripts/homebrew/newer.py --self-test

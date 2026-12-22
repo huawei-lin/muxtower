@@ -39,7 +39,7 @@ A file named for a shipped runtime **overlays** it: everything it leaves out is 
 name = "claude-code"
 
 [[rules]]                 # a shipped rule, by name: only the keys given change
-name = "working"
+name = "working-hint"
 pattern = 'esc\s+to\s+interrupt|Working…'
 
 [[rules]]                 # a new rule: added

@@ -88,7 +88,9 @@ class RuleConfig(BaseModel):
     state: AgentState
     pattern: str
     # Search only the screen's last lines (blank ones below the last text not counted); 0: all of it. For a
-    # sign that sits at the bottom, so the same words in the conversation above it do not count.
+    # sign that sits at the bottom, so the same words in the conversation above it do not count. Only the dialog rules
+    # from before `last_item` and `status_bar` still do, and an owner's file may: a draft or a status line of a few
+    # lines more pushes the sign out (`scripts/check-screen-positions.py` refuses it for a new shipped rule).
     last_lines: int = Field(default=0, ge=0)
     # Look only at what is above the input box (`RuntimeConfig.prompt`), while it shows: the end of the
     # conversation, for a sign that only counts as the last thing said (an error the agent ended on).

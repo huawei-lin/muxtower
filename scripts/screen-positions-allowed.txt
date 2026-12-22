@@ -1,0 +1,62 @@
+# Where a screen is still read by a number of lines: the file under daemon/src/muxtower, where in it, the form (count:
+# a setting; run: a pattern over a bounded run of lines; slice: the last lines in code), how often, and why, tab-separated.
+# Nothing is added for a new rule: say what its lines look like. scripts/check-screen-positions.py.
+infra/tmux.py	TmuxCli.started	slice	1	no screen: what a failed tmux command said
+mcp/service.py	McpTools.read_session	slice	1	how much of a screen an agent is shown, nothing is told from it
+runtimes/defaults/antigravity.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
+runtimes/defaults/antigravity.toml	rules:command.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/antigravity.toml	rules:command.pattern	run	1	how many choices the dialog has, no distance
+runtimes/defaults/antigravity.toml	rules:file-edit.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/antigravity.toml	rules:question.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/antigravity.toml	rules:question.pattern	run	1	how many choices the dialog has, no distance
+runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	the lines of one choice (its label, its description), no distance
+runtimes/defaults/antigravity.toml	rules:quota-limit.pattern	run	1	how many choices the dialog has, no distance
+runtimes/defaults/antigravity.toml	rules:sign-in.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/antigravity.toml	rules:tool-permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/antigravity.toml	rules:tool-permission.pattern	run	2	how many choices the dialog has, no distance
+runtimes/defaults/antigravity.toml	rules:workspace.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	context.tool	run	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	interaction.bottom_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:bypass-mode-confirm.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.pattern	run	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:dialog-footer.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:dialog-menu.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:first-start-login.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:first-start-theme.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:login-code.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:mcp-server-trust.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:peer-message.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:plan-review.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:question-multi-step.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:question.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:teach-auto-mode.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:teach-auto-mode.pattern	run	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:tool-permission-confirm.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:tool-permission-confirm.pattern	run	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:tool-permission-generic.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:tool-permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/claude-code.toml	rules:workspace-trust.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/codex.toml	context.detail	run	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/codex.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
+runtimes/defaults/codex.toml	rules:first-start-sign-in.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/defaults/codex.toml	submit.box	run	2	the box as the dialog rules tell a draft from a dialog: goes with them; what is typed is layout.typed
+runtimes/defaults/opencode.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
+runtimes/defaults/opencode.toml	rules:idle.last_lines	count	1	a sign of being idle, only while its link is down: moves with the dialog rules
+runtimes/defaults/opencode.toml	rules:permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
+runtimes/interaction.py	InteractionConfig.bottom_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	ContextConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	ContextConfig.tool_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	MenuConfig.search_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	RuleConfig.choice_lines	count	1	the lines of one choice (its label, its description), no distance
+runtimes/spec.py	RuleConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime._submit_match	slice	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime.context_of	slice	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime.parse_menu	slice	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime.queue_of	slice	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	RuntimeConfig.panel_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	RuntimeConfig.prompt_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	SendQueuedConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	SubmitConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
+sessions/claude_files.py	_continued_in	slice	1	no screen: the end of a transcript file

@@ -15,10 +15,15 @@ against the installed CLI and its documented interfaces.
 2. **Recognize screens.** Follow the ordered rules in `runtimes/defaults/codex.toml`.
    Capture a fresh prompt, work in progress, permission and trust dialogs, and a completed
    turn on an isolated tmux socket. Recreate their layout with fictional text in
-   `daemon/tests/screens.py`. Match the input box with `prompt`, restrict footer rules
-   with `last_lines`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`, and give a rule
-   about the last thing said or done (working, failed) `last_item`, never a number of lines: add its fixtures to
-   `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins. Read choices
+   `daemon/tests/screens.py`. Match the input box with `prompt`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`:
+   the line its input box opens with and, when it has one, the edge it ends with (`closing`). A rule about the last
+   thing said or done (working, failed) takes `last_item`, one about the bar under the box `status_bar`, never a number
+   of lines: `scripts/check-screen-positions.py` refuses a new one. Add its screens to
+   `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins.
+   Name an error's kind in `[errors]`, by the code or the words the agent gives (`runtimes/errors.py`). An error must
+   come from a hook, a log or a link too: a screen shows it only until a long draft or a small pane pushes it off. The
+   screen is all there is for Antigravity, for OpenCode without its link, and for any pane without hooks: there an error
+   off the screen is not seen, and the docs of a new runtime say so if it is one more. Read choices
    only through `Runtime.dialog_lines`. A trust dialog is always state `needs_trust`, and a
    shipped runtime never lists it in `auto_approve_states` (only an owner's own copy may). When structured state exists, screens are a fallback and cross-check.
 3. **Start and control a turn.** Follow `runtimes/defaults/codex.toml` for
