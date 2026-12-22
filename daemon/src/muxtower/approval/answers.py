@@ -172,7 +172,7 @@ class TerminalAnswers:
         None: not this question's list (all it offers shows, and its own words too where another offers the same,
         `alike`), or no such row, or two, or one that holds text already."""
         offered = [find(menu, o.label) for o in question.options]
-        if None in offered or (alike and _bare(question.question) not in _bare(self.read().replace("│", ""))):
+        if None in offered or (alike and not self._says(question, self.read())):
             return None
         rows = [
             i for i in range(len(menu.options))
@@ -223,41 +223,64 @@ class TerminalAnswers:
                     return _own_done(menu) is not None
         return False
 
-    def _gone(self, screen: str, rows: list[str], ticked: list[str]) -> bool:
-        """Whether no numbered row reads one of `rows` any more, nor one with a checkbox one of `ticked` (its first
-        line, when it wraps). An empty screen, or one whose input box cannot be told, says nothing: not gone."""
+    def _says(self, question: PendingQuestion, screen: str) -> bool:
+        """Whether the question's own words are on screen, wrapped as they may be."""
+        return _bare(question.question) in _bare(screen.replace("│", ""))
+
+    def _closed(self, screen: str) -> bool | None:
+        """Whether the input box is back, the dialog closed; None when the screen is empty or that cannot be told:
+        then nothing is gone."""
         lines = screen.rstrip().splitlines()
         box = self.runtime.box_at(lines)
-        if not lines or box is TIMED_OUT:
-            return False
-        if box is not None:
-            return True  # the input box is back: the dialog has closed
+        return None if not lines or box is TIMED_OUT else box is not None
 
-        def reads(line: str) -> bool:
-            row = _ROW.match(line)
-            if row is None:
+    def _typed_gone(self, question: PendingQuestion, text: str, screen: str, worded: bool) -> bool:
+        """Whether the question typed into has left the screen. Its own list is what counts: all it offers, and a row
+        of none of those that reads `text`. Another question may offer that very word. `worded`: its words were on
+        screen before the Enter, so without them it is gone (the next may offer the same and `text` too)."""
+        closed = self._closed(screen)
+        if closed is not False:
+            return closed is True
+        if worded and not self._says(question, screen):
+            return True
+        menu = self.runtime.parse_menu(screen)
+        if menu is not None:
+            offered = [find(menu, o.label) for o in question.options]
+            rows = [i for i in range(len(menu.options)) if i not in offered]
+            if None not in offered and any(_bare(self._label(question, menu, i)) == _bare(text) for i in rows):
                 return False
-            shown = _bare(row.group(2))
-            wanted = [_bare(label) for label in (rows + ticked if row.group(1) else rows)]
-            return any(label.startswith(shown) or shown.startswith(label) for label in wanted)
+        return not self._on_done(text, screen)
 
-        return not any(reads(line) for line in lines)
-
-    def _left(self, text: str) -> None:
+    def _left(self, question: PendingQuestion, text: str, worded: bool) -> None:
         """Waits until the question typed into is gone (the next, the review, or the dialog closed)."""
         before = self.shown
-        if self._settled(lambda screen, _: self._gone(screen, [text], [])) is False:
+        if self._settled(lambda screen, _: self._typed_gone(question, text, screen, worded)) is False:
             raise Conflict(NOT_SENT)
         self.shown = before  # the next step reads this same screen
 
-    def _review(self, only: PendingQuestion | None) -> Menu | None:
+    def _ticked_gone(self, question: PendingQuestion, screen: str, worded: bool) -> bool:
+        """Whether a multi-select asked alone has left the screen with no review: no row with a checkbox reads one of
+        its options any more (its first line, when it wraps; a short pane shows only some), nor any "Submit answers".
+        `worded` as in `_typed_gone`."""
+        closed = self._closed(screen)
+        if closed is not False:
+            return closed is True
+        rows = [row for line in screen.splitlines() if (row := _ROW.match(line)) is not None]
+        if any(_bare(row.group(2)) == _bare(SUBMIT) for row in rows):
+            return False  # a review not read as one
+        if worded and not self._says(question, screen):
+            return True
+        shown = [_bare(row.group(2)) for row in rows if row.group(1)]
+        return not any(_bare(o.label).startswith(line) for o in question.options for line in shown)
+
+    def _review(self, only: PendingQuestion | None, worded: bool) -> Menu | None:
         """The review's menu. `only`: the one question asked, a multi-select, which its Submit may answer at once
         (Claude Code 2.1.356) or bring to a review (older builds); None once it is gone without one."""
 
         def ready(screen: str, menu: Menu | None) -> bool:
             if menu is not None and find(menu, SUBMIT) is not None:
                 return True
-            return only is not None and self._gone(screen, [SUBMIT], [o.label for o in only.options])
+            return only is not None and self._ticked_gone(only, screen, worded)
 
         found = self._settled(ready)
         if found is False:
@@ -268,6 +291,7 @@ class TerminalAnswers:
         self, questions: list[PendingQuestion], answers: list[list[str]], typed: list[str | None] | None = None
     ) -> None:
         own = typed or [None] * len(questions)
+        worded = False  # the last question's own words showed before the Enter that answered it
         lists = [tuple(o.label for o in q.options) for q in questions]
         for number, (question, labels, text) in enumerate(zip(questions, answers, own, strict=True), 1):
             stuck = Conflict(f"could not answer question {number} on screen: finish it in the terminal")
@@ -282,6 +306,7 @@ class TerminalAnswers:
                 self._press(menu, find(menu, label) or 0)
             if text is not None:
                 menu = self._type(question, text, lists.count(lists[number - 1]) > 1, stuck)
+                worded = self._says(question, self.shown)
                 if not question.multi_select:
                     self._press(menu, menu.cursor)
                 else:  # Enter on its row would only move on: go to Next or Submit, look again, then one Enter
@@ -292,16 +317,17 @@ class TerminalAnswers:
                     if self._settled(lambda screen, _, text=text: self._on_done(text, screen)) is False:  # type: ignore[misc]
                         raise Conflict(NOT_SENT)
                     self.send([Step(key=self.runtime.config.approve.confirm_key)])
-                self._left(text)
+                self._left(question, text, worded)
             elif question.multi_select:  # the list's own row under its options: Next, or Submit
                 menu = self._menu(lambda m: done_at(m) is not None)
                 at = done_at(menu) if menu is not None else None
                 if menu is None or at is None:
                     raise stuck
+                worded = self._says(question, self.shown)
                 # A row read as its own choice; one joined to the option above it (an older reading) sits under it.
                 self._press(menu, at if _plain(menu.options[at].label) in DONE else at + 1)
         if len(questions) > 1 or questions[0].multi_select:  # a review; a single choice is done once picked
-            menu = self._review(questions[0] if len(questions) == 1 else None)
+            menu = self._review(questions[0] if len(questions) == 1 else None, worded)
             if menu is None:
                 return
             review = _bare(self.shown)

@@ -56,7 +56,8 @@ def questions_of(tool_input: Any) -> list[PendingQuestion]:
 
 def questions_id(questions: list[PendingQuestion]) -> str | None:
     """An id for a prompt whose agent gives none: its questions' own words, so the hooks that tell of one prompt
-    (PreToolUse, then PermissionRequest) agree, and an answer never goes to a prompt with other questions."""
+    (PreToolUse, then PermissionRequest) agree, and an answer never goes to a prompt with other questions.
+    The same questions asked twice get the same id: nothing in them tells the two apart."""
     if not questions:
         return None
     asked = [[q.question, q.multi_select, [o.label for o in q.options]] for q in questions]

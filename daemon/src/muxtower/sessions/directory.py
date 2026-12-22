@@ -20,7 +20,7 @@ from muxtower.approval.models import Answers, ApprovalResult, Typed
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
-from muxtower.errors import Conflict, InputDisabled, NotFound, NotSent, Unavailable
+from muxtower.errors import Conflict, InputDisabled, Invalid, NotFound, NotSent, Unavailable
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
@@ -1237,6 +1237,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None,
         typed: Typed | None = None,
     ) -> ApprovalResult:  # fmt: skip
+        if typed is not None and expected is None:  # wherever the session runs: words fit only what they answer
+            raise Invalid("a typed answer needs the request it is for (`expected`)")
         if (
             (answers is not None or typed is not None)
             and (starts := self.local.fresh_starts) is not None
@@ -1253,6 +1255,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             with self._input_lock(session_id):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
+                self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
                 return self.approvals.approve(session_id, option, answers=answers, typed=typed, expected=expected)
         state, picked = source.approve(session_id, option, answers, expected, typed)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
@@ -1371,5 +1374,6 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             with self._input_lock(session_id):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
+                self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
                 return self.approvals.deny(session_id)
         return ApprovalResult(session_id=session_id, state=source.deny(session_id, expected), option=None)

@@ -21,7 +21,7 @@ from muxtower.sources.opencode.link import LinkState
 from muxtower.sources.opencode.state import OpenCodeTracker
 from muxtower.terminal.models import ImageInput, SendInput
 from tests.fakes import FakeTmux
-from tests.test_linked_state import RUNTIME, _linker, created, permission, status
+from tests.test_linked_state import RUNTIME, _linker, created, ev, permission, status
 
 QUESTION = {
     "id": "que_1", "sessionID": "ses_a",
@@ -207,6 +207,21 @@ def test_approve_and_deny_go_to_the_server(linked_app: FastAPI, tmux: FakeTmux, 
     directory.deny(session_id)
     assert server.posts()[-1] == ("/permission/per_2/reply", {"reply": "reject"})
     assert _pane(tmux, session_id).sent == []  # nothing typed into the pane
+
+
+def test_the_owner_s_own_words_need_the_request_they_are_for(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    asked = ev("question.asked", **QUESTION)
+    session_id, _ = _up(linked_app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"), asked)
+    directory = linked_app.state.directory
+    with pytest.raises(Invalid, match="expected"):
+        directory.approve(session_id, None, [["A"], []], typed=[None, "fig"])
+    with pytest.raises(Conflict):
+        directory.approve(session_id, None, [["A"], []], expected="que_0", typed=[None, "fig"])
+    assert server.posts() == []
+    directory.approve(session_id, None, [["A"], []], expected="que_1", typed=[None, "fig"])
+    assert server.posts() == [("/question/que_1/reply", {"answers": [["A"], ["fig"]]})]
 
 
 def test_an_answer_found_gone_says_so_and_reads_the_server_again(

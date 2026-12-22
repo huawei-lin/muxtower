@@ -2,7 +2,8 @@
 with one Enter, or left there. The dialog is drawn as 2.1.356 draws it (seen in a throwaway pane; words made up)."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -376,11 +377,14 @@ def test_the_real_screens_read_as_drawn() -> None:
 
 def test_a_question_still_on_screen_is_not_taken_for_gone() -> None:
     answers = TerminalAnswers(CLAUDE, lambda: "", lambda _: None, lambda _: None)
-    on_submit = screens.ASK_ONE_MULTI_ON_SUBMIT
-    assert not answers._gone(on_submit, ["plum jam"], []) and not answers._gone(on_submit, [], ["Banana"])
-    assert not answers._gone(screens.ASK_ONE_LONG_TYPED, [LONG], [])
-    assert not answers._gone("", ["plum jam"], []) and not answers._gone("\n \n", ["plum jam"], [])  # unreadable
-    assert answers._gone(on_submit, ["fig"], ["Kiwi"])
+    on_submit, ticks = screens.ASK_ONE_MULTI_ON_SUBMIT, SNACK.model_copy(update={"multi_select": True})
+    for worded in (True, False):
+        assert not answers._typed_gone(ticks, "plum jam", on_submit, worded)
+        assert not answers._typed_gone(SNACK, LONG, screens.ASK_ONE_LONG_TYPED, worded)
+        assert not answers._ticked_gone(ticks, on_submit, worded)
+        for unreadable in ("", "\n \n"):
+            assert not answers._typed_gone(ticks, "plum jam", unreadable, worded)
+            assert not answers._ticked_gone(ticks, unreadable, worded)
     assert answers._on_done("plum jam", on_submit) and not answers._on_done("plum", on_submit)
     assert not answers._on_done("plum jam", screens.ASK_ONE_MULTI_TYPED)  # the cursor is not there yet
 
@@ -425,3 +429,94 @@ def test_a_lone_multi_select_followed_by_another_prompt_is_answered() -> None:
     dialog.after = "● Next.\n" + screens.ASK_ONE_SHORT  # no input box in between
     answer(dialog, [["Small"]], [None])
     assert dialog.sent == [["Small"]]
+
+
+NEXT = "And what comes after it?"
+
+
+@pytest.mark.parametrize(("text", "following"), [
+    ("No", ["No", "Yes"]), ("No", ["Not now", "Later"]), ("3", ["30 days", "60 days"]), ("Medium", ["Small", "Medium"]),
+    ("S", ["Small", "Large"]), ("medium", ["Apple", "Banana", "Cherry", "medium"]),
+])  # fmt: skip
+@pytest.mark.parametrize("multi", [False, True])
+def test_a_next_question_that_offers_the_typed_words_is_another_question(
+    text: str, following: list[str], multi: bool
+) -> None:
+    for first in (SNACK, SNACK.model_copy(update={"multi_select": True})):
+        dialog = Dialog([first, question(NEXT, "Next", following, multi)])
+        answer(dialog, [[], [following[0]]], [text, None])
+        assert dialog.done and dialog.sent == [[text], [following[0]]]
+
+
+def test_a_next_question_with_the_same_options_and_the_typed_one_is_another_question() -> None:
+    first, then = question("Tea?", "Tea", ["Yes", "No"]), question(NEXT, "Next", ["Yes", "No", "Maybe"])
+    dialog = Dialog([first, then])
+    answer(dialog, [[], ["Maybe"]], ["Maybe", None])
+    assert dialog.done and dialog.sent == [["Maybe"], ["Maybe"]]
+
+
+@pytest.mark.parametrize("last", [SNACK, SIZES])
+def test_words_the_review_s_own_choices_start_with_are_sent(last: PendingQuestion) -> None:
+    for text in ("Sub", "Submit answers", "C"):
+        dialog = Dialog([SNACK.model_copy(update={"question": "First?"}), last])
+        answer(dialog, [["Apple"], []], [None, text])
+        assert dialog.done and dialog.sent == [["Apple"], [text]]
+
+
+def test_a_lone_multi_select_followed_by_one_with_like_options_is_answered() -> None:
+    dialog = Dialog([SIZES])
+    dialog.after = screens.ASK_ONE_MULTI_TYPED.replace("Apple", "Small")
+    answer(dialog, [["Small"]], ["medium"])
+    assert dialog.sent == [["Small", "medium"]]
+
+
+@pytest.mark.parametrize("questions", [[SNACK, SIZES], [SIZES, SNACK]])
+def test_an_enter_not_taken_in_a_form_is_said_too(questions: list[PendingQuestion]) -> None:
+    dialog = Dialog(questions)
+    dialog.deaf = {"Enter"}
+    assert "not sent" in refused(dialog, ["fig", None], [[], [questions[1].options[0].label]])
+    assert dialog.keys.count("Enter") == 1
+
+
+def test_a_prompt_that_comes_up_before_the_input_lock_is_not_answered(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    made = client.post("/v1/sessions", json={"runtime": "claude", "cwd": str(tmp_path)}, headers=auth)
+    session = made.json()["id"]
+    pane = next(iter(tmux.panes.values()))
+    hook = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": session}
+    drink = question("Which drink?", "Drink", ["Tea", "Milk", "Water"])
+    shown = [Dialog([SNACK])]
+
+    def asks(q: PendingQuestion) -> None:
+        shown[0] = Dialog([q])
+        told = {"question": q.question, "header": q.header, "options": [{"label": o.label} for o in q.options]}
+        body = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [told]}}
+        assert client.post("/v1/hooks/claude-code", json=body, headers=hook).status_code == 200
+
+    monkeypatch.setattr(tmux, "capture", lambda *_, **__: shown[0].screen())
+    monkeypatch.setattr(tmux, "send_key", lambda _, key: shown[0].key(Step(key=key)))
+    monkeypatch.setattr(tmux, "send_text", lambda _, text: shown[0].write(text))
+    directory = app.state.directory
+    lock = directory._input_lock
+    came: list[int] = []
+
+    @contextmanager
+    def after_another(session_id: str) -> Iterator[None]:
+        came.append(1)
+        asks(drink)  # the prompt the owner saw is answered in the terminal, and the next comes up
+        with lock(session_id):
+            yield
+
+    for path, body in (
+        ("approve", {"option": "1"}), ("approve", {"answers": [["Apple"]]}),
+        ("approve", {"typed": ["fig"]}), ("deny", {}),
+    ):  # fmt: skip
+        monkeypatch.setattr(directory, "_input_lock", lock)
+        asks(SNACK)
+        seen = client.get(f"/v1/sessions/{session}", headers=auth).json()["pending"]["request_id"]
+        monkeypatch.setattr(directory, "_input_lock", after_another)
+        said = client.post(f"/v1/sessions/{session}/{path}", json={**body, "expected": seen}, headers=auth)
+        assert said.status_code == 409 and shown[0].keys == [], (path, body, said.text)
+    assert len(came) == 4
