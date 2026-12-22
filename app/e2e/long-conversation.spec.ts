@@ -240,3 +240,41 @@ test('a search leads to an early message: drawn, in view and outlined', async ({
   expect(outlined).toBe(true) // outlined for a moment
   expect(new Set(tops).size).toBe(1) // landed once: never moved
 })
+
+test('on a phone, scrolling up reads the earlier messages, up to the first, without moving what is read', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await openDemo(page, `?long=1000&paged#/d/demo/s/plan-launch`)
+  const log = page.getByRole('log', { name: 'Conversation' })
+  await expect(log.locator('[data-seq="1000"]')).toBeVisible()
+  await expect(log.locator('[data-seq="1"]')).toHaveCount(0)
+
+  // Two screens below the first item shown: nothing is read yet.
+  await page.waitForTimeout(500)
+  const height = await log.evaluate((el) => el.scrollHeight)
+  await log.evaluate((el) => (el.scrollTop = el.clientHeight * 2))
+  const before = await measuredPosition(log)
+  expect(await log.evaluate((el) => el.scrollHeight)).toBeLessThan(height * 1.5)
+  // Up to within a screen of it.
+  const moved = await log.evaluate((el) => {
+    const by = el.scrollTop - el.clientHeight * 0.9
+    el.scrollTop -= by
+    return by
+  })
+  await expect.poll(() => log.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height * 1.5)
+  // The message read stays where the reader's own scroll put it.
+  await expect.poll(async () => Math.abs((await topOf(log, before.seq)) - before.top - moved)).toBeLessThanOrEqual(4)
+  await expect(newMessages(page)).toHaveCount(0)
+
+  await expect
+    .poll(
+      async () => {
+        await log.evaluate((el) => (el.scrollTop = 0))
+        return log.locator('[data-seq="1"]').count()
+      },
+      { timeout: 20_000, intervals: [200] },
+    )
+    .toBe(1)
+  await expect(log.locator('[data-seq="1"]')).toBeInViewport()
+  await context.close()
+})

@@ -32,6 +32,9 @@ export function caughtUp(shown: ConversationItem[] | undefined, latest: Conversa
  *  it is read over HTTP. */
 export const threads = new Map<string, string | null>()
 
+/** Which run of numbers the seqs of each one shown are of (`Conversation.numbering`), by `daemonId/sessionId`. */
+export const numberings = new Map<string, string | null>()
+
 /** Whether a stream frame is from a conversation the agent started again (Claude Code's /clear: a new transcript,
  *  whose items have seqs of their own, from its start). By its `thread`, when the frame and the one shown name one;
  *  else (a daemon that names none, a source without threads) by an item not shown, older than the newest shown:

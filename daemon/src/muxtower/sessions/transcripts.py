@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -23,13 +24,14 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from muxtower.claude_conversation import ConversationBuilder, RawEvent
+from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
 from muxtower.sessions.transcript_reads import TAILS as TAILS
-from muxtower.sessions.transcript_reads import TranscriptReads
+from muxtower.sessions.transcript_reads import TranscriptReads, read_before
 
 logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
@@ -207,6 +209,28 @@ class Transcripts(TranscriptReads):
         return Conversation(
             session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering
         )
+
+    def earlier(self, session_id: str, path: str, before: int, limit: int, key: str | None) -> Conversation:
+        """The latest `limit` items before `before`, numbered as `conversation` numbers this transcript: what its
+        follower's tail does not reach, or has let go of. None left: none."""
+        kind = kind_of(key, path)
+        if kind.store is not None:
+            items = [i for i in kind.store(path).after(0, sys.maxsize) if i.seq < before][-limit:]
+            return Conversation(session_id=session_id, items=items, latest_seq=0,
+                                thread=kind.agent_id(path), numbering="stored")  # fmt: skip
+        with self._lock:
+            followed = self._followed.get(session_id)
+            if followed is None or followed.path != path or followed.key != key:
+                followed = self._followed[session_id] = _Followed(path, key)
+            self._read(followed)
+            start = followed.start
+        hidden = (kind.public and not kind.public(path)) or (kind.parent and kind.parent(path) is not None)
+        try:
+            items = [] if hidden else read_before(kind, path, start, before, limit)
+        except OSError as exc:
+            raise Unavailable("its conversation cannot be read") from exc
+        return Conversation(session_id=session_id, items=items, latest_seq=0, thread=thread_of(path),
+                            numbering=f"from-{start}" if start else None)  # fmt: skip
 
     def poll(self, paths: dict[str, str]) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops

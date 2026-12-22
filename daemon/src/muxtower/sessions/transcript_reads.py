@@ -3,10 +3,10 @@
 import json
 import os
 
-from muxtower.claude_conversation import SLOTS
+from muxtower.claude_conversation import SLOTS, ConversationBuilder
 from muxtower.errors import NotFound
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages, compatible, position
-from muxtower.sessions.models import Conversation, MediaSource
+from muxtower.sessions.models import Conversation, ConversationItem, MediaSource
 from muxtower.sessions.transcript_formats import TranscriptKind, kind_of
 
 # A first read takes the end of the transcript, growing until it holds enough of the conversation
@@ -15,6 +15,7 @@ TAILS = (4_000_000, 16_000_000, 64_000_000)
 INLINE_BATCH = 50  # lines read at a time looking for a tool's result
 INLINE_LINES = 5000  # how far after its call a tool's result is looked for
 WINDOW_BEFORE = 40  # lines read before a searched-for item: the tool calls it answers, if any
+EARLIER_BATCH = 8  # lines fed at a time up to `before`: few, so the items wanted are not trimmed away
 INLINE_BYTES = 160 * 1024 * 1024  # room for four 25 MiB images encoded in one result
 
 
@@ -66,6 +67,37 @@ def _located(kind: TranscriptKind, path: str, seq: int, index: int, identity: st
                     raise missing
                 return images[index][1]
     raise missing
+
+
+def read_before(kind: TranscriptKind, path: str, start: int, before: int, limit: int) -> list[ConversationItem]:
+    """The latest `limit` items before `before`, numbered as a read from byte `start` numbers them: read on from the
+    file's start, the lines ahead of `start` counting down to it."""
+    with kind.open(path) as f:
+        ahead, left = 0, start
+        while left > 0 and (chunk := f.read(min(left, 1 << 20))):
+            ahead += chunk.count(b"\n")
+            left -= len(chunk)
+    builder = kind.builder()
+    builder._seq = -ahead
+    if isinstance(builder, ConversationBuilder):  # it takes no event numbered at or before the last it saw
+        builder.latest_event_seq = -ahead
+    if isinstance(builder, LocatedImages):
+        builder.byte_offset = 0
+    with kind.open(path) as f:
+        batch: list[bytes] = []
+        passed = False
+        for raw in f:
+            if not raw.endswith(b"\n"):
+                break
+            batch.append(raw[:-1])
+            if len(batch) >= EARLIER_BATCH:
+                builder.feed_lines(batch)
+                batch = []
+                if passed:  # one batch past it: the results of the last calls before it are in
+                    break
+                passed = max(builder.items, default=before - 1) >= before
+        builder.feed_lines(batch)
+    return [builder.items[s] for s in sorted(builder.items) if s < before][-limit:]
 
 
 class TranscriptReads:

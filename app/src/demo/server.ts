@@ -24,7 +24,7 @@ import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
 import { marksRoute } from './vendor-marks'
 
 type Me = components['schemas']['Me']
-type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
+type Handler = (world: World, id: string, body: Record<string, unknown>, url: URL) => Response
 
 /** Projects whose team trust the demo's owner turned off. */
 const teamTrustOff = new Set<string>()
@@ -211,9 +211,13 @@ const SESSION_ROUTES: Record<string, Handler> = {
     sideChatOf(world, id).length = 0
     return empty()
   },
-  'GET conversation': (world, id) => {
-    const items = world.items(id)
-    return json({ session_id: id, items, latest_seq: items.at(-1)?.seq ?? 0 })
+  'GET conversation': (world, id, _, url) => {
+    const all = world.items(id)
+    const before = url.searchParams.get('before')
+    let items = before ? all.filter((item) => item.seq < Number(before)) : all
+    // `?paged`: only as many as asked for, as a daemon answers, so the earlier ones are read on the way up.
+    if (new URLSearchParams(location.search).has('paged')) items = items.slice(-Number(url.searchParams.get('limit') ?? 100))
+    return json({ session_id: id, items, latest_seq: all.at(-1)?.seq ?? 0 })
   },
   'POST approve': (world, id, body) => {
     // A held message has no default: Deliver or Deny is picked.
@@ -568,5 +572,5 @@ export async function respond(world: World, request: Request): Promise<Response>
   } catch {
     return refuse(422, 'not JSON')
   }
-  return fixed ? fixed(world, body, url) : handler!(world, decodeURIComponent(match![1]), body)
+  return fixed ? fixed(world, body, url) : handler!(world, decodeURIComponent(match![1]), body, url)
 }

@@ -20,6 +20,7 @@ from muxtower.approval.models import Answers, ApprovalResult
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
+from muxtower.claude_conversation import MAX_ITEMS
 from muxtower.errors import Conflict, InputDisabled, NotFound, NotSent, Unavailable
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
@@ -497,11 +498,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise NotFound("no token usage is read for this session")
         return self.token_detail(session, zone)
 
-    def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
+    def conversation(
+        self, session_id: str, after: int, limit: int, around: int | None = None, before: int | None = None
+    ) -> Conversation:
         """From the transcript of the Claude Code in the session's pane (the whole history, also for one that
         runs Remote Control), else from the session's source. `around`: the items from that seq on, read
-        where they are (a search led there): a transcript's, else as `after`."""
+        where they are (a search led there): a transcript's, else as `after`. `before`: the latest `limit` before
+        that seq, in the latest's numbering."""
         session = self.require(session_id, "conversation")
+        if before is not None:
+            return self._before(session, before, limit)
         if session.archived_at and self.archive_store:
             record = self.archive_store.record(session_id)
             if around is not None and record and record.transcript and self.transcripts:
@@ -535,6 +541,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if source := self.source_of(remote_id):
             return source.conversation(remote_id, after, limit).model_copy(update={"session_id": session_id})
         raise Conflict("this session has no conversation to read")
+
+    def _before(self, session: Session, before: int, limit: int) -> Conversation:
+        """Read further back in its transcript than the latest reach; where it has none, what is held of it."""
+        path = self._transcript_of(session)
+        if path is None and session.interrupted_at and self.source_of(session.id) is None:
+            path = self.interrupted_transcript(session.id) or self.stored_locator(session.id, session.runtime)
+        if path and self.transcripts:
+            key = self.local.transcript_key(session.runtime)
+            return self.transcripts.earlier(session.id, path, before, limit, key)
+        said = self.conversation(session.id, 0, MAX_ITEMS)
+        return said.model_copy(update={"items": [i for i in said.items if i.seq < before][-limit:]})
 
     def image(self, session_id: str, path: str) -> ImageFile:
         """An image its conversation shows, read here if the session runs here (`sessions/images.py`)."""

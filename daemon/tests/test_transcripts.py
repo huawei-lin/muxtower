@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -71,8 +72,6 @@ def test_a_pane_finds_its_transcript_through_the_process_file(tmp_path: Path) ->
 
 def test_a_full_screen_session_offers_its_transcript(app: FastAPI, client: TestClient, auth: dict[str, str],
                                                      tmux: FakeTmux, tmp_path: Path) -> None:  # fmt: skip
-    import dataclasses
-
     path = tmp_path / "t.jsonl"
     path.write_text(line("user", "hello") + line("assistant", "hi there"))
     pane = tmux.add_pane("default", "work", "claude")
@@ -273,3 +272,42 @@ def test_a_long_transcript_read_from_its_end_says_its_lines_are_numbered_from_th
     assert whole.numbering is None and same.numbering is None  # read on: numbered on
     assert again.items[-1].text == same.items[-1].text and again.latest_seq < same.latest_seq
     assert again.numbering and again.numbering.startswith("from-")
+
+
+def test_what_the_tail_does_not_reach_is_read_a_page_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scrolling up reads on to the conversation's first message, numbered as the latest are."""
+    monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
+    monkeypatch.setattr("muxtower.sessions.transcripts.FIRST_ITEMS", 5)
+    path = tmp_path / "s.jsonl"
+    said = [f"message {n} " + "x" * 200 for n in range(600)]  # more than a read holds, and than the items kept
+    path.write_text("".join(line("user" if n % 2 == 0 else "assistant", text) for n, text in enumerate(said)))
+    transcripts = Transcripts()
+    latest = transcripts.conversation("s1", str(path), 0, 200, "claude-jsonl")
+    assert latest.numbering and len(latest.items) < 200
+    items = list(latest.items)
+    while (page := transcripts.earlier("s1", str(path), items[0].seq, 50, "claude-jsonl")).items:
+        assert len(page.items) <= 50 and page.items[-1].seq < items[0].seq
+        assert page.numbering == latest.numbering and page.thread == latest.thread
+        items = page.items + items
+    assert [i.text for i in items] == said
+    assert len({i.seq for i in items}) == len(items) and items[0].seq < 0
+
+
+def test_the_route_reads_what_is_before(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    path = tmp_path / "t.jsonl"
+    path.write_text(line("user", "one") + line("assistant", "two") + line("user", "three"))
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.info = dataclasses.replace(pane.info, pid=4242, alternate=True)
+    pane.screen = screens.IDLE
+    app.state.monitor.processes = FakeProcesses({}, {4242: str(path)})
+    app.state.monitor.tick()
+    (session,) = client.get("/v1/sessions", headers=auth).json()
+    url = f"/v1/sessions/{session['id']}/conversation"
+    latest = client.get(url, headers=auth, params={"limit": 1}).json()["items"]
+    assert [i["text"] for i in latest] == ["three"]
+    before = client.get(url, headers=auth, params={"limit": 200, "before": latest[0]["seq"]}).json()["items"]
+    assert [i["text"] for i in before] == ["one", "two"]
+    assert client.get(url, headers=auth, params={"before": before[0]["seq"]}).json()["items"] == []
+    assert client.get(url, params={"before": 100}).status_code == 401
