@@ -5,10 +5,15 @@ import { QuestionForm, needsForm } from './question-form'
 import { promptArmed } from '@/test/prompt-armed'
 
 const fruit: PendingQuestion = {
-  question: 'Which fruits?', header: 'Fruit', multi_select: true,
+  question: 'Which fruits?', header: 'Fruit', multi_select: true, free_text: false,
   options: [{ label: 'Apple' }, { label: 'Banana' }, { label: 'Cherry', description: 'Dark red' }],
 } // prettier-ignore
-const size: PendingQuestion = { question: 'Which size?', multi_select: false, options: [{ label: 'Small' }, { label: 'Large' }] }
+const size: PendingQuestion = {
+  question: 'Which size?',
+  multi_select: false,
+  free_text: false,
+  options: [{ label: 'Small' }, { label: 'Large' }],
+}
 
 it('takes a form for several questions or several answers, not for a single choice', () => {
   expect(needsForm([fruit, size])).toBe(true)
@@ -19,7 +24,7 @@ it('takes a form for several questions or several answers, not for a single choi
 
 // One single-choice question with mockups (made-up content), as the agent's hook gives it.
 const highlight: PendingQuestion = {
-  question: 'How should the open session stand out?', header: 'Highlight', multi_select: false,
+  question: 'How should the open session stand out?', header: 'Highlight', multi_select: false, free_text: false,
   options: [
     { label: 'Accent bar + tint (Recommended)', description: 'A bar and a tint', preview: '┌────────────┐\n│ ▍● planner │\n│ ○ 天气 19h  │\n└────────────┘' },
     { label: 'Solid accent row', description: 'The whole row in the accent' },
@@ -132,5 +137,95 @@ describe('by number (the prompt in front)', () => {
     render(<QuestionForm questions={[highlight]} busy={false} onSubmit={submit} />)
     fireEvent.keyDown(document.body, { key: '1' })
     expect(submit).not.toHaveBeenCalled()
+  })
+})
+
+describe('an answer of the owner’s own', () => {
+  const own = (q: PendingQuestion): PendingQuestion => ({ ...q, free_text: true })
+  const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Your own answer' })
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+  const open = () => fireEvent.click(screen.getByText('Type your own answer'))
+
+  it('is offered last, only where the daemon can give it', () => {
+    const { rerender } = render(<QuestionForm questions={[size]} busy={false} onSubmit={() => {}} />)
+    expect(screen.queryByText('Type your own answer')).toBeNull()
+    rerender(<QuestionForm questions={[own(size)]} busy={false} onSubmit={() => {}} />)
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['1Small', '2Large', '3Type your own answer'])
+  })
+
+  it('a single choice: its own Send, or Enter, never the one that ends a composition', () => {
+    const submit = vi.fn()
+    render(<QuestionForm questions={[own(size)]} busy={false} onSubmit={submit} />)
+    open()
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+    expect(send.disabled).toBe(true)
+    type('   ')
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    type(' 中等大小 ')
+    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 })
+    expect(submit).not.toHaveBeenCalled()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(submit).toHaveBeenCalledWith([[]], ['中等大小'])
+    fireEvent.click(send)
+    expect(submit).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps its text over tabs, an update and a failed answer; picking an option instead leaves it out', () => {
+    const submit = vi.fn()
+    const form = (busy = false) => <QuestionForm questions={[own(size), own(fruit)]} busy={busy} onSubmit={submit} />
+    const { rerender } = render(form())
+    open()
+    type('medium')
+    fireEvent.keyDown(field(), { key: 'Enter' }) // on to the next tab
+    fireEvent.click(screen.getByRole('checkbox', { name: /Apple/ }))
+    open()
+    type('fig')
+    fireEvent.click(screen.getByRole('radio', { name: /Submit/ }))
+    expect(screen.getByText('medium')).toBeTruthy()
+    expect(screen.getByText('Apple, fig')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Submit answers/ }))
+    expect(submit).toHaveBeenLastCalledWith([[], ['Apple']], ['medium', 'fig'])
+    rerender(form(true))
+    rerender(form())
+    fireEvent.click(screen.getByRole('radio', { name: /Question 1/ }))
+    expect(field().value).toBe('medium')
+    fireEvent.click(screen.getByRole('radio', { name: /Small/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Submit/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Submit answers/ }))
+    expect(submit).toHaveBeenLastCalledWith([['Small'], ['Apple']], [null, 'fig'])
+  })
+
+  it('open and empty, it is no answer yet', () => {
+    render(<QuestionForm questions={[own(fruit)]} busy={false} onSubmit={() => {}} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Apple/ }))
+    open()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Submit answers/ }).disabled).toBe(true)
+    open() // unticked again
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Submit answers/ }).disabled).toBe(false)
+  })
+
+  it('a pasted line break is a space, and one too long says by how much', () => {
+    const submit = vi.fn()
+    render(<QuestionForm questions={[own(size)]} busy={false} onSubmit={submit} />)
+    open()
+    fireEvent.paste(field(), { clipboardData: { getData: () => 'two\r\nlines\tand a tab' } })
+    expect(field().value).toBe('two lines and a tab')
+    type('🍐'.repeat(500))
+    expect(screen.queryByText(/too long/)).toBeNull()
+    type('🍐'.repeat(503))
+    expect(screen.getByText('3 characters too long')).toBeTruthy()
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('its number opens it; digits and arrows typed in it stay there', async () => {
+    const submit = vi.fn()
+    render(<QuestionForm questions={[own(size), own(fruit)]} busy={false} byNumber onSubmit={submit} />)
+    await promptArmed()
+    fireEvent.keyDown(document.body, { key: '3' })
+    for (const key of ['1', 'ArrowRight']) fireEvent.keyDown(field(), { key })
+    expect(screen.getByRole('radio', { name: /Small/ }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('radio', { name: /Question 1/ }).getAttribute('aria-checked')).toBe('true')
   })
 })

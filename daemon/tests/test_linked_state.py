@@ -214,7 +214,11 @@ def test_two_requests_show_one_at_a_time() -> None:
     assert [(e.kind, e.request_id) for e in after] == [(K.QUESTION_ASKED, "que_2")]
     assert after[0].questions == [
         PendingQuestion(
-            question="Which?", header="Pick", multi_select=True, options=[QuestionOption(label="A", description="a")]
+            question="Which?",
+            header="Pick",
+            multi_select=True,
+            free_text=True,
+            options=[QuestionOption(label="A", description="a")],
         )
     ]
     assert kinds(t.event(ev("question.rejected", sessionID="ses_a", requestID="que_2"))) == [K.ANSWERED]

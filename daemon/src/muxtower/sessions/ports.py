@@ -227,10 +227,12 @@ class SessionSourcePort(Protocol):
     def get(self, session_id: str) -> Session: ...
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation: ...
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
-    ) -> tuple[AgentState, str]:
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None,
+        typed: list[str | None] | None = None,
+    ) -> tuple[AgentState, str]:  # fmt: skip
         """`expected`: the request the owner saw (`PendingAction.request_id`); a source that holds its own requests
-        answers only that one (else Conflict), one that does not may ignore it."""
+        answers only that one (else Conflict), one that does not may ignore it.
+        `typed`: the owner's own words per question; Invalid from a source that cannot give them."""
 
     def deny(self, session_id: str, expected: str | None = None) -> AgentState: ...
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None: ...

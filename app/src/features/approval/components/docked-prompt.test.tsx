@@ -3,7 +3,7 @@ import type { PendingAction } from '@/lib/api/types'
 import { keepsComposer, promptTitle } from './docked-prompt'
 
 const base: PendingAction = { state: 'needs_permission', tool_name: null, detail: null, recommended: null, questions: [], options: [] }
-const q = (header: string | null) => ({ question: 'Which?', header, multi_select: false, options: [{ label: 'A' }] })
+const q = (header: string | null) => ({ question: 'Which?', header, multi_select: false, free_text: false, options: [{ label: 'A' }] })
 
 it('says what a prompt asks in a few words, for its line', () => {
   expect(promptTitle({ ...base, tool_name: 'Bash' })).toBe('Allow Bash?')

@@ -1,5 +1,6 @@
 """Turning agent tool calls and long text into the short lines a phone or glasses can show."""
 
+import hashlib
 import json
 from typing import Any
 
@@ -51,3 +52,12 @@ def questions_of(tool_input: Any) -> list[PendingQuestion]:
                 multi_select=bool(q.get("multiSelect")), options=options,
             ))  # fmt: skip
     return found
+
+
+def questions_id(questions: list[PendingQuestion]) -> str | None:
+    """An id for a prompt whose agent gives none: its questions' own words, so the hooks that tell of one prompt
+    (PreToolUse, then PermissionRequest) agree, and an answer never goes to a prompt with other questions."""
+    if not questions:
+        return None
+    asked = [[q.question, q.multi_select, [o.label for o in q.options]] for q in questions]
+    return "q-" + hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()[:16]

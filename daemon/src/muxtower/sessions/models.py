@@ -107,7 +107,8 @@ class PendingAction(BaseModel):
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
     request_id: str | None = Field(
         default=None,
-        description="the agent's own id for this request, where it gives one (a linked server's): send it back as "
+        description="the id of this request, where it has one (a linked server's own, or one made of a "
+        "prompt's questions): send it back as "
         "`expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
     )
 

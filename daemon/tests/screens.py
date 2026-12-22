@@ -1504,3 +1504,95 @@ OLD_LIST_ABOVE_UNKNOWN_DIALOG = (
     + "\n"
     + UNKNOWN_DIALOG_STATUS
 )
+
+# Claude Code 2.1.355-2.1.356 asking one question, as captured live in a throwaway pane (words made up).
+# Its own words in the last row, wrapped at 60 columns: they take the place of "Type something else".
+ASK_ONE_LONG_TYPED = """\
+────────────────────────────────────────────────────────────
+  Ask · Snack
+
+  Which snack should the demo menu show?
+    1. Apple
+       A red one
+    2. Banana
+       A yellow one
+    3. Cherry
+       A small one
+  ❯ 4. 先给一碗切好的水果，再配一小杯酸奶；如果没有酸奶，
+       就换成温牛奶，不要加糖，也不要放在冰箱里太久。
+       Then a biscuit.
+
+  enter to submit · ctrl+g to edit in nano · esc to cancel
+"""
+# A multi-select: typing ticks the row; the cursor is still on it.
+ASK_ONE_MULTI_TYPED = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Snack
+
+  Which snack should the demo menu show?
+    1. [✔] Apple
+           A red one
+    2. [ ] Banana
+           A yellow one
+    3. [ ] Cherry
+           A small one
+  ❯ 4. [✔] plum jam
+       Submit
+
+  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in nano · esc to cancel
+"""
+# The cursor on its Submit, which answers it with no review.
+ASK_ONE_MULTI_ON_SUBMIT = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Snack
+
+  Which snack should the demo menu show?
+    1. [✔] Apple
+           A red one
+    2. [ ] Banana
+           A yellow one
+    3. [ ] Cherry
+           A small one
+    4. [✔] plum jam
+  ❯    Submit
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel
+"""
+# In a pane of 13 rows: the last choices are not drawn.
+ASK_ONE_SHORT = """\
+────────────────────────────────────────────────────────────
+  Ask · Snack
+
+  Which snack should the demo menu show?
+  ❯ 1. Apple
+       A red one
+  ↓ 2. Banana
+       A yellow one
+  +2 more options
+  ↑/↓ to navigate · enter to select · esc to cancel
+"""
+# The same, the cursor moved down to the free-text row: the first choices are not drawn.
+ASK_ONE_SHORT_ON_ROW = """\
+────────────────────────────────────────────────────────────
+  Ask · Snack
+
+  Which snack should the demo menu show?
+  ↑ 3. Cherry
+       A small one
+  ❯ 4. Type something else
+  +2 more options
+  enter to submit · ctrl+g to edit in nano · esc to cancel
+"""
+# Codex 0.177.3: "None of the above" is its own; Tab opens notes, sent with the choice the cursor is on.
+CODEX_QUESTION_NOTES = """\
+  Question 1/1 (1 unanswered)
+  Which snack should the demo menu show?
+
+    1. Apple              A red one
+    2. Banana             A yellow one
+  › 3. None of the above  Optionally, add details in notes (tab)
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  › fig jam
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  tab or esc to clear notes | enter to submit answer
+"""

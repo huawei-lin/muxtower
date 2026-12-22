@@ -201,8 +201,11 @@ class CodexSource:
         return (pending.state if pending else AgentState.IDLE), picked or refusal(request)
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
-    ) -> tuple[AgentState, str]:
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None,
+        typed: list[str | None] | None = None,
+    ) -> tuple[AgentState, str]:  # fmt: skip
+        if typed is not None:
+            raise Invalid("this session's questions take only the answers they offer")
         if answers is not None:
             raise Invalid("pick an option: a Codex question is answered one at a time")
         return self._request(session_id, option)

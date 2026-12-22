@@ -105,6 +105,28 @@ def test_a_question_s_answers_are_checked_before_anything_is_sent() -> None:
     assert server.posts()[-1] == ("/question/que_1/reject", None)
 
 
+def test_the_owner_s_own_words_join_their_question_s_answers() -> None:
+    server, actions = Server(), OpenCodeActions()
+    for custom in ({}, {"custom": True}):  # absent: it takes free text, given either way
+        server.questions = [{**QUESTION, "questions": [{"question": "Which?", "options": [{"label": "A"}], **custom}]}]
+        actions.approve(server, "que_1", None, [["fig jam"]])
+        actions.approve(server, "que_1", None, None, [" fig jam "])
+        assert [body for _, body in server.posts()[-2:]] == [{"answers": [["fig jam"]]}] * 2
+        for answers, typed in ([["A"]], ["fig"]), (None, ["a\nb"]), (None, ["fig", None]), ([[], []], ["fig"]):
+            with pytest.raises(Invalid):  # one answer only; one line; one entry a question
+                actions.approve(server, "que_1", None, answers, typed)
+    server.questions = [QUESTION]
+    sent = len(server.posts())
+    for answers, typed in ([["fig"], ["X"]], None), ([[], ["X"]], ["fig", None]):  # `custom` is false for the first
+        with pytest.raises(Invalid):
+            actions.approve(server, "que_1", None, answers, typed)
+    with pytest.raises(Invalid):
+        actions.approve(server, "per_1", None, None, ["fig"])
+    assert len(server.posts()) == sent
+    actions.approve(server, "que_1", None, [["A"], ["X"]], [None, "fig"])
+    assert server.posts()[-1] == ("/question/que_1/reply", {"answers": [["A"], ["X", "fig"]]})
+
+
 def test_a_request_gone_is_answered_elsewhere_and_nothing_is_sent() -> None:
     server, actions = Server(), OpenCodeActions()
     server.permissions = []

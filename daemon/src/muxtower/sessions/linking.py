@@ -267,13 +267,14 @@ class Linker:
         return linked, request
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None, expected: str | None = None
-    ) -> str | None:
+        self, session_id: str, option: str | None, answers: list[list[str]] | None, expected: str | None = None,
+        typed: list[str | None] | None = None,
+    ) -> str | None:  # fmt: skip
         """Blocking. Answers the request its session waits on (`expected`, when given), as the server lists it
         now; the option answered."""
         linked, request = self._request(session_id, expected)
         return self._answering(
-            session_id, linked, request, lambda c: linked.actions.approve(c, request, option, answers)
+            session_id, linked, request, lambda c: linked.actions.approve(c, request, option, answers, typed)
         )
 
     def deny(self, session_id: str, expected: str | None = None) -> None:

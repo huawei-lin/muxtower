@@ -750,6 +750,9 @@ class SessionService:
                 live.hook_transcript = event.remember(self.hook_files / f"{record.id}.events", live.hook_transcript)
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
+            if live.hook is not None and live.hook is not previous and runtime is not None:
+                for question in live.hook.questions:  # only where its row is known, to be typed into
+                    question.free_text = bool(runtime.free_text)
             errors = runtime.errors if runtime else None
             live.heard(event)
             live.failure = after_event(live.failure, event, errors, time.monotonic())

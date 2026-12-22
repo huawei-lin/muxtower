@@ -6,7 +6,7 @@ import threading
 from typing import Any
 
 from muxtower.claude_conversation import PendingRequest
-from muxtower.errors import Conflict, NotFound
+from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import ConversationItem, Session
 from muxtower.sources.remote_control import prompts
@@ -50,8 +50,11 @@ class RcActions:
             return request, rc.view
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
-    ) -> tuple[AgentState, str]:
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None,
+        typed: list[str | None] | None = None,
+    ) -> tuple[AgentState, str]:  # fmt: skip
+        if typed is not None:
+            raise Invalid("this session's questions take only the answers they offer")
         request, view = self._answerable(session_id)
         return prompts.approve(self.port, session_id, request, view, option, answers)
 

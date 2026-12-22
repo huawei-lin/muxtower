@@ -64,6 +64,9 @@ class PendingQuestion(BaseModel):
     question: str
     header: str | None = None
     multi_select: bool = Field(default=False, description="any number of its options may be picked")
+    free_text: bool = Field(
+        default=False, description="the owner may write an answer of their own (`Approve.typed`), where it can be given"
+    )
     options: list[QuestionOption]
 
 

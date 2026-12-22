@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, Square, SquareCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { AnsweredDot, OptionNumber } from '@/components/ui/prompt-sheet'
 import { Segmented } from '@/components/ui/segmented'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { useControlSize } from '@/lib/use-control-size'
 import { ink, look } from '@/components/ui/intents'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
+import { OwnAnswer, ownAnswer } from './own-answer'
 
 /** Whether a prompt's questions need a form: more than one, or one taking several answers. A single
  *  choice is one tap on its option instead. */
@@ -24,8 +25,9 @@ const SUBMIT_TAB = 'submit'
  * last tab that reviews the answers and submits them, as the agent's own form does; a single choice there
  * goes on to the next tab, and ← → step between tabs. Options with a mockup (`preview`) show the one pointed
  * at or focused (else the picked one, else the first) beside the list where there is room, under it on a
- * phone, as the agent's terminal does. Only the options offered can be sent: the agent's answer endpoint
- * takes their labels, so free text goes in the message box instead.
+ * phone, as the agent's terminal does. Where the daemon can give one (`free_text`), the last option is an answer
+ * of the owner's own (`OwnAnswer`): instead of a single choice's option, or beside a multi-select's. Its text is kept
+ * while the form shows: over tabs, a session update, an answer that failed.
  */
 export function QuestionForm({
   questions,
@@ -35,21 +37,36 @@ export function QuestionForm({
 }: {
   questions: PendingQuestion[]
   busy: boolean
-  onSubmit: (answers: string[][]) => void
+  onSubmit: (answers: string[][], typed?: (string | null)[]) => void
   byNumber?: boolean
 }) {
   const size = useControlSize()
   const [picked, setPicked] = useState<string[][]>(() => questions.map(() => []))
+  const [drafts, setDrafts] = useState<string[]>(() => questions.map(() => ''))
+  const [writing, setWriting] = useState<boolean[]>(() => questions.map(() => false))
   const [tab, setTab] = useState('0')
   const single = !needsForm(questions)
   const tabbed = questions.length > 1
   const index = tab === SUBMIT_TAB ? questions.length : Number(tab)
   const go = (to: number) => setTab(to >= questions.length ? SUBMIT_TAB : String(Math.max(0, to)))
-  const complete = picked.every((labels) => labels.length > 0)
+  const set = <T,>(all: T[], at: number, value: T) => all.map((v, i) => (i === at ? value : v))
+  // What the owner wrote, where their own answer is the one picked; null: none, or nothing that can be sent.
+  const own = questions.map((q, i) => (q.free_text && writing[i] ? ownAnswer(drafts[i]!) : null))
+  const answered = (i: number) => (writing[i] ? own[i] !== null : picked[i]!.length > 0)
+  const complete = questions.every((_, i) => answered(i))
+  const submit = (labels: string[][]) => (own.some((text) => text !== null) ? onSubmit(labels, own) : onSubmit(labels))
+
+  /** Opens the field of the owner's own answer: instead of a single choice's pick; a multi-select's again closes it. */
+  const write = (at: number) => {
+    const multi = questions[at]!.multi_select ?? false
+    setWriting((all) => set(all, at, multi ? !all[at] : true))
+    if (!multi) setPicked((all) => set(all, at, []))
+  }
 
   const pick = (at: number, label: string) => {
     if (single) return onSubmit([[label]])
     const multi = questions[at]!.multi_select ?? false
+    if (!multi) setWriting((all) => set(all, at, false))
     setPicked((all) =>
       all.map((labels, i) =>
         i !== at ? labels : multi ? (labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label]) : [label],
@@ -59,8 +76,13 @@ export function QuestionForm({
   }
   const current = index < questions.length ? questions[index] : undefined
   usePickByNumber(
-    current?.options.length ?? 0,
-    (n) => current && !busy && pick(index, current.options[n]!.label),
+    current ? current.options.length + (current.free_text ? 1 : 0) : 0,
+    (n) => {
+      if (!current || busy) return
+      const option = current.options[n]
+      if (option) pick(index, option.label)
+      else write(index)
+    },
     byNumber,
     tabbed ? (by) => go(index + by) : undefined,
   )
@@ -78,7 +100,7 @@ export function QuestionForm({
               value: String(i),
               label: (
                 <>
-                  <AnsweredDot on={picked[i]!.length > 0} />
+                  <AnsweredDot on={answered(i)} />
                   {q.header || `Question ${i + 1}`}
                 </>
               ),
@@ -95,6 +117,22 @@ export function QuestionForm({
           single={single}
           busy={busy}
           onPick={(label) => pick(index, label)}
+          own={
+            current.free_text ? (
+              <OwnAnswer
+                n={current.options.length + 1}
+                role={single ? undefined : current.multi_select ? 'checkbox' : 'radio'}
+                open={writing[index]!}
+                onOpen={() => write(index)}
+                value={drafts[index]!}
+                onChange={(text) => setDrafts((all) => set(all, index, text))}
+                busy={busy}
+                size={size}
+                onEnter={single ? () => submit([[]]) : tabbed ? () => go(index + 1) : undefined}
+                sends={single}
+              />
+            ) : null
+          }
           size={size}
         />
       ) : (
@@ -102,8 +140,8 @@ export function QuestionForm({
           {questions.map((q, i) => (
             <div key={`${i}-${q.question}`} className="flex flex-col gap-0.5">
               <dt className={ink.meta}>{q.header || q.question}</dt>
-              <dd className={picked[i]!.length ? ink.body : ink.noteWarning}>
-                {picked[i]!.length ? picked[i]!.join(', ') : 'Not answered yet'}
+              <dd className={cn('break-words', answered(i) ? ink.body : ink.noteWarning)}>
+                {answered(i) ? [...picked[i]!, ...(own[i] ? [own[i]] : [])].join(', ') : 'Not answered yet'}
               </dd>
             </div>
           ))}
@@ -123,7 +161,7 @@ export function QuestionForm({
         </div>
       ) : null}
       {!single && (!tabbed || !current) ? (
-        <Button variant="approve" size={size} className="self-start" disabled={busy || !complete} onClick={() => onSubmit(picked)}>
+        <Button variant="approve" size={size} className="self-start" disabled={busy || !complete} onClick={() => submit(picked)}>
           <Check /> Submit answers
         </Button>
       ) : null}
@@ -137,6 +175,7 @@ function Question({
   single,
   busy,
   onPick,
+  own,
   size,
 }: {
   question: PendingQuestion
@@ -144,6 +183,7 @@ function Question({
   single: boolean
   busy: boolean
   onPick: (label: string) => void
+  own: ReactNode
   size: 'sm' | 'md'
 }) {
   const [pointed, setPointed] = useState<number | null>(null)
@@ -187,6 +227,7 @@ function Question({
                 </Button>
               )
             })}
+            {own}
           </div>
           {previews ? (
             shown ? (

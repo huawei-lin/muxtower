@@ -161,7 +161,7 @@ def dialogs_of(runtime: str) -> dict[str, str]:
 def test_every_shipped_runtime_says_where_its_input_box_is() -> None:
     assert {n for n, r in RUNTIMES.items() if r.layout} == set(ECHO)
     found = {n: len(dialogs_of(n)) for n in ECHO}
-    assert found == {"codex": 9, "antigravity": 7, "opencode": 1, "claude-code": 35}  # a new fixture: counted here
+    assert found == {"codex": 10, "antigravity": 7, "opencode": 1, "claude-code": 40}  # a new fixture: counted here
 
 
 @pytest.mark.parametrize("runtime", ECHO)

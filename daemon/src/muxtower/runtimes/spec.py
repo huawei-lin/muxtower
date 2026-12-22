@@ -229,7 +229,12 @@ class MenuConfig(BaseModel):
     # submit row, "    Submit" under "  [✔] docs"). Without any, every deeper line continues the choice above.
     checkboxes: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
 
-    @field_validator("not_choices", "checkboxes")
+    # The row of a question's choices where the owner writes an answer of their own, while it is empty ("Type
+    # something else"): its whole label, after its number and checkbox. Text is typed with the cursor on it. None:
+    # this agent has no such row, and its questions offer none.
+    free_text: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
+
+    @field_validator("not_choices", "checkboxes", "free_text")
     @classmethod
     def anchored_patterns(cls, patterns: list[str]) -> list[str]:
         return [_anchored(p) for p in patterns]
@@ -902,6 +907,7 @@ class Runtime:
         self.context_detail = each("context.detail", context.detail)
         self.not_choices = each("menu.not_choices", config.menu.not_choices)
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
+        self.free_text = each("menu.free_text", config.menu.free_text)
         self.layout = Layout(config.name, config.layout) if config.layout else None
         self.layout_patterns = self.layout.patterns() if self.layout else []  # for what walks the patterns
         self.errors = Errors(config.name, config.errors)
@@ -1595,6 +1601,14 @@ class Runtime:
             if found is not None and found is not TIMED_OUT and found.end() > 0:
                 return found.end()
         return None
+
+    def is_free_text(self, label: str) -> bool:
+        """Whether `label` (without its checkbox) is, whole, the empty row for the owner's own answer."""
+        for pattern in self.free_text:
+            found = pattern.match(label)
+            if found is not None and found is not TIMED_OUT and found.end() == len(label):
+                return True
+        return False
 
     def _not_a_choice(self, text: str) -> bool:
         for pattern in self.not_choices:

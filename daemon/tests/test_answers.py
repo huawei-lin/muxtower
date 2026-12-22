@@ -19,6 +19,10 @@ SIZE = question("Which size?", ["Small", "Large"])
 RULE = "─" * 100
 
 
+def NO_WORDS(text: str) -> None:  # noqa: N802
+    raise AssertionError("nothing is typed for a label")
+
+
 class ClaudeCodeDialog:
     """AskUserQuestion as Claude Code draws it: a tab per question, a review, and a cursor moved by keys."""
 
@@ -92,7 +96,7 @@ def answer(dialog: ClaudeCodeDialog, answers: list[list[str]]) -> None:
         for step in steps:
             dialog.key(step)
 
-    TerminalAnswers(load_runtimes(None)["claude-code"], dialog.screen, send, sleep=lambda _: None).run(
+    TerminalAnswers(load_runtimes(None)["claude-code"], dialog.screen, send, NO_WORDS, sleep=lambda _: None).run(
         dialog.questions, answers
     )
 
@@ -116,7 +120,7 @@ def test_a_dialog_that_does_not_follow_is_left_to_the_terminal() -> None:
     dialog = ClaudeCodeDialog([FRUIT, SIZE])
     dialog.screen = lambda: "something else entirely"  # type: ignore[method-assign]
     with pytest.raises(Conflict, match="question 1"):
-        TerminalAnswers(load_runtimes(None)["claude-code"], dialog.screen, lambda _: None, sleep=lambda _: None,
+        TerminalAnswers(load_runtimes(None)["claude-code"], dialog.screen, lambda _: None, NO_WORDS, lambda _: None,
                         clock=iter(range(100)).__next__).run([FRUIT, SIZE], [["Apple"], ["Small"]])  # fmt: skip
 
 

@@ -19,16 +19,23 @@ export function useApprove(daemonId: string, sessionId: string, expected?: strin
   })
 }
 
-/** Answers every question of a multiple-choice prompt at once: the labels picked for each, in order. */
+/** An answer to a multiple-choice prompt: the labels picked for each question, in order, and the owner's own words
+ *  for those answered so (`typed`, null for the others; none at all: not sent, as an older daemon knows it not). */
+export interface Answer {
+  answers: string[][]
+  typed?: (string | null)[]
+}
+
+/** Answers every question of a multiple-choice prompt at once. */
 export function useAnswer(daemonId: string, sessionId: string, expected?: string | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (answers: string[][]) =>
+    mutationFn: async ({ answers, typed }: Answer) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
-          body: { option: null, answers, expected: expected ?? null },
+          body: { option: null, answers, ...(typed ? { typed } : {}), expected: expected ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),

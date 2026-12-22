@@ -298,6 +298,7 @@ def merge(
                 detail=(shown.classification.detail or hook.detail) if shown and kind else hook.detail,
                 options=options if shown else [],
                 questions=hook.questions,
+                request_id=hook.request_id,
                 kind=kind,
                 sender=shown.classification.sender if shown else None,
                 resets_at=shown.classification.resets_at if shown else None,

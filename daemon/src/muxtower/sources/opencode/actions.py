@@ -8,8 +8,9 @@ OpenCode's routes, from its `/doc` (1.18.30): `POST /permission/{id}/reply {repl
 
 from typing import Any
 
+from muxtower.approval.answers import check_typed
 from muxtower.errors import Conflict, Invalid, NotFound
-from muxtower.runtimes.models import Option
+from muxtower.runtimes.models import Option, PendingQuestion
 from muxtower.sources.opencode.ports import ServerPort
 from muxtower.terminal.models import ImageInput
 
@@ -36,19 +37,22 @@ class OpenCodeActions:
         raise Conflict(ANSWERED_ELSEWHERE)
 
     def approve(
-        self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None
-    ) -> str | None:
-        """Answers the request: a permission with `option` (once when none), a question with `answers`; the
-        option answered (None for answers)."""
+        self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None,
+        typed: list[str | None] | None = None,
+    ) -> str | None:  # fmt: skip
+        """Answers the request: a permission with `option` (once when none), a question with `answers` and the
+        owner's own words (`typed`, its custom answers); the option answered (None for answers)."""
         kind, request = self._pending(client, request_id)
         if kind == "permission":
-            if answers is not None:
+            if answers is not None or typed is not None:
                 raise Invalid("a permission request takes an option, not answers")
             picked = option or ONCE
             if picked not in (ONCE, ALWAYS, REJECT):
                 raise Invalid(f"no such option: {picked}")
             self._post(client, f"/permission/{request_id}/reply", {"reply": picked})
             return picked
+        if typed is not None:
+            answers = _with_typed(request, answers, typed)
         if answers is None:
             raise Invalid("a question takes answers")
         checked = _checked_answers(request, answers)
@@ -82,6 +86,20 @@ class OpenCodeActions:
             client.request("POST", path, body)
         except NotFound:
             raise Conflict(gone) from None
+
+
+def _with_typed(request: dict[str, Any], answers: list[list[str]] | None, typed: list[str | None]) -> list[list[str]]:
+    """The answers with the owner's own words in their question's list: OpenCode takes both the same way."""
+    asked = [q for q in request.get("questions") or [] if isinstance(q, dict)]
+    questions = [
+        PendingQuestion(question=str(q.get("question") or ""), options=[], free_text=q.get("custom") is not False)
+        for q in asked
+    ]
+    own = check_typed(questions, typed)
+    picked = answers if answers is not None else [[] for _ in own]
+    if len(picked) != len(own):
+        raise Invalid(f"{len(own)} question(s), {len(picked)} answer(s)")
+    return [[*labels, *([text] if text is not None else [])] for labels, text in zip(picked, own, strict=True)]
 
 
 def _checked_answers(request: dict[str, Any], answers: list[list[str]]) -> list[list[str]]:

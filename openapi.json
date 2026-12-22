@@ -286,6 +286,28 @@
             ],
             "description": "option key to pick; default per runtime rules",
             "title": "Option"
+          },
+          "typed": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a prompt with `questions`: the owner's own answer to each question that takes one (`free_text`), in order, null for none; with `answers` (a single choice takes one or the other) and `expected`, which it needs. One line, never a label: a label goes in `answers`",
+            "title": "Typed"
           }
         },
         "title": "Approve",
@@ -4778,7 +4800,7 @@
                 "type": "null"
               }
             ],
-            "description": "the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+            "description": "the id of this request, where it has one (a linked server's own, or one made of a prompt's questions): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
             "title": "Request Id"
           },
           "resets_at": {
@@ -4842,6 +4864,12 @@
       "PendingQuestion": {
         "description": "One question of an agent's multiple-choice prompt (Claude Code's AskUserQuestion), all of whose\nquestions are answered together (`Approve.answers`).",
         "properties": {
+          "free_text": {
+            "default": false,
+            "description": "the owner may write an answer of their own (`Approve.typed`), where it can be given",
+            "title": "Free Text",
+            "type": "boolean"
+          },
           "header": {
             "anyOf": [
               {

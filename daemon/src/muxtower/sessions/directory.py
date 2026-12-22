@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from muxtower.agents.home import AgentHome
 from muxtower.agents.processes import AgentProcesses
-from muxtower.approval.models import Answers, ApprovalResult
+from muxtower.approval.models import Answers, ApprovalResult, Typed
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
@@ -1234,22 +1234,27 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict(ANSWERED_ELSEWHERE)
 
     def approve(
-        self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None
-    ) -> ApprovalResult:
-        if answers is not None and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
+        self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None,
+        typed: Typed | None = None,
+    ) -> ApprovalResult:  # fmt: skip
+        if (
+            (answers is not None or typed is not None)
+            and (starts := self.local.fresh_starts) is not None
+            and starts.phase(session_id)
+        ):
             raise Conflict(UNDER_WAY)  # answers may hold words typed in; a choice is a key in its dialog, let through
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
             # Its server holds the request: answered there, as it lists it now (gone, or another: Conflict).
-            picked = linker.approve(session_id, option, answers, expected)
+            picked = linker.approve(session_id, option, answers, expected, typed)
             return ApprovalResult(session_id=session_id, state=AgentState.BUSY, option=picked)
         self._expecting(session_id, expected)
         if source is None:
             with self._input_lock(session_id):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
-                return self.approvals.approve(session_id, option, answers=answers)
-        state, picked = source.approve(session_id, option, answers, expected)
+                return self.approvals.approve(session_id, option, answers=answers, typed=typed, expected=expected)
+        state, picked = source.approve(session_id, option, answers, expected, typed)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
 
     def fresh_start(

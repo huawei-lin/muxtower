@@ -409,6 +409,12 @@ def _question(p: dict[str, Any]) -> Asked | None:
         ]
         header = _str(q.get("header"))
         questions.append(
-            PendingQuestion(question=text, header=header, multi_select=bool(q.get("multiple")), options=options)
+            PendingQuestion(
+                question=text,
+                header=header,
+                multi_select=bool(q.get("multiple")),
+                options=options,
+                free_text=q.get("custom") is not False,
+            )  # fmt: skip
         )
     return Asked(sid, LinkedEvent(LinkedKind.QUESTION_ASKED, request_id=request, questions=questions))

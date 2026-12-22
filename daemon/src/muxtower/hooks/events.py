@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from muxtower.agent_text import describe_tool_input, questions_of, truncate
+from muxtower.agent_text import describe_tool_input, questions_id, questions_of, truncate
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
@@ -73,6 +73,7 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     if name in ("PreToolUse", "PermissionRequest") and event.tool_name in asking.questions:
         asked = state(AgentState.NEEDS_ANSWER, event.tool_name, describe_tool_input(event.tool_input))
         asked.questions = questions_of(event.tool_input)
+        asked.request_id = questions_id(asked.questions)
         return asked
     if name == "PermissionRequest" and event.tool_name in asking.plans:
         return state(AgentState.PLAN_REVIEW, event.tool_name, describe_tool_input(event.tool_input))

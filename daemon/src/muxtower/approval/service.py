@@ -5,7 +5,7 @@ import os
 import time
 from collections.abc import Callable
 
-from muxtower.approval.answers import TerminalAnswers, check_answers
+from muxtower.approval.answers import TerminalAnswers, check_answers, check_typed
 from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
@@ -15,6 +15,7 @@ from muxtower.sessions.models import StateSource
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
+from muxtower.terminal.as_sent import PASTE_SECONDS, is_pasted
 from muxtower.terminal.ports import PaneRef, TmuxPort
 
 logger = logging.getLogger("muxtower.approval")
@@ -127,6 +128,8 @@ class ApprovalService:
         answers: list[list[str]] | None = None,
         team_folder: str | None = None,
         team_wide: bool = True,
+        typed: list[str | None] | None = None,
+        expected: str | None = None,
     ) -> ApprovalResult:
         """`team_folder`: team trust answers (`teamtrust/`), only the workspace dialog naming that folder;
         `team_wide`: what it compared covers the whole repository (else only a dialog about the folder alone)."""
@@ -136,15 +139,31 @@ class ApprovalService:
             option = self._team_folder(record, runtime, screen, team_folder, team_wide)
         if screen.classification.takes_text:
             raise Conflict("the dialog takes a typed answer")
-        if answers is not None:
+        if answers is not None or typed is not None:
             hook = self.sessions.live_of(record.id).hook
             questions = hook.questions if hook else []
-            picked = check_answers(questions, answers)
+            if typed is not None:
+                if expected is None:
+                    raise Invalid("a typed answer needs the request it is for (`expected`)")
+                if hook is None or hook.request_id != expected:  # looked at again here, under the input lock
+                    raise Conflict("another prompt waits now: look at it again")
+                typed = check_typed(questions, typed)
+            picked = check_answers(questions, answers or [[] for _ in questions], typed)
 
             def read() -> str:
                 return self.sessions.tmux.capture(record.pane) or ""
 
-            TerminalAnswers(runtime, read, lambda steps: self._send(record, steps)).run(questions, picked)
+            def write(text: str) -> None:
+                if self.guarded(record):
+                    raise Conflict(note_of(self.sessions.live_of(record.id)))
+                if is_pasted(text):
+                    self.sessions.tmux.paste(record.pane, text)
+                    time.sleep(PASTE_SECONDS)
+                else:
+                    self.sessions.tmux.send_text(record.pane, text)
+
+            answering = TerminalAnswers(runtime, read, lambda steps: self._send(record, steps), write)
+            answering.run(questions, picked, typed)
             return ApprovalResult(session_id=session_id, state=state, option="answers")
         menu = screen.classification.menu
         if menu is None and screen.classification.rule != INTERACTION_RULE:

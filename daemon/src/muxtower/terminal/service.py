@@ -8,7 +8,7 @@ from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
-from muxtower.terminal.as_sent import as_sent
+from muxtower.terminal.as_sent import PASTE_SECONDS, as_sent, is_pasted
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.submit import SubmitChecks
@@ -19,18 +19,8 @@ MAX_HISTORY = 5000
 MIN_ROWS = 40
 
 
-PASTE_SECONDS = 0.3  # for the agent to take a paste in before what follows
-TYPE_UP_TO = 200  # characters of a single printable ASCII line typed as keys; other text is pasted
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
 logger = logging.getLogger("muxtower.terminal")
-
-
-def _is_pasted(text: str) -> bool:
-    """Whether `text` (`as_sent`) goes as one bracketed paste, not as key presses: the one place that decides it.
-    Typed, a new line is an Enter (Claude Code kept only the last lines of a long message), a tab completes, and a
-    character macOS types with Option (“ is Option+[, ‘ Option+], µ Option+m) is taken by some agents for that
-    Alt shortcut, and the letters after it for keys of the panel it opened."""
-    return len(text) > TYPE_UP_TO or not (text.isascii() and text.isprintable())
 
 
 class TerminalService:
@@ -65,7 +55,7 @@ class TerminalService:
             self._box_empty(record, push)
         if body.text is not None:
             text = as_sent(self._words(record, body, bool(files)))
-            pasted = _is_pasted(text)
+            pasted = is_pasted(text)
             if body.enter and body.dialog_rule is None:
                 # Known as muxtower's own before a key of it goes in, whatever fails on the way.
                 checked = self.submits.expect(

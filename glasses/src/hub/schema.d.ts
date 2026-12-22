@@ -2751,6 +2751,11 @@ export interface components {
              * @description option key to pick; default per runtime rules
              */
             option?: string | null;
+            /**
+             * Typed
+             * @description for a prompt with `questions`: the owner's own answer to each question that takes one (`free_text`), in order, null for none; with `answers` (a single choice takes one or the other) and `expected`, which it needs. One line, never a label: a label goes in `answers`
+             */
+            typed?: (string | null)[] | null;
         };
         /** ApproveTrigger */
         ApproveTrigger: {
@@ -4872,7 +4877,7 @@ export interface components {
             recommended?: string | null;
             /**
              * Request Id
-             * @description the agent's own id for this request, where it gives one (a linked server's): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
+             * @description the id of this request, where it has one (a linked server's own, or one made of a prompt's questions): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
              */
             request_id?: string | null;
             /**
@@ -4900,6 +4905,12 @@ export interface components {
          *     questions are answered together (`Approve.answers`).
          */
         PendingQuestion: {
+            /**
+             * Free Text
+             * @description the owner may write an answer of their own (`Approve.typed`), where it can be given
+             * @default false
+             */
+            free_text: boolean;
             /** Header */
             header?: string | null;
             /**

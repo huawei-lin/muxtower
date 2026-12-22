@@ -65,6 +65,20 @@ for (const [width, touch] of [
       await page.close()
     })
 
+    test('an answer of the owner’s own: its field opens in the sheet, in view, and sends from there', async ({ browser }) => {
+      const { page, sheet } = await start(browser, width, touch, 'single')
+      await sheet.getByRole('button', { name: /Type your own answer/ }).click()
+      const field = sheet.getByRole('textbox', { name: 'Your own answer' })
+      await expect(field).toBeFocused()
+      await expect(field).toBeInViewport({ ratio: 1 })
+      await field.fill('Only for timeouts, 只重试一次')
+      await expect(sheet.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
+      await noOverflow(page, sheet)
+      await field.press('Enter')
+      await expect(sheet).toBeHidden()
+      await page.close()
+    })
+
     test('the terminal view: no sheet, a line saying it waits, the key pad open', async ({ browser }) => {
       const { page } = await start(browser, width, touch, 'permission')
       await page.getByRole('radio', { name: /^Terminal/ }).click()

@@ -126,7 +126,8 @@ class NodeApi:
             case "resolve_held_input":
                 d.resolve_held(sid, str(params.get("input_id", "")), type_now=params.get("type_now") is True)
             case "approve":
-                return _json(d.approve(sid, params.get("option"), params.get("answers"), params.get("expected")))
+                option, answers, expected = params.get("option"), params.get("answers"), params.get("expected")
+                return _json(d.approve(sid, option, answers, expected, params.get("typed")))
             case "deny":
                 return _json(d.deny(sid, params.get("expected")))
             case "interrupt":  # protocol 6

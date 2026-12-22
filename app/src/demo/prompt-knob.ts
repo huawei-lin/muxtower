@@ -32,6 +32,7 @@ const PROMPTS: Record<string, PendingAction> = {
         header: 'Retry policy',
         question: 'How should a failed charge be retried? 支付失败后应该怎样重试？',
         multi_select: false,
+        free_text: true,
         options: [
           OPTION(
             'Exponential backoff (recommended)',
@@ -54,6 +55,7 @@ const PROMPTS: Record<string, PendingAction> = {
         header: 'Test scope',
         question: 'Which suites should run before the commit? 提交前要跑哪些测试？',
         multi_select: true,
+        free_text: true,
         options: [
           OPTION('Payments unit tests', '42 tests, about 8 s.'),
           OPTION('Refund integration tests', 'Needs the local database; about 40 s. 需要本地数据库。'),
@@ -77,6 +79,7 @@ const PROMPTS: Record<string, PendingAction> = {
         header: 'Retry policy',
         question: 'How should a failed charge be retried?',
         multi_select: false,
+        free_text: true,
         options: [
           OPTION('Exponential backoff', 'Retry up to 3 times, waiting 200, 400 and 800 ms.'),
           OPTION('Fixed delay', 'Retry up to 3 times, 500 ms apart.'),
@@ -87,6 +90,7 @@ const PROMPTS: Record<string, PendingAction> = {
         header: '幂等键',
         question: 'Where should the idempotency key come from? 幂等键从哪里生成？',
         multi_select: false,
+        free_text: true,
         options: [
           OPTION(
             'The order id plus attempt group',
@@ -99,6 +103,7 @@ const PROMPTS: Record<string, PendingAction> = {
         header: 'Tests',
         question: 'Which suites should run before the commit?',
         multi_select: true,
+        free_text: true,
         options: [
           OPTION('Payments unit tests', '42 tests, about 8 s.'),
           OPTION('Refund integration tests', 'Needs the local database; about 40 s.'),

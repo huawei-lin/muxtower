@@ -230,14 +230,17 @@ class NodeSource(PaneInputSource):
         return Screen.model_validate(result).model_copy(update={"session_id": session_id})
 
     def approve(
-        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None
-    ) -> tuple[AgentState, str]:
+        self, session_id: str, option: str | None, answers: list[list[str]] | None = None, expected: str | None = None,
+        typed: list[str | None] | None = None,
+    ) -> tuple[AgentState, str]:  # fmt: skip
         """`expected` goes to its node, which answers only that request (a node before it ignores it)."""
         params: dict[str, object] = {"option": option}
         if answers is not None:
             params["answers"] = answers
         if expected is not None:
             params["expected"] = expected
+        if typed is not None:  # only where the node said `free_text`: one before it would drop these words
+            params["typed"] = typed
         result = ApprovalResult.model_validate(self._call(session_id, "approve", params))
         return result.state, result.option or ""
 

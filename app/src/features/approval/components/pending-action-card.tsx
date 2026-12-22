@@ -72,7 +72,13 @@ export function PendingActionCard({
           {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
         </p>
       ) : pending.questions?.length ? (
-        <QuestionForm questions={pending.questions!} busy={busy} byNumber={byNumber} onSubmit={(answers) => answer.mutate(answers)} />
+        <QuestionForm
+          key={pending.request_id} // another prompt never gets this one's draft
+          questions={pending.questions!}
+          busy={busy}
+          byNumber={byNumber}
+          onSubmit={(answers, typed) => answer.mutate({ answers, typed })}
+        />
       ) : options.length ? (
         <div className="flex flex-col gap-2">
           {options.map((option, n) => {

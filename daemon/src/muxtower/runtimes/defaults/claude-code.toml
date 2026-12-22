@@ -433,6 +433,10 @@ cursor = "❯"
 # is the list's own row (a multi-select's "Enable selected"), not a wrapped label.
 checkboxes = ['\[[ xX✔✓]\][ \t]+', '[◯◉☐☒☑][ \t]+']
 
+# AskUserQuestion's last choice, while it is empty (2.1.353-2.1.356; "Type something." in older builds and beside
+# previews): with the cursor on it, what is typed takes its place.
+free_text = ['Type something(?: else)?\.?']
+
 [approve]
 # Options are chosen by label, then selected with the arrow keys and confirmed with Enter.
 default = ['^Yes\b']

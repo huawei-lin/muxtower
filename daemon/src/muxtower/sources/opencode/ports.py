@@ -111,8 +111,9 @@ class LinkedActions(Protocol):
     """What muxtower does on a linked server (each call given a client made after the owner check)."""
 
     def approve(
-        self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None
-    ) -> str | None:
+        self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None,
+        typed: list[str | None] | None = None,
+    ) -> str | None:  # fmt: skip
         """Answers the request as the server lists it now; the option answered (None: answers). Conflict when it
         is gone."""
         ...
