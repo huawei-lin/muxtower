@@ -63,6 +63,7 @@ async def test_unknown_without_a_switch_and_announced_once(pane: Pane, monkeypat
     checks.clock = lambda: 0
     record = s.record(p.sid)
     checks.expect(p.sid, record.pane, s.runtime_of(record), "hello", 0, [])
+    checks.pressed(p.sid)
     p.pane.screen = "› hello\n\n  ? for shortcuts\n"
     for now in (10, 20):
         checks.clock = lambda now=now: now
@@ -186,4 +187,4 @@ def test_no_delivery_proof_and_no_conversation_while_unknown(pane: Pane, monkeyp
     p.hook("SessionStart", source="resume")
     assert p.sessions.live_of(p.sid).conflict is None
     p.hook("UserPromptSubmit", THREAD)
-    submitted.assert_called_once_with(p.sid)
+    submitted.assert_called_once_with(p.sid, None)

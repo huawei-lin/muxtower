@@ -144,3 +144,25 @@ class TmuxPort(Protocol):
 
     def kill_session(self, socket: str, name: str) -> None: ...
     def kill_pane(self, pane: PaneRef) -> None: ...
+
+
+@dataclass(frozen=True)
+class StoredTyped:
+    """A message typed and not proved sent, as it is kept across a restart (`terminal/typed.py`): no text of it."""
+
+    session_id: str
+    socket: str
+    pane_id: str
+    digest: str
+    lines: int | None
+    chars: int | None
+    images: int
+    token: str | None
+
+
+class TypedStore(Protocol):
+    def load(self) -> list[StoredTyped]: ...
+
+    def save(self, row: StoredTyped) -> None: ...
+
+    def drop(self, session_id: str) -> None: ...

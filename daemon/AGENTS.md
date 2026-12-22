@@ -100,7 +100,9 @@ src/muxtower/
               (remote_places.py: a session whose folder is on another machine, read there: a node is asked `place`)
               (describe.py: how a session is said: device, what reaches it, harness)
   terminal/   capture, input, resize, stream frames; submit.py: a typed message proved sent (a hook, its box), else
-              Enter once more, else "typed but not sent" (`Session.unsent`)
+              Enter again, a few times, else "typed but not sent" (`Session.unsent`), and sent before the next message;
+              typed.py: whether the box holds that message (as text, or as the agent's token for a long paste), kept
+              across a restart as a digest (typed_repository.py), so it never passes for the owner's draft
   approval/   pending actions, approve/deny, auto-approve policy
   runtimes/   one adapter per agent (claude_code, codex, generic) + screen-rule engine + default rule TOMLs
   hooks/      agent hooks: one harness per agent (ports.py HookHarness; claude_code.py, codex.py, listed in

@@ -110,7 +110,7 @@ def test_side_hooks_and_screen_never_complete_or_start_a_main_turn(pane: Pane, m
     p.capture(screens.CODEX_WORKING)
     assert s.get(p.sid).state == "idle" and s.get(p.sid).last_message == "main"
     p.hook("UserPromptSubmit")
-    submitted.assert_called_once_with(p.sid)
+    submitted.assert_called_once_with(p.sid, None)
 
 
 def test_guard_restored_only_in_same_launch(pane: Pane, make_app: Callable[..., FastAPI]) -> None:
@@ -206,6 +206,7 @@ def test_no_retry_or_screen_confirmation_in_a_shared_pane(pane: Pane) -> None:
     checks.clock = lambda: 0
     mark = checks.mark()
     checks.expect(p.sid, record.pane, p.sessions.runtime_of(record), "hello", 0, [])
+    checks.pressed(p.sid)
     p.hook("UserPromptSubmit", SIDE)
     checks.clock = lambda: 100
     checks.check()

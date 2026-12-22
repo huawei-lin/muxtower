@@ -160,6 +160,7 @@ from muxtower.teamtrust.service import TeamTrust
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
+from muxtower.terminal.typed_repository import SqliteTypedInputs
 from muxtower.tokens.wiring import LocalTokens
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.modes import StartModes, shipped_start_modes
@@ -312,6 +313,7 @@ def create_app(
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
     monitor.input_lock = directory.input_lock
+    terminal.submits.read_back(SqliteTypedInputs(db))
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
@@ -392,7 +394,7 @@ def create_app(
     hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
-        terminal.submits.check,  # a message typed and not sent gets one more Enter, else says so
+        terminal.submits.check,  # a message typed and not sent gets its Enter again, else says so
     ]
     terminal.submits.input_lock = directory.input_lock
     sessions.prompt_submitted = terminal.submits.submitted

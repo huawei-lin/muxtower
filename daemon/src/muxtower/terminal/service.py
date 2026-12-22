@@ -1,7 +1,10 @@
+import logging
 import time
+from pathlib import Path
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
 from muxtower.errors import BoxTaken, NotFound
+from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -18,6 +21,13 @@ MIN_ROWS = 40
 PASTE_SECONDS = 0.3  # for the agent to take a paste in before what follows
 TYPE_UP_TO = 200  # characters of a single line typed as keys; longer, or several lines, is pasted
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
+logger = logging.getLogger("muxtower.terminal")
+
+
+def _is_pasted(text: str) -> bool:
+    """Typed, a newline is a key press (Claude Code kept only the last lines of a long message); pasted, the text
+    arrives whole and the agent takes it as one paste."""
+    return "\n" in text or len(text) > TYPE_UP_TO
 
 
 class TerminalService:
@@ -41,10 +51,26 @@ class TerminalService:
 
     def send(self, session_id: str, body: SendInput) -> None:
         record = self.sessions.record(session_id)
-        tmux = self.sessions.tmux
+        checked = False
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:
-            self._box_empty(record)
+            self._box_empty(record, push=True)
+            text = self._words(record, body, bool(files))
+            if body.enter:  # known as muxtower's own before a key of it goes in, whatever fails on the way
+                pasted = _is_pasted(text)
+                checked = self.submits.expect(
+                    session_id, record.pane, self.sessions.runtime_of(record), text, len(body.images), files, pasted
+                )
+        try:
+            self._type(record, body, files, checked)
+        finally:
+            if checked:
+                self.submits.pressed(session_id)
+        self.monitor.wake()  # what was typed shows at once, not at the next tick
+
+    def _type(self, record: SessionRecord, body: SendInput, files: list[Path], checked: bool) -> None:
+        """The keys and pastes of one send. `checked`: it is looked after (`SubmitChecks`)."""
+        tmux = self.sessions.tmux
         for image in body.images:  # each becomes [Image #n] in the prompt, ahead of the words
             tmux.paste(record.pane, str(self.images.save(image)))
             time.sleep(PASTE_SECONDS)
@@ -53,20 +79,8 @@ class TerminalService:
             time.sleep(PASTE_SECONDS)
         if body.text is not None:
             runtime = self.sessions.runtime_of(record)
-            text = body.text
-            if (
-                body.enter
-                and body.dialog_rule is None
-                and body.images
-                and not files
-                and not text.strip()
-                and runtime is not None
-                and runtime.config.image_only_text
-            ):
-                text = runtime.config.image_only_text
-            # Typed, a newline is a key press (Claude Code kept only the last lines of a long message);
-            # pasted, the text arrives whole and the agent takes it as one paste.
-            pasted = "\n" in text or len(text) > TYPE_UP_TO
+            text = self._words(record, body, bool(files))
+            pasted = _is_pasted(text)
             if pasted:
                 tmux.paste(record.pane, text)
             elif text:
@@ -75,12 +89,24 @@ class TerminalService:
                 delay = runtime.config.enter_delay if runtime else 0.0
                 if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
                     time.sleep(pause)
-                tmux.send_key(record.pane, "Enter")
-                if body.dialog_rule is None:  # into the input box, not a dialog's field: proof looked for
-                    self.submits.expect(session_id, record.pane, runtime, text, len(body.images), files)
+                try:
+                    tmux.send_key(record.pane, "Enter")
+                except Exception:
+                    if not checked:
+                        raise
+                    # The words are in the box: failing here would have them typed again after themselves. The
+                    # check presses it again, or says they were not sent.
+                    logger.warning("session %s: Enter failed, looked at again", record.id, exc_info=True)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
-        self.monitor.wake()  # what was typed shows at once, not at the next tick
+
+    def _words(self, record: SessionRecord, body: SendInput, files: bool) -> str:
+        """What is typed for `body.text`: a picture sent alone gets the runtime's words for it."""
+        text = body.text or ""
+        if not (body.enter and body.dialog_rule is None and body.images) or files or text.strip():
+            return text
+        runtime = self.sessions.runtime_of(record)
+        return (runtime.config.image_only_text if runtime else None) or text
 
     def box_taken(self, session_id: str) -> bool:
         """Blocking. Whether its agent's input box holds text now (as `_box_empty` reads it)."""
@@ -90,16 +116,22 @@ class TerminalService:
             return True
         return False
 
-    def _box_empty(self, record: SessionRecord) -> None:
+    def _box_empty(self, record: SessionRecord, push: bool = False) -> None:
         """A message is typed only into an empty input box, as the runtime reads it (`SubmitConfig`): text already
         there (a draft, a message whose Enter was lost) would be sent with it, as one. Refused then (409): a task
-        stays held and is tried again; the owner sees why."""
+        stays held and is tried again; the owner sees why. `push`: a message of muxtower's own still there, given up
+        on, is sent first (`SubmitChecks.push`), so it never holds back what follows it."""
         runtime = self.sessions.runtime_of(record)
         if runtime is None or runtime.config.submit is None:
             return
-        captured = self.sessions.tmux.capture_box(record.pane)
-        if captured is not None and runtime.typed_text(*captured):
+        if self._holds_text(record, runtime) and not (
+            push and self.submits.push(record, runtime) and not self._holds_text(record, runtime)
+        ):
             raise BoxTaken(BOX_TAKEN)
+
+    def _holds_text(self, record: SessionRecord, runtime: Runtime) -> bool:
+        captured = self.sessions.tmux.capture_box(record.pane)
+        return captured is not None and bool(runtime.typed_text(*captured))
 
     def resize(self, session_id: str, body: Resize) -> None:
         """Fit the pane to a viewer. Any session may be resized because release() gives the size back."""

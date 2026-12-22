@@ -75,6 +75,12 @@ def after(app: FastAPI, clock: Clock, seconds: float) -> None:
     app.state.monitor.tick()  # the capture loop's tick, then the checks after it
 
 
+def given_up(app: FastAPI, clock: Clock) -> None:
+    """Claude Code's Enter pressed again twice (after 1.5 s, then 2 s), and 4 s more."""
+    for seconds in (1.6, 2.1, 4.1):
+        after(app, clock, seconds)
+
+
 def unsent(client: TestClient, auth: dict[str, str], sid: str) -> dict[str, str] | None:
     found: dict[str, str] | None = client.get(f"/v1/sessions/{sid}", headers=auth).json()["unsent"]
     return found
@@ -203,21 +209,22 @@ def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
     send(client, auth, sid, CJK)
     pane.screen = box(*wrapped(CJK, 30), "")
     after(app, clock, 1.6)  # one more Enter
-    after(app, clock, 1.0)
-    assert unsent(client, auth, sid) is None  # its own wait first
-    after(app, clock, 1.1)
+    after(app, clock, 2.1)  # and another
+    after(app, clock, 3.9)
+    assert unsent(client, auth, sid) is None  # its own wait first, twice as long
+    after(app, clock, 0.2)
     said = unsent(client, auth, sid)
     assert said is not None and said["id"]
     after(app, clock, 30.0)
-    assert pane.sent == [("text", CJK), ("key", "Enter"), ("key", "Enter")]  # nothing more on its own
+    assert pane.sent == [("text", CJK), *[("key", "Enter")] * 3]  # nothing more on its own
 
     url = f"/v1/sessions/{sid}/unsent"
     assert client.post(f"{url}/not-that-one/send", headers=auth).status_code == 404
     assert client.post(f"{url}/{said['id']}/send", headers=auth).status_code == 204
-    assert pane.sent[3:] == [("key", "Enter")] and unsent(client, auth, sid) is None
+    assert pane.sent[4:] == [("key", "Enter")] and unsent(client, auth, sid) is None
     pane.screen = box("")
     after(app, clock, 3.0)
-    assert unsent(client, auth, sid) is None and pane.sent[4:] == []
+    assert unsent(client, auth, sid) is None and pane.sent[5:] == []
 
 
 def test_the_owners_send_refuses_a_box_that_changed_and_the_notice_goes_with_it(
@@ -226,32 +233,29 @@ def test_the_owners_send_refuses_a_box_that_changed_and_the_notice_goes_with_it(
     sid, pane = launch(client, auth, tmux, tmp_path)
     send(client, auth, sid, ASCII)
     pane.screen = box(*wrapped(ASCII, 50))
-    after(app, clock, 1.6)
-    after(app, clock, 2.1)
+    given_up(app, clock)
     said = unsent(client, auth, sid)
     assert said is not None
     pane.screen = box(*wrapped(ASCII, 50), "and one more thing")  # edited in the terminal meanwhile
     assert client.post(f"/v1/sessions/{sid}/unsent/{said['id']}/send", headers=auth).status_code == 409
-    assert pane.sent == [("text", ASCII), ("key", "Enter"), ("key", "Enter")] and unsent(client, auth, sid) is None
+    assert pane.sent == [("text", ASCII), *[("key", "Enter")] * 3] and unsent(client, auth, sid) is None
 
     # Sent from the terminal: the notice goes at the next capture. Dismissed: it goes, the box left as it is.
     pane.screen = box("")
     send(client, auth, sid, CJK)
     pane.screen = box(*wrapped(CJK, 50))
-    after(app, clock, 1.6)
-    after(app, clock, 2.1)
+    given_up(app, clock)
     assert unsent(client, auth, sid) is not None
     pane.screen = box("")
     after(app, clock, 1.0)
     assert unsent(client, auth, sid) is None
     send(client, auth, sid, CJK)
     pane.screen = box(*wrapped(CJK, 50))
-    after(app, clock, 1.6)
-    after(app, clock, 2.1)
+    given_up(app, clock)
     said = unsent(client, auth, sid)
     assert said is not None
     assert client.delete(f"/v1/sessions/{sid}/unsent/{said['id']}", headers=auth).status_code == 204
-    assert unsent(client, auth, sid) is None and pane.sent[-1] == ("key", "Enter") and len(pane.sent) == 9
+    assert unsent(client, auth, sid) is None and pane.sent[-1] == ("key", "Enter") and len(pane.sent) == 12
 
 
 def test_pictures_ahead_of_the_words_count_as_the_same_message(
@@ -359,7 +363,7 @@ def no_paste_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("no_paste_wait")
 @pytest.mark.parametrize("count", [1, 2])
-def test_codex_image_draft_retries_once(
+def test_codex_image_draft_retries(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock, count: int
 ) -> None:
     sid, pane = launch(client, auth, tmux, tmp_path, "codex")
@@ -380,16 +384,18 @@ def test_codex_image_draft_retries_once(
         after(app, clock, 3)
         assert unsent(client, auth, sid) is None and pane.sent == [*original, ("key", "Enter")]
         return
-    # Both Enters became newlines. The status now fits on one line.
+    # Its Enters became newlines. The status now fits on one line.
     pane.screen = pane.screen.replace("图表\n", "图表\n\n").replace("\n  labels on mobile", "")
     assert app.state.terminal.box_taken(sid)
     after(app, clock, 3)
+    assert pane.sent == [*original, *[("key", "Enter")] * 2]
+    after(app, clock, 5.1)
     said = unsent(client, auth, sid)
     assert said is not None
     after(app, clock, 3)
     pane.screen = pane.screen.replace("图表", "标题")
     assert client.post(f"/v1/sessions/{sid}/unsent/{said['id']}/send", headers=auth).status_code == 409
-    assert pane.sent == [*original, ("key", "Enter")]
+    assert pane.sent == [*original, *[("key", "Enter")] * 2]
 
 
 def test_codex_image_box_with_wrapped_footer_blocks_a_second_message(app: FastAPI) -> None:

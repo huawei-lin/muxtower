@@ -98,6 +98,7 @@ async def test_a_resolve_before_the_read_keeps_fresh_evidence(pane: Pane, monkey
     record = p.sessions.record(p.sid)
     checks.clock = lambda: 0
     checks.expect(p.sid, record.pane, p.sessions.runtime_of(record), "hello", 0, [])
+    checks.pressed(p.sid)
     p.pane.screen = "› hello\n\n  ? for shortcuts\n"
     for now in (10, 20):
         checks.clock = lambda now=now: now

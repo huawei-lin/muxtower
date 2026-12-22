@@ -37,6 +37,12 @@ class HookEvent(BaseModel):
     session_id: str | None = None  # the agent's own id of its conversation (Claude Code, Codex)
     source: str | None = None  # SessionStart: why it started ("startup", "resume", "clear", "compact")
 
+    @property
+    def prompt_text(self) -> str | None:
+        """UserPromptSubmit: the prompt that went in, when the agent says it (Claude Code, Codex)."""
+        said = (self.model_extra or {}).get("prompt")
+        return said if isinstance(said, str) else None
+
 
 @dataclass(frozen=True)
 class AskingTools:

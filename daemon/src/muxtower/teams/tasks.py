@@ -6,7 +6,8 @@ alone sends (one writer, like every loop here). It goes through each receiver's 
 on Remote Control gets them at once (structured messages, queued by Claude Code); one in tmux too, typed
 in, unless it waits on the owner (a permission prompt or a question), where typing would answer the
 prompt: its tasks then wait until it stops waiting, the later behind the earlier. Nor is one typed after text
-already in its input box (a draft, a message not sent), which it would join: it waits until the box is empty; nor
+already in its input box (a draft), which it would join: it waits until the box is empty, a message of muxtower's
+own left there sent first (`TerminalService._box_empty`); nor
 while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
 just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
 nothing is typed into an agent still loading (READY_SECONDS at most, then as any other).
@@ -56,9 +57,9 @@ TEXT_CHARS = 20000
 CONCIERGE = "concierge"  # the `to` that reaches the concierge, whatever it is named
 RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new task and every change of state
 # How long `send` waits for the loop to say what became of its task: past the longest wait for a typed message's
-# verdict with the shipped runtimes (`SessionDirectory.sent_after`: retry_after + give_up_after + 3 s, 8 s for
+# verdict with the shipped runtimes (`SessionDirectory.sent_after`: `SubmitConfig.verdict_after` + 3 s, 13 s for
 # Codex), so a task that goes is said delivered, not queued. A loop busy with other receivers can still take longer.
-ANSWER_SECONDS = 10.0
+ANSWER_SECONDS = 14.0
 MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before its task is undeliverable
 EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
 BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)

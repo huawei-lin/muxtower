@@ -720,7 +720,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         config = runtime.config.submit if runtime else None
         if config is None:
             return True
-        wait = config.retry_after + config.give_up_after + VERDICT_SLACK
+        wait = config.verdict_after + VERDICT_SLACK
         return self.terminal.submits.outcome(session_id, mark, wait)
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:

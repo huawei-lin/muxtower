@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import BoxTaken, Conflict, ConflictCode, box_taken
 from muxtower.sessions.models import CreateSession, UnsentInput
 from muxtower.terminal.ports import PaneRef
-from muxtower.terminal.submit import Typed
+from muxtower.terminal.typed import Typed
 from tests.fakes import FakePane, FakeTmux
 from tests.test_submit import box
 from tests.test_teams import _tool, delivering, until

@@ -389,6 +389,8 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # The box: its text from "❯" to the rule under it (continued lines indented), then only lines that are no rule.
 box = '^─{8,}[^\n]*\n❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,})[^\n]*)*\Z'
 image = '\[Image #\d+\]'
+# A paste past 800 characters or a few lines, collapsed: its new lines counted, none said for one line (2.1.353).
+pasted = '\[Pasted text #\d+(?: \+(?P<lines>\d+) lines?)?\]'
 # Empty, it shows a faint placeholder or suggestion right after its glyph (either faint from the first character
 # or with an inverse-video cursor on its first character followed by faint text, e.g. `\x1b[7mX\x1b[0;2m…`),
 # or with messages queued its own hint; what is typed is drawn plain.

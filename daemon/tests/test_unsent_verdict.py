@@ -47,7 +47,8 @@ def _stays_in_the_box(app: FastAPI, clock: Clock, pane: FakePane, *lines: str) -
     until(lambda: ("key", "Enter") in pane.sent)
     pane.screen = box(*lines)  # its Enter was taken for a new line: the box still holds it
     after(app, clock, 2.0)  # its Enter pressed once more
-    after(app, clock, 2.5)  # still there: typed but not sent
+    after(app, clock, 2.5)  # and again
+    after(app, clock, 4.5)  # still there: typed but not sent
 
 
 def test_send_message_says_its_enter_was_not_taken(
@@ -100,12 +101,14 @@ def test_each_sender_gets_the_verdict_on_its_own_message(
 
     def first() -> bool | None:
         submits.expect(sid, record.pane, runtime, "one", 0, [])
+        submits.pressed(sid)
         first_typed.set()
         first_asks.wait(5)  # it asks only once the second message was typed into the same pane
         return submits.outcome(sid, 0, 5)  # type: ignore[no-any-return]
 
     def second() -> bool | None:
         submits.expect(sid, record.pane, runtime, "two", 0, [])
+        submits.pressed(sid)
         second_typed.set()
         return submits.outcome(sid, 0, 5)  # type: ignore[no-any-return]
 
@@ -117,8 +120,8 @@ def test_each_sender_gets_the_verdict_on_its_own_message(
     first_asks.set()
     a.join(5)
     pane.screen = box("two")  # the second stays in the box
-    after(app, clock, 2.0)
-    after(app, clock, 2.5)
+    for seconds in (2.0, 2.5, 4.5):
+        after(app, clock, seconds)
     b.join(5)
     assert (said_a.get("value"), said_b.get("value")) == (True, False)
 

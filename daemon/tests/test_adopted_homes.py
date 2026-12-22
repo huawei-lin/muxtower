@@ -70,8 +70,9 @@ def test_unconfigured_home_retries_enter_and_settles(adopted: Adopted) -> None:
     record = s.record(a.sid)
     checks.clock = lambda: 0
     checks.expect(a.sid, record.pane, s.runtime_of(record), "hello", 0, [])
+    checks.pressed(a.sid)
     a.pane.screen = "› hello\n\n  ? for shortcuts\n"
-    for now in (10, 20):
+    for now in (10, 20, 30):
         checks.clock = lambda now=now: now
         checks.check()
     assert ("key", "Enter") in a.pane.sent
@@ -118,6 +119,7 @@ def test_guarded_retry_settles_unproved_instead_of_waiting(
     record = s.record(a.sid)
     checks.clock = lambda: 0
     checks.expect(a.sid, record.pane, s.runtime_of(record), "hello", 0, [])
+    checks.pressed(a.sid)
     typed = checks._typed[a.sid]
     a.pane.screen = "› hello\n\n  ? for shortcuts\n"
     for now in (10, 20):
