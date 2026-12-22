@@ -113,6 +113,7 @@ from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
+from muxtower.security.retention import AuditRetention
 from muxtower.security.wiring import wire_incidents
 from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
@@ -301,6 +302,7 @@ def create_app(
         remote_control.lineages = SqliteLineageStore(db)  # where its sessions came from: worked out once, kept
         remote_control.places = SqlitePlaceStore(db)  # where each last ran
     audit = AuditLog(db)
+    audit_retention = AuditRetention(db, lambda: settings.audit)  # reads the log as the last run left it
     # Daemons joined to this one (nodes): their sessions are one more source.
     nodes = Nodes(SqliteNodeRepository(db), bus)
     machine_labels = MachineLabels(db)  # the owner's labels for the machines, shown in place of their names
@@ -499,6 +501,7 @@ def create_app(
                 "update-runs": hub_installer.run_loop(),
                 "lan": lan.run_loop(),
                 "security-incidents": incidents.run_loop(),
+                "audit-retention": audit_retention.run_loop(),
             }
 
             def reply_of(session_id: str) -> str | None:

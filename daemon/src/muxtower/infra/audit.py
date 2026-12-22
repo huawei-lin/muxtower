@@ -7,7 +7,8 @@ logger = logging.getLogger("muxtower.audit")
 
 
 class AuditLog:
-    """Every mutating action: who (token name), what, which session. Never the typed text itself."""
+    """Every mutating action: who (token name), what, which session. Never the typed text itself. Kept 90 days, its
+    security events a year (`[audit]`, `security/retention.py`)."""
 
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -21,7 +22,8 @@ class AuditLog:
             )
 
     def ever(self, action: str) -> bool:
-        """Whether it was ever recorded (as long as the log keeps it)."""
+        """Whether it was ever recorded. To be relied on for `paired` only, whose newest row is always kept: any other
+        action is forgotten with its rows."""
         with self.db.connect() as conn:
             return conn.execute("SELECT 1 FROM audit_log WHERE action = ? LIMIT 1", (action,)).fetchone() is not None
 

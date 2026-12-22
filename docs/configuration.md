@@ -16,6 +16,8 @@
 | `push_contact` | `MUXTOWER_PUSH_CONTACT` | `public_url` | who push services may contact about this daemon's notifications (`mailto:` or `https://`); iPhones get no notifications without one or an HTTPS `public_url` |
 | `cors.allowed_origins` | `MUXTOWER_CORS_ALLOWED_ORIGINS` | `["*"]` | restrict which app origins may call the API |
 | `adopt_sockets` | `MUXTOWER_ADOPT_SOCKETS` | `["default"]` | other tmux servers to scan for agents |
+| `audit.keep_days`, `audit.keep_rows` | `MUXTOWER_AUDIT_KEEP_DAYS`, `MUXTOWER_AUDIT_KEEP_ROWS` | `90`, `100000` | how long the audit log is kept, whichever is reached first (at least 8 days, 1000 rows; the rows limit never takes the last 8 days) |
+| `audit.security_keep_days`, `audit.security_keep_rows` | `MUXTOWER_AUDIT_SECURITY_KEEP_DAYS`, `MUXTOWER_AUDIT_SECURITY_KEEP_ROWS` | `365`, `20000` | the same for its security events, what Settings › Security › History shows (at least 90 days, 1000 rows; the rows limit never takes the last 90 days); not on the settings page |
 | `tmux_socket` | `MUXTOWER_TMUX_SOCKET` | `muxtower` | tmux server for sessions muxtower starts |
 | `pairing.mode` | `MUXTOWER_PAIRING_MODE` | `device` | `shared`: every pairing hands out `pairing.shared_token` (for gates that must know each token) |
 | `pairing.requests` | `MUXTOWER_PAIRING_REQUESTS` | `true` | pairing by request: a device that is not paired asks, a paired device allows it ([Security](security.md)); `false` leaves pairing codes only. A value that is not true or false turns it off, logged |

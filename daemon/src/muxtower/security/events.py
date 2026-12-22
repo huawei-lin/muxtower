@@ -14,6 +14,9 @@ from muxtower.security.models import (
 )
 
 INCIDENT_ACTIONS = {SecurityAction.INCIDENT_OPEN, SecurityAction.INCIDENT_STEP, SecurityAction.INCIDENT_CLOSE}
+# The security rows of `audit_log`, in SQL, with its parameters: what is served here and kept longer (`retention.py`).
+SECURITY_ROW = "(action IN (SELECT value FROM json_each(?)) OR (substr(action, 1, ?) = ? AND length(action) > ?))"
+SECURITY_ROW_ARGS = (json.dumps(sorted(EXACT_ACTIONS)), len(ASKED_PREFIX), ASKED_PREFIX, len(ASKED_PREFIX))
 _INCIDENT = re.compile(r"incident (\d{1,18}):")  # linear: no nesting, bounded digits
 
 
@@ -43,16 +46,9 @@ class SecurityEventLog:
         """Newest first, ids below `before`; and the `before` of the next page, if there is one."""
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT id, at, actor, action, detail FROM audit_log WHERE id < ?"
-                " AND (action IN (SELECT value FROM json_each(?)) OR substr(action, 1, length(?)) = ?)"
+                f"SELECT id, at, actor, action, detail FROM audit_log WHERE id < ? AND {SECURITY_ROW}"  # noqa: S608 - constant
                 " ORDER BY id DESC LIMIT ?",
-                (
-                    before if before is not None else 2**62,
-                    json.dumps(sorted(EXACT_ACTIONS)),
-                    ASKED_PREFIX,
-                    ASKED_PREFIX,
-                    limit + 1,
-                ),
+                (before if before is not None else 2**62, *SECURITY_ROW_ARGS, limit + 1),
             ).fetchall()
         found: list[SecurityEvent] = []
         for row in rows[:limit]:

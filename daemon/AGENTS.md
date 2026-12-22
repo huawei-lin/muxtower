@@ -116,7 +116,8 @@ src/muxtower/
   security/   security incidents: failed credentials counted (tracker.py, in bounded memory, from middleware.py, the
               outermost middleware), stored, audited and told (service.py; notices.py: one Todo item rewritten in
               place, a push at open and each step; a node tells its hub, `security` link event); the history API
-              (routes.py: incidents, and the audit log's security actions, events.py)
+              (routes.py: incidents, and the audit log's security actions, events.py); how long the audit log is
+              kept, those actions longer (retention.py)
   infra/      tmux adapter (subprocess, argv only), SQLite (one shared connection) + migrations, event bus, audit log,
               watchdog.py (logs a blocked event loop with the stack it is stuck in)
   system/     health, /v1/me
@@ -210,7 +211,7 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - Text from agents is untrusted: a summarizer runs with no tools, settings or MCP servers, in an empty directory, and gets the text on stdin.
 - MCP tools act with the calling device's token and every call is audited (`mcp:<tool>`). The concierge gets its own token, minted at each start and written only into its 0600 MCP config.
 - Provider keys (speech to text) stay on the daemon; transcripts and recordings are never logged or stored.
-- Every mutating action writes an audit row (who = token name, what, session).
+- Every mutating action writes an audit row (who = token name, what, session). Rows are deleted after 90 days, security events (`SecurityAction`) after a year (`security/retention.py`): `AuditLog.ever` is reliable only for `paired`, whose newest row stays.
 
 ## Testing
 

@@ -183,6 +183,18 @@ class ArchiveSettings(BaseModel):
     hide_after_days: int = Field(default=30, ge=0)  # no longer listed after this (kept); 0: always listed
 
 
+class AuditSettings(BaseModel):
+    """`[audit]`: how long the audit log is kept (`security/retention.py`), by age and by rows, whichever is reached
+    first; the rows limit never takes a row younger than the least days here. The security history (Settings ›
+    Security › History) has limits of its own, so nothing else pushes it out. Not on the settings page: a stolen
+    device token could shorten the history that shows its use. A bad value is left out, logged; 0 is one."""
+
+    keep_days: int = Field(default=90, ge=8, le=36_500)  # a team's activity reads the last 7
+    keep_rows: int = Field(default=100_000, ge=1000)
+    security_keep_days: int = Field(default=365, ge=90, le=36_500)  # as long as an incident is kept once it ended
+    security_keep_rows: int = Field(default=20_000, ge=1000)
+
+
 class SearchSettings(BaseModel):
     """`[search]`: full-text search of the conversations (`search/`)."""
 
@@ -470,6 +482,7 @@ class Settings(BaseModel):
     notify: NotifySettings = Field(default_factory=NotifySettings)
     recovery: RecoverySettings = Field(default_factory=RecoverySettings)
     archive: ArchiveSettings = Field(default_factory=ArchiveSettings)
+    audit: AuditSettings = Field(default_factory=AuditSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
     listen: ListenSettings = Field(default_factory=ListenSettings)
     tts: TtsSettings = Field(default_factory=TtsSettings)
@@ -514,6 +527,10 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_PAIRING_REQUESTS": ("pairing", "requests"),
     "MUXTOWER_FAILED_TOKENS_ENABLED": ("failed_tokens", "enabled"),
     "MUXTOWER_ADOPT_SOCKETS": ("adopt_sockets",),
+    "MUXTOWER_AUDIT_KEEP_DAYS": ("audit", "keep_days"),
+    "MUXTOWER_AUDIT_KEEP_ROWS": ("audit", "keep_rows"),
+    "MUXTOWER_AUDIT_SECURITY_KEEP_DAYS": ("audit", "security_keep_days"),
+    "MUXTOWER_AUDIT_SECURITY_KEEP_ROWS": ("audit", "security_keep_rows"),
     "MUXTOWER_TRUSTED_PROXIES": ("trusted_proxies",),
     "MUXTOWER_REMOTE_CONTROL_ENABLED": ("remote_control", "enabled"),
     "MUXTOWER_SUMMARIES_PROVIDER": ("summaries", "provider"),
@@ -565,7 +582,8 @@ def load_settings(
 
     _drop_bad_concierge_name(data)
     _bad_pairing_requests(data)
-    _drop_bad_failed_tokens(data)
+    _drop_bad_values(data, "failed_tokens", FailedTokenSettings)
+    _drop_bad_values(data, "audit", AuditSettings)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
     settings.config_file = config_file
@@ -606,21 +624,21 @@ def _bad_pairing_requests(data: dict[str, Any]) -> None:
     pairing["requests"] = False
 
 
-def _drop_bad_failed_tokens(data: dict[str, Any]) -> None:
-    """A `failed_tokens` value that is none is left out, logged, and its default applies: a typo neither stops the
-    daemon nor turns the limiter off."""
-    if "failed_tokens" not in data:
+def _drop_bad_values(data: dict[str, Any], name: str, model: type[BaseModel]) -> None:
+    """A value of the table `name` that is none is left out, logged, and its default applies: a typo neither stops the
+    daemon nor turns off what the table limits."""
+    if name not in data:
         return
-    table = data["failed_tokens"]
+    table = data[name]
     if not isinstance(table, dict):
-        logger.warning("ignoring failed_tokens: not a table; its defaults apply")
-        del data["failed_tokens"]
+        logger.warning("ignoring %s: not a table; its defaults apply", name)
+        del data[name]
         return
     for key in list(table):
         try:
-            FailedTokenSettings.model_validate({key: table[key]})
+            model.model_validate({key: table[key]})
         except ValidationError as exc:
-            logger.warning("ignoring failed_tokens.%s: %s; the default applies", key, exc.errors()[0]["msg"])
+            logger.warning("ignoring %s.%s: %s; the default applies", name, key, exc.errors()[0]["msg"])
             del table[key]
 
 
