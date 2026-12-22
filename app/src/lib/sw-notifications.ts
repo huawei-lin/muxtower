@@ -242,5 +242,4 @@ export function autoCloseMs(kind: string | undefined): number | null {
 
 /** Whether a notification that replaces one of the same tag alerts again: only for actionable prompts that
  *  need the owner (finished turns and informational updates replace quietly). */
-export const alertsAgain = (kind: string | undefined) =>
-  kind === 'attention' || kind === 'trigger_approval' || kind === 'inbox'
+export const alertsAgain = (kind: string | undefined) => kind === 'attention' || kind === 'trigger_approval' || kind === 'inbox'
