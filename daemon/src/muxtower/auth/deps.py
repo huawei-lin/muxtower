@@ -45,9 +45,12 @@ def verified(conn: HTTPConnection, tokens: TokenService, presented: str) -> Devi
     """The device whose token was presented: the one way a request's token is checked, as the limiter on failed
     tokens has a say in what is compared."""
     failed: FailedTokens = conn.app.state.failed_tokens
-    device = tokens.verify(presented, guessable=failed.may_guess(conn))
-    if device is not None and tokens.is_guessable(device):
-        failed.worked(conn)
+    guessable = bool(presented and tokens.guessable) and failed.may_guess(conn)
+    device = tokens.verify(presented, guessable=guessable)
+    if device is not None:
+        if tokens.is_guessable(device):
+            failed.worked(conn)
+        failed.released(conn)  # now, not at the request's end: a stream's is hours away
     return device
 
 

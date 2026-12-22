@@ -32,7 +32,11 @@ ADDRESSES_CAP = 2048  # addresses with failures; past it, the one with no new fa
 WORKED_CAP = 1024  # addresses a guessable token worked from; past it, the one not used for longest is forgotten
 LOG_EVERY_SECONDS = 60.0  # one warning at most, whatever the number of addresses
 
-HELD_KEY = "muxtower.auth_held"  # a one-item list the middleware puts in the scope: the wait decided for a request
+# One-item lists the middleware puts in the scope: the wait decided for a request, and the place it holds while its
+# token is compared.
+HELD_KEY = "muxtower.auth_held"
+PLACE_KEY = "muxtower.auth_place"
+BUSY_SECONDS = 1  # the wait when every place left is held by a comparison under way
 
 logger = logging.getLogger("muxtower")
 
@@ -60,10 +64,15 @@ class FailedTokens:
         self._lock = threading.Lock()
         self._failed: OrderedDict[str, _Address] = OrderedDict()  # the oldest newest failure first
         self._worked: OrderedDict[str, None] = OrderedDict()
+        # Places held by comparisons under way: address -> digest -> requests presenting it. A burst could otherwise
+        # have any number compared before the first is counted.
+        self._places: dict[str, dict[bytes, int]] = {}
         self._logged_at: float | None = None
 
     def may_guess(self, conn: HTTPConnection) -> bool:
-        """Whether a guessable token may be compared for this request. When not, the request's answer is settled
+        """Whether a guessable token may be compared for this request: only while the address has a place left for
+        one more wrong token, which this request then holds until it is `released` (or `failed`); requests with one
+        token share a place, and one already counted needs none. When not, the request's answer is settled
         too: should it fail, it is a 429, even if the address is let go in between (a right token not compared
         must never read as a revoked one)."""
         key = self._key(conn)
@@ -72,7 +81,26 @@ class FailedTokens:
         with self._lock:
             if key in self._worked:
                 return True
-        return not self.hold(conn)
+            now, digest = self.clock(), self._digest(conn)
+            wait = self._wait(key, now)
+            if wait is None:
+                found, held = self._failed.get(key), self._places.get(key, {})
+                counted = found.tokens if found is not None else {}
+                if digest in counted:
+                    return True
+                if digest in held or len(counted) + len(held.keys() - counted.keys()) < self.attempts:
+                    held[digest] = held.get(digest, 0) + 1
+                    self._places[key] = held
+                    conn.scope.setdefault(PLACE_KEY, []).append((key, digest))
+                    return True
+                wait = BUSY_SECONDS
+        conn.scope.setdefault(HELD_KEY, [])[:] = [wait]
+        return False
+
+    def released(self, conn: HTTPConnection) -> None:
+        """The place this request holds, if any, is free again: its token was right, or the request ended."""
+        with self._lock:
+            self._release(conn)
 
     def hold(self, conn: HTTPConnection) -> bool:
         """Whether the address is limited now; if so, this request's failure will be a 429."""
@@ -107,8 +135,9 @@ class FailedTokens:
         key = self._key(conn)
         if key is None:
             return None
-        digest = hashlib.blake2b(presented(conn).encode(), key=self._salt, digest_size=8).digest()
+        digest = self._digest(conn)
         with self._lock:
+            self._release(conn)  # for the token counted in its place, under the same lock
             now = self.clock()
             if (wait := self._wait(key, now)) is not None:
                 return wait
@@ -119,6 +148,21 @@ class FailedTokens:
                 "(docs/security.md)", key, self.attempts, int(self.window),
             )  # fmt: skip
         return None
+
+    def _digest(self, conn: HTTPConnection) -> bytes:
+        return hashlib.blake2b(presented(conn).encode(), key=self._salt, digest_size=8).digest()
+
+    def _release(self, conn: HTTPConnection) -> None:
+        """Under the lock."""
+        cell = conn.scope.get(PLACE_KEY)
+        while cell:
+            key, digest = cell.pop()
+            held = self._places[key]
+            held[digest] -= 1
+            if not held[digest]:
+                del held[digest]
+            if not held:
+                del self._places[key]
 
     def _key(self, conn: HTTPConnection) -> str | None:
         """What the client is limited under; None: never limited."""

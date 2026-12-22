@@ -18,7 +18,7 @@ from typing import Any
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from muxtower.auth.failed import HELD_KEY, FailedTokens
+from muxtower.auth.failed import HELD_KEY, PLACE_KEY, FailedTokens
 from muxtower.security.models import FailureKind, Mark, NotAGuess
 from muxtower.security.tracker import Address, Tracker
 
@@ -62,7 +62,7 @@ class FailureCounter:
             return
         cell: list[Mark] = []
         scope[SCOPE_KEY] = cell
-        scope[HELD_KEY] = []
+        scope[HELD_KEY], scope[PLACE_KEY] = [], []
         self.look(HTTPConnection(scope))
         counted = accepted = replaced = False
 
@@ -82,7 +82,10 @@ class FailureCounter:
             accepted = accepted or message["type"] == "websocket.accept"
             await send(message)
 
-        await self.app(scope, receive, sending)
+        try:
+            await self.app(scope, receive, sending)
+        finally:
+            self.failed.released(HTTPConnection(scope))
 
     def _wait(self, scope: Scope, found: Mark | None) -> int | None:
         """The seconds to wait when this failure is answered 429 (a stale credential of our own too, or the answer

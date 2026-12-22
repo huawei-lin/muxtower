@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -151,6 +152,50 @@ def test_the_shared_token_goes_on_working_where_it_worked(make_app: MakeApp) -> 
     assert elsewhere.get("/v1/me", headers=bearer(SHARED)).status_code == 429  # new there: it waits
     clock.now += 601
     assert elsewhere.get("/v1/me", headers=bearer(SHARED)).status_code == 200
+
+
+def test_a_burst_gets_no_more_comparisons_than_the_limit(make_app: MakeApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Forty wrong shared tokens checked at the same moment, none answered before all have asked."""
+    app = make_app(**SETTINGS)
+    verify, lock, compared = app.state.tokens.verify, threading.Lock(), []
+    together = threading.Barrier(40, timeout=10)
+
+    def checked(presented: str, *, guessable: bool) -> Any:
+        if guessable:
+            with lock:
+                compared.append(presented)
+        together.wait()
+        return verify(presented, guessable=guessable)
+
+    monkeypatch.setattr(app.state.tokens, "verify", checked)
+
+    async def burst() -> list[int]:
+        transport = httpx.ASGITransport(app=app, client=(GUESSER, 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            asked = [client.get("/v1/me", headers=bearer(f"burst-{i}")) for i in range(40)]
+            return [r.status_code for r in await asyncio.gather(*asked)]
+
+    statuses = asyncio.run(burst())
+    assert len(compared) == 20
+    assert sorted(statuses) == [401] * 20 + [429] * 20
+    assert app.state.failed_tokens._places == {}
+
+
+def test_a_place_is_held_once_per_token_and_given_back() -> None:
+    limiter = FailedTokens(ClientAddress([]), FailedTokenSettings(attempts=5), Clock())
+    one, two = _conn(GUESSER, "right"), _conn(GUESSER, "right")
+    assert limiter.may_guess(one) and limiter.may_guess(two)  # one app's requests, all with its token
+    others = [_conn(GUESSER, f"t{i}") for i in range(5)]
+    assert [limiter.may_guess(c) for c in others] == [True] * 4 + [False]
+    assert limiter.failed(others[4], wrong=True) == 1  # nothing left for now, and a short wait
+    limiter.released(one)
+    limiter.released(one)  # twice is once
+    assert not limiter.may_guess(_conn(GUESSER, "t9"))
+    limiter.released(two)
+    assert limiter.may_guess(_conn(GUESSER, "t9"))
+    assert limiter.failed(others[0], wrong=True) is None
+    assert limiter.may_guess(_conn(GUESSER, "t0"))  # counted already: no place needed
+    assert not limiter.may_guess(_conn(GUESSER, "t10"))
 
 
 def test_a_right_token_not_compared_never_reads_as_a_revoked_one(make_app: MakeApp) -> None:
