@@ -16,7 +16,7 @@ SETTLE_SECONDS = 2.0  # a burst of list changes is one look
 def place_new(teams: TeamService) -> int:
     """Blocking (git, cached). Works out the project of each listed session that has none kept yet."""
     placed = 0
-    for session in teams.directory.list():
+    for session in teams.directory.told_list():
         if session.archived_at or session.interrupted_at:
             continue
         kept = teams.kept(session.id)

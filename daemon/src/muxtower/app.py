@@ -364,6 +364,7 @@ def create_app(
     )  # fmt: skip
     # Each project's colour: given on the hub as it lists a project's session the first time; a node asks it.
     project_colours = ProjectColourStore(db)
+    directory.told_at = lambda: bus.told_at("sessions")
     directory.listed = lambda found: None if hub_store.load() else project_colours.see_sessions(found)
     concierge_store = FileConciergeStore(settings.state_dir / "concierge.json", settings.state_dir / CONCIERGE_FILES)
 

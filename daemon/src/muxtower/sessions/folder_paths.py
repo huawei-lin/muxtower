@@ -180,6 +180,22 @@ class FolderSpelling:
     def git(self, place: GitPlace) -> GitPlace:
         return place.model_copy(update={"repo": self.spell(place.repo), "worktree": self.spell(place.worktree)})
 
+    def of(self, session: Session, spelled: dict[str, str]) -> tuple[str | None, ...]:
+        """Every folder `session()` spells, as it spells them now: with the session itself, all its result depends
+        on. `spelled`: each folder's spelling, looked up once for a whole listing."""
+
+        def once(path: str) -> str:
+            if path not in spelled:
+                spelled[path] = self.spell(path)
+            return spelled[path]
+
+        return (
+            once(session.cwd),
+            *((once(session.git.repo), once(session.git.worktree)) if session.git else (None, None)),
+            once(session.project_anchor) if session.project_anchor else None,
+            *(once(w.worktree) for w in session.also_writing),
+        )
+
     def session(self, session: Session) -> Session:
         folder = self.spell(session.cwd)
         return session.model_copy(

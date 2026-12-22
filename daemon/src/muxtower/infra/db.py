@@ -67,6 +67,11 @@ class Database:
             except OSError as error:
                 logger.warning("%s: could not make it its owner's only (%s)", path.name, error.strerror)
 
+    @property
+    def in_transaction(self) -> bool:
+        """Read under `connect`: whether a `transaction` is open, whose writes may still be rolled back."""
+        return self._depth > 0
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         """A transaction on the shared connection: commits on success, rolls back on error. Inside

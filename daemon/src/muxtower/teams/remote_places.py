@@ -88,7 +88,7 @@ class RemotePlaces:
 
     def wanted(self) -> dict[str, Key]:
         """Blocking (the listing). Each session that needs its project read on another machine, and where."""
-        return {s.id: key for s in self.teams.directory.list() if (key := self._where(s)) is not None}
+        return {s.id: key for s in self.teams.directory.told_list() if (key := self._where(s)) is not None}
 
     async def _ask(self, key: Key) -> None:
         name, cwd = key

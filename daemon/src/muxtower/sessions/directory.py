@@ -57,6 +57,7 @@ from muxtower.sessions.ports import (
     InlineMediaSource,
     Interruptible,
     PaneInputSource,
+    SessionRecord,
     SessionSource,
     SessionSourcePort,
     TurnEndSource,
@@ -86,6 +87,7 @@ WHAT = {
     "terminate": "stopping", "rename": "renaming", "archive": "archiving", "place": "placing",
 }  # fmt: skip
 
+SHARED_SECONDS = 5.0  # how old a list `told_list` may give at most
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
 VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
@@ -159,6 +161,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.anchors = ProjectAnchors()
         self.folder_paths = FolderPaths()
         self._folder_spelling: FolderSpelling | None = None
+        # Each archived session as last listed: from which session (the same object: one is never changed in place),
+        # its folders spelled how. Under `_listing`.
+        self._archived_spelled: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
         self._bridges_noted: set[tuple[str, str]] = set()  # (session, bridge) already kept (`note_remote_ids`)
         self.name_store: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self.accounts = accounts  # the account a session here runs as (`agents/accounts.py`)
@@ -195,6 +200,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # it again, as it was), under `_held_lock`.
         self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
+        # When a change of the list was last told (`EventBus.told_at`), set by the app; until then `told_list` lists
+        # anew.
+        self.told_at: Callable[[], float] = lambda: float("inf")
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
         # The Remote Control sessions the latest `list()` left out as an archived session's (`archived_bridges.py`)
@@ -237,13 +245,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 for key, item in self._held.get(session_id, {}).items()
             ]
 
-    def _linked(self, local: Session) -> Session:
-        """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`)."""
+    def _linked(self, local: Session, record: SessionRecord | None = None) -> Session:
+        """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`). `record`: its
+        record, when the caller has just read it."""
         source = self.source_of(local.remote_id) if local.remote_id else None
         if source is None or local.remote_id is None:
             return local
         try:
-            record = self.local.repo.get(local.id)
+            record = record or self.local.repo.get(local.id)
             live = self.local.live.get(local.id)
             remote = source.get(local.remote_id)
             if self.name_store:
@@ -258,13 +267,24 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return local
 
     def _locals(self) -> list[Session]:
-        return [self._linked(s) for s in self.local.list()]
+        return [self._linked(self.local.view(record), record) for record in self.local.repo.list()]
 
     def recent(self, max_age: float) -> list[Session]:
         """The latest `list()` when it is younger than `max_age` seconds (the stream lists at every change),
         else a new one: for those that look on their own schedule and can take one a little old."""
         at, found = self._listed
         return found[:] if time.monotonic() - at < max_age else self.list()
+
+    def told_list(self) -> list[Session]:
+        """For the hub's own looks after a change: the latest `list()` when it began after the last change anyone was
+        told of (`told_at`: a change is made, then told), so that change is in it, and it is not older than
+        SHARED_SECONDS (some changes are told nobody); else a new one."""
+        told = self.told_at()
+        with self._listing:
+            began, found = self._listed
+            if began > told and time.monotonic() - began < SHARED_SECONDS:
+                return found[:]
+        return self.list()
 
     def list(self) -> list[Session]:
         """Every session once: one reported by two sources (a Remote Control session a node reports
@@ -317,7 +337,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
         self._note_bridges(live)
-        return live + [self._folder_paths(s, spelling) for s in archived]
+        return live + self._spell_archived(archived, spelling)
+
+    def _spell_archived(self, archived: builtins.list[Session], spelling: FolderSpelling) -> builtins.list[Session]:
+        """`_folder_paths` of each, the result of the last listing where nothing it depends on changed."""
+        spelled: dict[str, str] = {}
+        kept: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
+        for s in archived:
+            folders = spelling.of(s, spelled) if self.owns_folder(s) else ()
+            was = self._archived_spelled.get(s.id)
+            if was is not None and was[0] is s and was[1] == folders:
+                kept[s.id] = was
+            else:
+                kept[s.id] = (s, folders, self._folder_paths(s, spelling))
+        self._archived_spelled = kept
+        return [kept[s.id][2] for s in archived]
 
     def _archived_listed(self, linked: dict[str, str], node_archived: dict[str, Session]) -> builtins.list[Session]:
         """Under Archived: all but a bridge archived on its own that duplicates its archived session's entry."""

@@ -53,6 +53,9 @@ def _record(row: sqlite3.Row) -> SessionRecord:
 class SqliteSessionRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
+        # `remote_ids()` as last read, until one is noted: the session list asks each time, for hundreds. Read and
+        # changed under the database's lock.
+        self._remote_ids: dict[str, str] | None = None
 
     def list(self) -> list[SessionRecord]:
         with self.db.connect() as conn:
@@ -124,6 +127,7 @@ class SqliteSessionRepository:
         """Remote Control sessions this session's agent ran (or runs): each is this session's from now on."""
         at = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
+            self._remote_ids = None
             conn.executemany(
                 """INSERT INTO session_remote_ids (remote_id, session_id, seen_at) VALUES (?, ?, ?)
                    ON CONFLICT(remote_id) DO UPDATE SET session_id = excluded.session_id, seen_at = excluded.seen_at""",
@@ -131,9 +135,15 @@ class SqliteSessionRepository:
             )
 
     def remote_ids(self) -> dict[str, str]:
-        """Every Remote Control session a session's agent has run, to that session."""
+        """Every Remote Control session a session's agent has run, to that session (the caller's own copy)."""
         with self.db.connect() as conn:
-            return {row["remote_id"]: row["session_id"] for row in conn.execute("SELECT * FROM session_remote_ids")}
+            if self._remote_ids is not None:
+                return dict(self._remote_ids)
+            rows = conn.execute("SELECT remote_id, session_id FROM session_remote_ids")
+            found = {row["remote_id"]: row["session_id"] for row in rows}
+            if not self.db.in_transaction:  # else what was read may yet be rolled back
+                self._remote_ids = dict(found)
+            return found
 
     def note_conversed(self, session_id: str, at: datetime) -> None:
         """Its agent got past its trust dialog (`SessionRecord.conversed_at`): kept from the first time on."""
