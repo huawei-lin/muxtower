@@ -161,7 +161,8 @@ class SideChatService:
         )
         self._current(sid, thread)
         parent = record.agent_id if fork and not body.excerpt else None
-        return self.runner.ask(config, home.root if home else None, parent, INSTRUCTIONS + "\n\n" + payload)
+        prompt = INSTRUCTIONS + "\n\n" + payload
+        return self.runner.ask(config, home.root if home else None, parent, prompt, record.cwd)
 
     def _login_home(self, session: Session, record: SessionRecord, config: RuntimeConfig) -> AgentHome:
         """The login folder the session's account is in, its login checked."""

@@ -17,7 +17,8 @@ INSTRUCTIONS = (
     "You are answering a side-chat question alongside an active coding-agent session. "
     "Use the session context, selected excerpt, and prior side-chat turns as reference. "
     "Answer concisely and clearly in Markdown, in the same language as the user's question. "
-    "Answer from the supplied context alone. No external tools are available."
+    "Where you have tools, use them only to look things up (the project's files, the web), never to change "
+    "anything; otherwise answer from the supplied context."
 )
 
 

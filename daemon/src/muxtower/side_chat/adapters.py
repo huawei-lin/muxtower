@@ -1,5 +1,5 @@
-"""Shipped side question adapters: how each agent's CLI is asked on the side, confined. A CLI release that does not
-know one of the confining switches refuses to run."""
+"""Shipped side question adapters: how each agent's CLI is asked on the side, confined to looking things up where the
+CLI can hold it to that. A CLI release that does not know one of the confining switches refuses to run."""
 
 import json
 import sys
@@ -22,9 +22,10 @@ DISABLED = (
     "image_generation",
     "computer_use",
     "browser_use",
-    "shell_tool",
     "multi_agent",
 )
+# Claude Code's tools a side question may use: reading the project and the web, nothing that changes anything.
+LOOKUPS = "Read,Glob,Grep,WebSearch,WebFetch"
 # Antigravity has no switch that takes its tools away. Its permission rules refuse them ahead of every other rule,
 # and a PreToolUse hook refuses every call, web search and the others no rule names included.
 DENIED = (
@@ -63,16 +64,17 @@ class Login:
 
 @dataclass(frozen=True)
 class SideAdapter:
-    arguments: Callable[[str | None, str], list[str]]  # (the thread to fork, the payload)
+    arguments: Callable[[str | None, str, str], list[str]]  # (the thread to fork, the payload, the reply's file)
     environment: Callable[[Login], dict[str, str]]  # its HOME and login; may write into the private folder
     forks: bool = True  # False: it cannot copy a thread, so it is given the recent conversation instead
     reply: str | None = None  # the file its answer is written to; None: its output
+    in_folder: bool = True  # run in the session's folder, to read its files; False: in the private folder
     stdin: bool = True  # False: the payload is among its arguments
     launcher_needs: tuple[str, ...] = ()  # programs an install of the CLI may be a script for
 
 
-def _codex_exec(parent: str | None, payload: str) -> list[str]:
-    args = ["exec", "-s", "read-only"]
+def _codex_exec(parent: str | None, payload: str, reply: str) -> list[str]:
+    args = ["exec", "-s", "read-only"]  # its shell reads files; the sandbox refuses writes and the network
     if parent:
         args.extend(["fork", parent])
     args.extend(
@@ -84,12 +86,12 @@ def _codex_exec(parent: str | None, payload: str) -> list[str]:
             "-c",
             'approval_policy="never"',
             "-c",
-            'web_search="disabled"',
+            'web_search="live"',
         ]
     )
     for feature in DISABLED:
         args.extend(["--disable", feature])
-    return [*args, "-o", "reply.txt", "-"]
+    return [*args, "-o", reply, "-"]
 
 
 def _codex_environment(login: Login) -> dict[str, str]:
@@ -97,7 +99,7 @@ def _codex_environment(login: Login) -> dict[str, str]:
     return {"HOME": str(login.private), login.spec.account_home_env: str(login.home)}
 
 
-def _claude_print(parent: str | None, payload: str) -> list[str]:
+def _claude_print(parent: str | None, payload: str, reply: str) -> list[str]:
     args = [
         "-p",
         "--safe-mode",  # no CLAUDE.md, hooks, plugins, skills or MCP servers
@@ -105,7 +107,9 @@ def _claude_print(parent: str | None, payload: str) -> list[str]:
         "--setting-sources",
         "",
         "--tools",
-        "",
+        LOOKUPS,
+        "--allowedTools",
+        LOOKUPS,
         "--no-session-persistence",
         "--disable-slash-commands",
     ]
@@ -122,7 +126,7 @@ def _claude_environment(login: Login) -> dict[str, str]:
     return env
 
 
-def _antigravity_print(parent: str | None, payload: str) -> list[str]:
+def _antigravity_print(parent: str | None, payload: str, reply: str) -> list[str]:
     return ["--no-server", "--sandbox", "--disable-slash-commands", "--print-timeout", "110s", f"-p={payload}"]
 
 
@@ -157,5 +161,7 @@ def _antigravity_environment(login: Login) -> dict[str, str]:
 ADAPTERS = {
     "codex-exec": SideAdapter(_codex_exec, _codex_environment, reply="reply.txt", launcher_needs=("node",)),
     "claude-print": SideAdapter(_claude_print, _claude_environment, launcher_needs=("node",)),
-    "antigravity-print": SideAdapter(_antigravity_print, _antigravity_environment, forks=False, stdin=False),
+    "antigravity-print": SideAdapter(
+        _antigravity_print, _antigravity_environment, forks=False, in_folder=False, stdin=False
+    ),
 }

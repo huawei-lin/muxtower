@@ -218,14 +218,16 @@ binary = "agy-headless"
 
 ## Side chat
 
-In a supported session, open **Side chat** in the header or select text and choose **Side chat**. Each question runs that session’s CLI separately, on its own machine and login, and never types into its pane. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question.
+In a supported session, open **Side chat** in the header or select text and choose **Side chat**. Each question runs that session’s CLI separately, on its own machine and login, and never types into its pane. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question. History kept by an earlier version stays with its session until then.
 
 Side chat is offered on every running session, with an updated hub and node. A thread is forked only for a session muxtower launched whose conversation is known; any other session (one taken over from tmux, or not yet identified) is asked about with its recent prompts and replies, or with what its pane shows where there is no record. No particular CLI release is required; one that no longer knows a switch used to confine it fails the question instead of running without it. Environment-only credentials are unsupported.
 
+A forked or excerpt question runs in the session’s folder, so it can read the project (Claude Code, Codex) and search the web. It changes nothing: it has no tool that writes, or a sandbox that refuses writes. Whatever it can read could reach a web search, if the text it was given asked for that.
+
 | Agent | What each question runs | How it is confined |
 |---|---|---|
-| Codex | a temporary fork of the latest main thread (`codex exec … fork`) | read-only sandbox; shell, hooks, plugins, apps and web search off |
-| Claude Code | an unsaved fork of it (`claude -p --resume … --fork-session`) | safe mode, no tools, no MCP servers |
+| Codex | a temporary fork of the latest main thread (`codex exec … fork`) | read-only sandbox (no writes, no network from its shell), web search on; hooks, plugins and apps off |
+| Claude Code | an unsaved fork of it (`claude -p --resume … --fork-session`) | safe mode, only Read, Glob, Grep, WebSearch and WebFetch, no MCP servers |
 | Antigravity CLI | a print run given the recent prompts and replies, as it cannot fork | a private HOME holding only the login and your chosen model, with rules and a hook that refuse every tool |
 
 OpenCode has no side chat. A fork can inherit subagent capabilities and, as it carries the whole thread, costs what that much context costs.

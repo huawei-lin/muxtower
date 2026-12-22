@@ -33,7 +33,7 @@ if text=='error':
     print('private diagnostic',file=sys.stderr)
     raise SystemExit(1)
 if text!='empty':
-    Path('reply.txt').write_text('x'*25000 if text=='long' else 'public answer')
+    Path(sys.argv[sys.argv.index('-o')+1]).write_text('x'*25000 if text=='long' else 'public answer')
 """
     )
     binary.chmod(0o700)
@@ -47,18 +47,22 @@ if text!='empty':
 def test_confined(fake: Path, fork: bool) -> None:
     parent = str(uuid4()) if fork else None
     text = "--trust\nMore text"
-    assert cli.CliSideChatRunner().ask(builtin_spec("codex"), fake, parent, text) == "public answer"
+    project = fake / "project"
+    project.mkdir()
+    assert cli.CliSideChatRunner().ask(builtin_spec("codex"), fake, parent, text, str(project)) == "public answer"
     argv, env, stdin, cwd = json.loads((fake / "observed").read_text())
     assert ("fork" in argv) == fork and argv[1:4] == ["exec", "-s", "read-only"]
     if parent:
         assert argv[4:6] == ["fork", parent]
     assert "--ephemeral" in argv and "--ignore-user-config" in argv and "--ignore-rules" in argv
-    assert 'approval_policy="never"' in argv and 'web_search="disabled"' in argv
-    for feature in ("shell_tool", "hooks", "plugins", "apps", "multi_agent", "view_image"):
+    assert 'approval_policy="never"' in argv and 'web_search="live"' in argv and "shell_tool" not in argv
+    for feature in ("hooks", "plugins", "apps", "multi_agent", "view_image"):
         assert argv[argv.index(feature) - 1] == "--disable"
     assert stdin == text and "--trust" not in argv and argv[-1] == "-"
     assert "excluded" not in env.values() and env["CODEX_HOME"] == str(fake)
-    assert cwd == env["HOME"] and not Path(cwd).exists()
+    reply = Path(argv[argv.index("-o") + 1])  # in the private folder: nothing is written into the project
+    assert cwd == str(project) and reply.parent == Path(env["HOME"]) and not reply.parent.exists()
+    assert list(project.iterdir()) == []
 
 
 @pytest.mark.parametrize("case", ["error", "empty", "long", "big", "wait"])
@@ -115,7 +119,9 @@ def test_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fork: bool) -> 
     assert stdin == "--trust\nMore" and "--trust" not in argv and "excluded" not in env.values()
     for switch in ("-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence"):
         assert switch in argv
-    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--setting-sources") + 1] == ""
+    lookups = "Read,Glob,Grep,WebSearch,WebFetch"
+    assert argv[argv.index("--tools") + 1] == lookups == argv[argv.index("--allowedTools") + 1]
+    assert argv[argv.index("--setting-sources") + 1] == ""
     assert ("--fork-session" in argv) == fork and (argv[argv.index("--resume") + 1] == parent if fork else True)
     assert env["HOME"] == str(tmp_path / "me") and env["CLAUDE_CONFIG_DIR"] == str(other) and cwd != env["HOME"]
     # its default folder is not named to it: naming it changes where the login is looked for

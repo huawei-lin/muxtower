@@ -56,7 +56,9 @@ def _run(argv: list[str], env: dict[str, str], cwd: Path, stdin: BinaryIO, timeo
 
 
 class CliSideChatRunner:
-    def ask(self, runtime: RuntimeConfig, home: Path | None, parent: str | None, payload: str) -> str:
+    def ask(
+        self, runtime: RuntimeConfig, home: Path | None, parent: str | None, payload: str, folder: str | None = None
+    ) -> str:
         spec = shipped_spec(runtime.name)
         adapter = ADAPTERS.get(spec.side_fork) if spec else None
         if (
@@ -79,21 +81,23 @@ class CliSideChatRunner:
         ]
         try:
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as stdin:
-                cwd = Path(tmp)
+                private = Path(tmp)
+                cwd = Path(folder) if adapter.in_folder and folder and os.path.isdir(folder) else private
                 env = {
                     "PATH": os.pathsep.join(dict.fromkeys([*needed, "/usr/bin", "/bin"])),
                     "LANG": "C.UTF-8",
                     "CI": "1",
                     **({"USER": os.environ["USER"]} if "USER" in os.environ else {}),
-                    **adapter.environment(Login(cwd, home, spec, Path.home())),
+                    **adapter.environment(Login(private, home, spec, Path.home())),
                 }
-                args = [binary, *adapter.arguments(parent, payload)]
+                reply = str(private / adapter.reply) if adapter.reply else ""  # never in the session's folder
+                args = [binary, *adapter.arguments(parent, payload, reply)]
                 if adapter.stdin:
                     stdin.write(payload.encode())
                     stdin.seek(0)
                 said = _run(args, env, cwd, stdin, TIMEOUT)
                 if adapter.reply:
-                    with (cwd / adapter.reply).open("rb") as output:
+                    with open(reply, "rb") as output:
                         said = output.read(96001)
                 answer = said[:96001].decode().strip()
                 if not answer or len(answer) > 24000:

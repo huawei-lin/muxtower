@@ -14,7 +14,8 @@ class SqliteSideChatStore:
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT id, role, content, quote, created_at FROM side_chat_messages "
-                "WHERE session_id = ? AND thread = ? ORDER BY rowid ASC",
+                # '': kept from before history was kept per thread; it stays with its session.
+                "WHERE session_id = ? AND thread IN ('', ?) ORDER BY created_at ASC, rowid ASC",
                 (session_id, thread),
             ).fetchall()
         return [
@@ -36,7 +37,7 @@ class SqliteSideChatStore:
                 [(m.id, session_id, thread, m.role.value, m.content, m.quote, m.created_at.isoformat()) for m in pair],
             )
             conn.execute(
-                "DELETE FROM side_chat_messages WHERE session_id = ? AND rowid NOT IN "
+                "DELETE FROM side_chat_messages WHERE session_id = ? AND thread <> '' AND rowid NOT IN "
                 "(SELECT rowid FROM side_chat_messages WHERE session_id = ? AND thread = ? "
                 "ORDER BY rowid DESC LIMIT 40)",
                 (session_id, session_id, thread),

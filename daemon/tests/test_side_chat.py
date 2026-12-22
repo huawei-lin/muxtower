@@ -52,6 +52,7 @@ def test_http(
     assert client.post(url, headers=auth, json={"question": "   "}).status_code == 400
     assert client.post(url, headers=auth, json={"question": "First question", "quote": "quote"}).status_code == 200
     assert ask.call_args.args[2] == app.state.sessions.record(sid).agent_id
+    assert ask.call_args.args[4] == app.state.sessions.record(sid).cwd  # where it reads the project's files
     assert "private screen" not in ask.call_args.args[3]
     assert client.post(url, headers=auth, json={"question": "Second question"}).status_code == 200
     assert "First question" in ask.call_args.args[3]
@@ -217,3 +218,18 @@ def test_a_session_that_cannot_be_forked_is_asked_about_with_what_it_shows(
     assert "the pane says" in ask.call_args.args[3] and "\x1b" not in ask.call_args.args[3]
     local.repo.upsert(replace(local.record(sid), interrupted_at=datetime.now(UTC)))
     assert local.get(sid).capabilities.side_chat is None
+
+
+def test_history_from_before_threads_stays_with_its_session(active: tuple[str, str, Mock], app: FastAPI) -> None:
+    sid, key, _ = active
+    service = app.state.side_chat
+    with service.store.db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO side_chat_messages (id, session_id, thread, role, content, created_at) "
+            "VALUES ('old', ?, '', 'user', 'asked before', '2026-12-01T00:00:00+00:00')",
+            (sid,),
+        )
+    service.ask(sid, key, AskSideChat(question="And now?"))
+    assert [m.content for m in service.thread(sid, key).messages] == ["asked before", "And now?", "Answer"]
+    service.clear(sid, key)
+    assert service.thread(sid, key).messages == []
