@@ -17,7 +17,7 @@ from muxtower.lan.config import read
 from muxtower.lan.identify import Ports
 from muxtower.lan.networks import Network
 from muxtower.lan.plan import plan
-from muxtower.lan.router import Unknown
+from muxtower.lan.router import Sent, Unknown
 from muxtower.lan.scan import Interface, Scan, scan
 
 MAC = "02:00:5e:00:53:01"
@@ -62,14 +62,14 @@ class Machine:
             monkeypatch.setattr(module, "scan", self.scan)
             monkeypatch.setattr(module, "local_name", lambda: self.name)
         self.now = 0.0
-        self.sent = True  # what the system says of a probe
+        self.sent = Sent.SENT  # what the system says of a probe
         monkeypatch.setattr(
             lan_view, "router_ports", lambda: Ports(self.scan, self.probe, self.sleep, lambda: self.now)
         )
         monkeypatch.setattr(lan_view, "_listening", lambda address, port: False)
         monkeypatch.setattr(LocalDaemon, "running", lambda _: True)
 
-    def probe(self, gateway: IPv4Address, source: IPv4Address) -> bool:
+    def probe(self, gateway: IPv4Address, source: IPv4Address) -> Sent:
         self.probes.append((str(gateway), str(source)))
         return self.sent
 
@@ -157,7 +157,8 @@ def test_a_router_that_never_answers_says_why_and_what_to_do(machine: Machine, c
     out = capsys.readouterr().out
     assert (
         "192.168.77.0/24 via 192.168.77.1: not approved, couldn't read the router's hardware address: "
-        "the router did not answer. Check that `ping 192.168.77.1` gets an answer, then run `muxtower expose lan`."
+        "the router did not answer. Check that `ping 192.168.77.1` gets an answer, or that this machine "
+        "reaches the internet, then run `muxtower expose lan`."
     ) in out
     assert "192.168.77.20 kept as a fixed listener, served as before: its network is not approved." in out
     assert "Still served as before by a fixed listener: http://192.168.77.20:8731" in out
@@ -204,7 +205,9 @@ def test_what_expose_writes_is_what_the_daemon_matches(machine: Machine) -> None
 def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machine, capsys: Any) -> None:
     machine.scans = [Scan((home(None, Unknown.REFUSED),))]
     machine.file.write_text('lan = "approved"\n')
+    machine.sent = Sent.REFUSED
     lines = lan_view.lan_status(machine.daemon().settings)
+    assert "Asking the router for its hardware address…" in capsys.readouterr().err
     assert (
         "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not approved "
         "(couldn't read the router's hardware address: the system refused to send to the router)"
@@ -328,5 +331,7 @@ def test_pair_on_an_unapproved_network(machine: Machine, capsys: Any, monkeypatc
 def test_pair_says_why_an_approved_network_is_off(machine: Machine, capsys: Any, monkeypatch: Any) -> None:
     machine.lan()
     machine.scans = [Scan((home(None, Unknown.NO_ENTRY),))]
+    machine.sent = Sent.DOWN
     out = pair_out(machine, capsys, monkeypatch)
+    assert "the router stopped answering. Wait 20 s, then run `muxtower expose lan`." in out
     assert "LAN is off here, on 192.168.77.0/24 via 192.168.77.1: couldn't read the router's hardware address" in out

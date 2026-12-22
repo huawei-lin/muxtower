@@ -28,7 +28,6 @@ from muxtower.lan.config import (
     host_name,
     read,
 )
-from muxtower.lan.identify import missing
 from muxtower.lan.name import local_name
 from muxtower.lan.networks import Network, parse_network, rfc1918
 from muxtower.lan.plan import Place, places, plan
@@ -196,10 +195,8 @@ def cmd_lan(
         if not here and not args.no_router_network:
             print("No private network here (is Wi-Fi on?)", file=sys.stderr)
             return 1
-        if missing(found):
-            print("Asking the router for its hardware address…", flush=True)
-            found = identified(found)  # everything below reads this scan, never the one before
-            here = places(found)
+        found = identified(found)  # everything below reads this scan, never the one before
+        here = places(found)
         result = _approve(here, approved, list(args.no_router_network), ask if interactive else None)
         if result is None:
             return 1

@@ -2,6 +2,7 @@
 name, on which of the networks here."""
 
 import socket
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from muxtower.config import Settings, config_path
 from muxtower.lan import http_url
 from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
-from muxtower.lan.identify import Ports, identify
+from muxtower.lan.identify import Ports, identify, missing
 from muxtower.lan.name import local_name
 from muxtower.lan.plan import Place, Plan, places, plan
 from muxtower.lan.router import couldnt_read
@@ -62,7 +63,10 @@ def router_ports() -> Ports:
 
 
 def identified(found: Scan) -> Scan:
-    """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (a few seconds at most)."""
+    """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (a few seconds at most: said, on
+    stderr, as `expose` and `pair` may be read by a script)."""
+    if missing(found):
+        print("Asking the router for its hardware address…", file=sys.stderr, flush=True)
     return identify(found, router_ports())
 
 

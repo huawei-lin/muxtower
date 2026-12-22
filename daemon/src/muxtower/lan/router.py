@@ -1,5 +1,6 @@
 """The router's MAC address, from the system's ARP table: found, or why not (`Unknown`), never a silent "none"."""
 
+import errno
 import logging
 import re
 import socket
@@ -22,7 +23,26 @@ class Unknown(StrEnum):
     NO_ENTRY = "the system has no entry for the router"
     INCOMPLETE = "the router did not answer"
     OTHER_INTERFACE = "the router was seen on another interface only"
+    DOWN = "the router stopped answering"
     REFUSED = "the system refused to send to the router"
+    UNSENT = "the system could not send to the router"
+
+
+class Sent(StrEnum):
+    """What became of one datagram to the router."""
+
+    SENT = "sent"
+    DOWN = "down"
+    REFUSED = "refused"
+    FAILED = "failed"
+
+
+# macOS, from XNU's source, not seen on a machine: a send to an address whose ARP requests went unanswered fails
+# with EHOSTDOWN for 20 s (net/route.c), and the send that starts those 20 s with EHOSTUNREACH (netinet/in_arp.c).
+# A send that policy denies fails with EHOSTUNREACH (netinet/ip_output.c); that the missing Local Network
+# permission is told this way, or with EPERM, is assumed. So one EHOSTUNREACH proves no denial (`identify.py`).
+# Linux: a firewall that drops what this machine sends gives EPERM.
+_FAILURES = {errno.EHOSTDOWN: Sent.DOWN, errno.EHOSTUNREACH: Sent.REFUSED, errno.EPERM: Sent.REFUSED}
 
 
 def couldnt_read(why: Unknown) -> str:
@@ -31,15 +51,19 @@ def couldnt_read(why: Unknown) -> str:
 
 def next_step(why: Unknown, gateway: object, platform: str = sys.platform) -> str:
     """The one thing to do about it, once the command's own retries are used up."""
-    if why is Unknown.REFUSED and platform == "darwin":
+    if why is Unknown.DOWN:
+        step = "Wait 20 s"
+    elif why is Unknown.REFUSED and platform == "darwin":
         step = "Allow your terminal app in System Settings > Privacy & Security > Local Network"
+    elif why is Unknown.REFUSED:
+        step = "A firewall may be blocking sends to the router: allow them"
     elif why is Unknown.OTHER_INTERFACE:
         step = "Two interfaces are on this network: turn one of them off"
     elif why in (Unknown.COMMAND, Unknown.TIMEOUT):
         look = f"arp -n {gateway}" if platform == "darwin" else "cat /proc/net/arp"
         step = f"See what `{look}` says"
     else:
-        step = f"Check that `ping {gateway}` gets an answer"
+        step = f"Check that `ping {gateway}` gets an answer, or that this machine reaches the internet"
     return f"{step}, then run `muxtower expose lan`."
 
 
@@ -117,15 +141,14 @@ def mac_router(gateway: IPv4Address, interface: str, run: Run) -> Lookup:
     return find(mac_arp(output), gateway, interface)
 
 
-def probe_router(gateway: IPv4Address, source: IPv4Address) -> bool:
+def probe_router(gateway: IPv4Address, source: IPv4Address) -> Sent:
     """One UDP datagram to the router's discard port (9), sent from the interface's own address: the kernel
-    resolves the router's MAC address to send it, so the ARP table has it to read. Nothing answers it. False when
-    the system refused to send it (on macOS, a program without the Local Network permission)."""
+    resolves the router's MAC address to send it, so the ARP table has it to read. Nothing answers it."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind((str(source), 0))
             sock.sendto(b"", (str(gateway), 9))
     except OSError as exc:
         logger.debug("router probe from %s failed: %s", source, exc.strerror or exc)
-        return False
-    return True
+        return _FAILURES.get(exc.errno or 0, Sent.FAILED)
+    return Sent.SENT

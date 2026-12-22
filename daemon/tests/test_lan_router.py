@@ -1,5 +1,7 @@
 """The router's MAC address from recorded, made-up ARP output, and asking again for one that is not there yet."""
 
+import errno
+import socket
 import sys
 from collections.abc import Callable
 from ipaddress import IPv4Address, IPv4Interface
@@ -8,7 +10,7 @@ import pytest
 
 from muxtower.lan.commands import CommandFailed, CommandTimeout, ScanError, run_command
 from muxtower.lan.identify import GIVE_UP, PROBES, Ports, identify
-from muxtower.lan.router import Lookup, Unknown, find, linux_arp, mac_router, next_step
+from muxtower.lan.router import Lookup, Sent, Unknown, find, linux_arp, mac_router, next_step, probe_router
 from muxtower.lan.scan import Interface, Scan, mac_gateways, scan
 
 GATEWAY = IPv4Address("192.0.2.168")
@@ -108,13 +110,13 @@ def wifi(
 class Fake:
     """A clock that only sleeping moves, and a router that answers the `answers`-th datagram (0: none)."""
 
-    def __init__(self, answers: int = 0, sent: Callable[[int], bool] = lambda n: True) -> None:
+    def __init__(self, answers: int = 0, sent: Callable[[int], Sent] = lambda n: Sent.SENT) -> None:
         self.now, self.answers, self.sent = 100.0, answers, sent
         self.probes: list[float] = []
         self.failing = 0
         self.after = wifi(MAC)
 
-    def probe(self, gateway: IPv4Address, source: IPv4Address) -> bool:
+    def probe(self, gateway: IPv4Address, source: IPv4Address) -> Sent:
         assert (str(gateway), str(source)) == ("192.168.77.168", "192.168.77.20")
         self.probes.append(self.now)
         return self.sent(len(self.probes))
@@ -158,9 +160,55 @@ def test_a_failed_look_is_tried_again() -> None:
     assert fake.identify(Scan((wifi(),))).mac == MAC
 
 
-def test_a_refused_datagram_is_said_only_when_the_first_was() -> None:
-    assert Fake(sent=lambda n: False).identify(Scan((wifi(),))).why is Unknown.REFUSED
-    assert Fake(sent=lambda n: n == 1).identify(Scan((wifi(),))).why is Unknown.INCOMPLETE  # gave up by itself
+@pytest.mark.parametrize(
+    ("sent", "why"),
+    [
+        ([Sent.REFUSED] * 5, Unknown.REFUSED),  # a denial holds every time
+        # Run again right after a failure, on macOS: this send starts the 20 s in which the rest fail.
+        ([Sent.REFUSED] + [Sent.DOWN] * 4, Unknown.DOWN),
+        ([Sent.DOWN] * 5, Unknown.DOWN),  # the daemon's own probe, or `expose`, gave the address up before
+        ([Sent.DOWN] * 4 + [Sent.SENT], Unknown.INCOMPLETE),
+        ([Sent.SENT] + [Sent.REFUSED] * 4, Unknown.INCOMPLETE),
+        ([Sent.FAILED] * 5, Unknown.UNSENT),
+        ([Sent.REFUSED] + [Sent.FAILED] * 4, Unknown.UNSENT),
+    ],
+)
+def test_what_became_of_the_datagrams_says_why(sent: list[Sent], why: Unknown) -> None:
+    assert Fake(sent=lambda n: sent[n - 1]).identify(Scan((wifi(),))).why is why
+
+
+def test_a_lookup_that_failed_is_said_before_the_datagrams() -> None:
+    fake = Fake(sent=lambda n: Sent.REFUSED)
+    fake.failing = 1000
+    assert fake.identify(Scan((wifi(why=Unknown.TIMEOUT),))).why is Unknown.TIMEOUT
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (None, Sent.SENT),
+        (errno.EHOSTDOWN, Sent.DOWN),
+        (errno.EHOSTUNREACH, Sent.REFUSED),
+        (errno.EPERM, Sent.REFUSED),
+        (errno.ENETUNREACH, Sent.FAILED),
+    ],
+)
+def test_a_probe_says_how_the_send_failed(code: int | None, expected: Sent, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Socket:
+        def __enter__(self) -> "Socket":
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+
+        def bind(self, address: object) -> None: ...
+
+        def sendto(self, data: bytes, address: object) -> None:
+            assert (data, address) == (b"", ("192.0.2.168", 9))
+            if code is not None:
+                raise OSError(code, "made up")
+
+    monkeypatch.setattr(socket, "socket", lambda *_: Socket())
+    assert probe_router(GATEWAY, IPv4Address("192.0.2.107")) is expected
 
 
 def test_a_network_joined_meanwhile_is_not_taken() -> None:
@@ -176,3 +224,7 @@ def test_one_next_step_for_each_failure() -> None:
             assert step.endswith("then run `muxtower expose lan`.") and "moment" not in step
     assert "Local Network" in next_step(Unknown.REFUSED, GATEWAY, "darwin")
     assert "arp -n 192.0.2.168" in next_step(Unknown.TIMEOUT, GATEWAY, "darwin")
+    assert "firewall" in next_step(Unknown.REFUSED, GATEWAY, "linux")
+    assert "ping" not in next_step(Unknown.REFUSED, GATEWAY, "linux")
+    for platform in ("darwin", "linux"):  # an address given up is no missing permission
+        assert next_step(Unknown.DOWN, GATEWAY, platform) == "Wait 20 s, then run `muxtower expose lan`."

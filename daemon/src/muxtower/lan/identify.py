@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address
 
 from muxtower.lan.commands import ScanError
-from muxtower.lan.router import Unknown, probe_router
+from muxtower.lan.router import Sent, Unknown, probe_router
 from muxtower.lan.scan import Interface, Scan, scan
 
 PROBES = 5
@@ -25,7 +25,7 @@ class Ports:
     """What identifying does outside the process, replaced in tests."""
 
     scan: Callable[[], Scan] = scan
-    probe: Callable[[IPv4Address, IPv4Address], bool] = probe_router
+    probe: Callable[[IPv4Address, IPv4Address], Sent] = probe_router
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
 
@@ -35,10 +35,10 @@ def missing(found: Scan) -> list[Interface]:
     return [i for i in found.usable() if i.addresses and i.gateway is not None and i.mac is None]
 
 
-def _probe(interface: Interface, ports: Ports) -> bool:
+def _probe(interface: Interface, ports: Ports) -> Sent:
     gateway = interface.gateway
     if gateway is None:
-        return True
+        return Sent.FAILED
     source = next((a for a in interface.addresses if gateway in a.network), interface.addresses[0])
     return ports.probe(gateway, source.ip)
 
@@ -59,27 +59,32 @@ def _with_routers(found: Scan, again: Scan) -> Scan:
     return Scan(tuple(one(i) for i in found.interfaces))
 
 
+def _why(interface: Interface, sent: list[Sent]) -> Unknown | None:
+    """Why the router stayed unknown, once what became of the datagrams is known too. The system refuses to send
+    for want of a permission every time; refused once and not again, it gave the address up by itself."""
+    if interface.why not in (Unknown.NO_ENTRY, Unknown.INCOMPLETE) or not sent or Sent.SENT in sent:
+        return interface.why
+    if Sent.DOWN in sent:
+        return Unknown.DOWN
+    return Unknown.REFUSED if set(sent) == {Sent.REFUSED} else Unknown.UNSENT
+
+
 def identify(found: Scan, ports: Ports) -> Scan:
     """Blocking, up to GIVE_UP. The scan with the routers that answered; `why` says what kept the others."""
     began = ports.clock()
     probes, next_probe = 0, began
-    refused: set[str] = set()  # the first datagram was not even sent
+    sent: dict[str, list[Sent]] = {}
     while unknown := missing(found):
         now = ports.clock()
         if now - began >= GIVE_UP:
             break
         if probes < PROBES and now >= next_probe:
             for interface in unknown:
-                if not _probe(interface, ports) and probes == 0:
-                    refused.add(interface.name)
+                sent.setdefault(interface.name, []).append(_probe(interface, ports))
             probes, next_probe = probes + 1, now + PROBE_EVERY
         ports.sleep(LOOK_EVERY)
         try:
             found = _with_routers(found, ports.scan())
         except ScanError:
             continue  # this look failed: the next one may not
-    unanswered = (Unknown.NO_ENTRY, Unknown.INCOMPLETE)
-    return Scan(tuple(
-        replace(i, why=Unknown.REFUSED) if i.name in refused and i.mac is None and i.why in unanswered else i
-        for i in found.interfaces
-    ))  # fmt: skip
+    return Scan(tuple(i if i.mac else replace(i, why=_why(i, sent.get(i.name, []))) for i in found.interfaces))
