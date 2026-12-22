@@ -1,18 +1,18 @@
 """One-time pairing codes. A code is shown (QR or text) to a new device, which redeems it once for its
-own device token. Codes are stored hashed, expire quickly, and claims are rate limited per client."""
+own device token. Codes are stored hashed, expire quickly, and claims are rate limited per client (IPv6: per /64)."""
 
 import hashlib
 import secrets
-import time
-from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
+from muxtower.auth.limits import Windows
 from muxtower.auth.models import ClaimResult, PairCode
 from muxtower.auth.service import TokenService
 from muxtower.config import PairingMode, PairingSettings
-from muxtower.errors import Invalid, TooManyRequests, Unauthorized
+from muxtower.errors import Invalid, Unauthorized
 from muxtower.infra.db import Database
 from muxtower.security.models import FailureKind, NotAGuess
+from muxtower.security.windows import address_key
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CLAIMS_PER_MINUTE = 10
@@ -38,7 +38,7 @@ class PairingService:
         self.tokens = tokens
         self.settings = settings
         self.daemon_name = daemon_name
-        self._attempts: dict[str, deque[float]] = defaultdict(deque)
+        self._attempts = Windows(60, CLAIMS_PER_MINUTE)
 
     def create_code(self, created_by: str, code: str | None = None) -> PairCode:
         """A code that works from now: a new one, or `code`, shown before it worked (`auth/confirm.py`)."""
@@ -53,19 +53,11 @@ class PairingService:
             )
         return PairCode(code=f"{raw[:4]}-{raw[4:]}", expires_at=expires)
 
-    def _rate_limit(self, client: str) -> None:
-        window = self._attempts[client]
-        now = time.monotonic()
-        while window and now - window[0] > 60:
-            window.popleft()
-        if len(window) >= CLAIMS_PER_MINUTE:
-            raise TooManyRequests("too many pairing attempts; wait a minute")
-        window.append(now)
-
     def redeem(self, code: str, client: str) -> str:
         """Uses the code up, for whatever joins with it (a device here, or a node: `nodes/hub.py`): who made it."""
-        self._rate_limit(client)
-        now = datetime.now(UTC).isoformat()
+        at = datetime.now(UTC)
+        self._attempts.take(address_key(client), at, "pairing attempts")
+        now = at.isoformat()
         with self.db.connect() as conn:
             # Single statement: two devices racing for one code cannot both win.
             used = conn.execute(
