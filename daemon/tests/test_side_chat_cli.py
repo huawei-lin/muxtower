@@ -141,19 +141,35 @@ def test_antigravity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: 
     monkeypatch.setenv("HOME", str(me))
     monkeypatch.setattr(adapters.sys, "platform", platform)
     payload = "--trust\n$(touch x) “quoted”; µ 中文"
-    assert cli.CliSideChatRunner().ask(builtin_spec("antigravity"), None, None, payload) == "public answer"
+    project = tmp_path / "project"
+    project.mkdir()
+    said = cli.CliSideChatRunner().ask(builtin_spec("antigravity"), None, None, payload, str(project))
+    assert said == "public answer"
     argv, env, stdin, cwd, settings, tokens, hooks = json.loads(out.read_text())
     (gate,) = json.loads(hooks)["muxtower-side-chat"]["PreToolUse"]
     assert gate["matcher"] == ".*"
     command = ["/bin/sh", "-c", gate["hooks"][0]["command"]]
-    verdict = subprocess.run(command, input="{}", capture_output=True, text=True, check=True)  # noqa: S603
-    assert json.loads(verdict.stdout)["decision"] == "deny"  # as agy runs it
+
+    def decided(said: str) -> str:  # as agy runs it
+        verdict = subprocess.run(command, input=said, capture_output=True, text=True, check=True)  # noqa: S603
+        return json.loads(verdict.stdout)["decision"]
+
+    def called(tool: str, **args: str) -> str:
+        return json.dumps({"toolCall": {"name": tool, "args": args}}, indent=1)
+
+    assert decided(called("read_file")) == decided(called("search_web")) == "allow"
+    for tool in ("run_command", "write_file", "invoke_subagent", "call_mcp_tool", "a_new_tool"):
+        assert decided(called(tool, name="read_file", CommandLine='"name":"read_file"')) == "deny"
+    for unreadable in ("", "{}", "not json", '{"toolCall": null}', "[1]"):
+        assert decided(unreadable) == "deny"
     assert argv[-1] == f"-p={payload}" and stdin == ""
     assert {"--no-server", "--sandbox", "--disable-slash-commands"} <= set(argv)
     assert "--dangerously-skip-permissions" not in argv
-    assert env["HOME"] != str(me) and env["HOME"].startswith(cwd) and not Path(env["HOME"]).exists()
+    assert cwd == str(project) and list(project.iterdir()) == []
+    assert env["HOME"] != str(me) and not env["HOME"].startswith(cwd) and not Path(env["HOME"]).exists()
     assert tokens == ["antigravity-oauth-token"]
     assert set(json.loads(settings)) == {"model", "permissions"} and json.loads(settings)["model"] == "Chosen (Medium)"
     assert set(json.loads(settings)["permissions"]) == {"deny"}
-    assert {"command(*)", "read_file(*)", "write_file(*)", "mcp(*)"} <= set(json.loads(settings)["permissions"]["deny"])
+    denied = set(json.loads(settings)["permissions"]["deny"])
+    assert {"command(*)", "write_file(*)", "mcp(*)"} <= denied and "read_file(*)" not in denied
     assert (real / "antigravity-oauth-token").read_text() == "login"  # the owner's login is left as it was

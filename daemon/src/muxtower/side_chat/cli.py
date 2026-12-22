@@ -82,7 +82,7 @@ class CliSideChatRunner:
         try:
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as stdin:
                 private = Path(tmp)
-                cwd = Path(folder) if adapter.in_folder and folder and os.path.isdir(folder) else private
+                cwd = Path(folder) if folder and os.path.isdir(folder) else private
                 env = {
                     "PATH": os.pathsep.join(dict.fromkeys([*needed, "/usr/bin", "/bin"])),
                     "LANG": "C.UTF-8",
