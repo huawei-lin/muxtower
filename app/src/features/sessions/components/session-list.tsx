@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/cn'
 import { useFoldAnchor } from '../hooks/use-fold-anchor'
+import { useRowInView } from '../hooks/use-row-in-view'
 import { useRowMoves } from '../hooks/use-row-moves'
 import { buildList, type GroupNode, type Held, type RowNode, type SectionNode } from '../model/list'
 import type { Group } from '../model/query'
@@ -326,18 +327,7 @@ export function SessionList({
   useEffect(() => {
     instant.current = null // only for the change it was set for
   })
-  // The open session's row comes into view when it changes (a click, Back or Forward, a key, a notification),
-  // and only when it is off screen (`nearest`: no jump when it already shows); a sticky header's room is
-  // kept above it (the row's scroll margin).
-  // Once per selection, as soon as its row is drawn (the list may still be loading).
-  const shown = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (!selectedKey || shown.current === selectedKey) return
-    const row = root.current?.querySelector<HTMLElement>(`[data-row="${selectedKey.replace(/["\\]/g, '\\$&')}"]`)
-    if (!row) return
-    shown.current = selectedKey
-    row.scrollIntoView?.({ block: 'nearest' })
-  })
+  const watch = useRowInView(root, selectedKey)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
@@ -389,7 +379,7 @@ export function SessionList({
   )
 
   return (
-    <div ref={root} className="flex flex-col" onKeyDown={onKeyDown}>
+    <div ref={root} className="flex flex-col" {...watch} onKeyDown={onKeyDown}>
       {ordering && sortable.length ? (
         <ProjectSort
           ids={sortable}

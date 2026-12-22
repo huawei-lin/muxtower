@@ -154,6 +154,36 @@ it('brings the open session’s row into view once each time it changes, the nea
   }
 })
 
+it('leaves the list where it is when it was used after the click that opened the session; else brings the row into view', () => {
+  const scrolled: string[] = []
+  const was = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.getAttribute('data-row') ?? '')
+  }
+  try {
+    const groups = [device({ '~/acme': [entry('one'), entry('two'), entry('three')] })]
+    const { rerender } = render(<SessionList groups={groups} />, { wrapper: wrapper() })
+    const selected = (key: string) => rerender(<SessionList groups={groups} selectedKey={key} />)
+    const click = (name: string) => {
+      fireEvent.pointerDown(screen.getByRole('link', { name }))
+      fireEvent.click(screen.getByRole('link', { name }))
+    }
+    click('one')
+    selected('d1/one') // its page came at once
+    expect(scrolled).toEqual(['d1/one'])
+    click('two')
+    fireEvent.wheel(screen.getByRole('link', { name: 'one' })) // read on while its page loads
+    selected('d1/two')
+    expect(scrolled).toEqual(['d1/one'])
+    click('two')
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^acme/ })) // a header, a menu
+    selected('d1/three') // opened from elsewhere (a notification, Back): that one is brought
+    expect(scrolled).toEqual(['d1/one', 'd1/three'])
+  } finally {
+    Element.prototype.scrollIntoView = was
+  }
+})
+
 it('moves between rows with the up and down keys, from a focused row only', () => {
   const groups = [device({ '~/acme': [entry('one'), entry('two'), entry('three')] })]
   render(<SessionList groups={groups} />, { wrapper: wrapper() })
