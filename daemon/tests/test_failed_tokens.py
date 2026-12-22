@@ -181,6 +181,48 @@ def test_a_burst_gets_no_more_comparisons_than_the_limit(make_app: MakeApp, monk
     assert app.state.failed_tokens._places == {}
 
 
+def test_a_request_cancelled_before_its_token_is_checked_leaves_no_place_held(
+    make_app: MakeApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stream's token is checked in a thread, which goes on when the request is gone."""
+    app = make_app(**SETTINGS)
+    limiter = app.state.failed_tokens
+    may_guess, reached, go, checked = limiter.may_guess, threading.Event(), threading.Event(), threading.Event()
+
+    def delayed(conn: HTTPConnection) -> bool:
+        reached.set()
+        go.wait(10)
+        try:
+            return bool(may_guess(conn))
+        finally:
+            checked.set()
+
+    monkeypatch.setattr(limiter, "may_guess", delayed)
+    scope = {
+        "type": "websocket", "path": "/v1/stream", "raw_path": b"/v1/stream", "root_path": "", "scheme": "ws",
+        "query_string": b"access_token=wrong", "headers": [(b"host", b"testserver")], "client": (GUESSER, 50000),
+        "server": ("testserver", 80), "subprotocols": [], "extensions": {},
+    }  # fmt: skip
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "websocket.connect"}
+
+    async def send(_message: Any) -> None:
+        raise AssertionError("a cancelled request answers nothing")
+
+    async def cancelled() -> None:
+        request = asyncio.create_task(app(scope, receive, send))
+        assert await asyncio.to_thread(reached.wait, 10)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        go.set()
+        assert await asyncio.to_thread(checked.wait, 10)
+
+    asyncio.run(cancelled())
+    assert limiter._places == {}
+
+
 def test_an_unexpanded_mcp_token_is_never_compared(make_app: MakeApp) -> None:
     """It counts as nothing presented, so it must not be a way to guess: not even a right one gets in."""
     odd = "${a-shared-token-of-this-form}"

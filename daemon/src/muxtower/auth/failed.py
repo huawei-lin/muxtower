@@ -36,6 +36,7 @@ LOG_EVERY_SECONDS = 60.0  # one warning at most, whatever the number of addresse
 # token is compared.
 HELD_KEY = "muxtower.auth_held"
 PLACE_KEY = "muxtower.auth_place"
+ENDED_KEY = "muxtower.auth_ended"  # as they are: filled once the request is over
 BUSY_SECONDS = 1  # the wait when every place left is held by a comparison under way
 
 logger = logging.getLogger("muxtower")
@@ -71,14 +72,16 @@ class FailedTokens:
 
     def may_guess(self, conn: HTTPConnection) -> bool:
         """Whether a guessable token may be compared for this request: only while the address has a place left for
-        one more wrong token, which this request then holds until it is `released` (or `failed`); requests with one
-        token share a place, and one already counted needs none. When not, the request's answer is settled
+        one more wrong token, which this request then holds until it is `released`, `failed` or `ended`; requests
+        with one token share a place, and one already counted needs none. When not, the request's answer is settled
         too: should it fail, it is a 429, even if the address is let go in between (a right token not compared
         must never read as a revoked one)."""
         key = self._key(conn)
         if key is None:
             return True
         with self._lock:
+            if conn.scope.get(ENDED_KEY):  # cancelled while its thread was on the way here: nothing would release it
+                return False
             if key in self._worked:
                 return True
             now, digest = self.clock(), self._digest(conn)
@@ -98,8 +101,15 @@ class FailedTokens:
         return False
 
     def released(self, conn: HTTPConnection) -> None:
-        """The place this request holds, if any, is free again: its token was right, or the request ended."""
+        """The place this request holds, if any, is free again: its token was right."""
         with self._lock:
+            self._release(conn)
+
+    def ended(self, conn: HTTPConnection) -> None:
+        """The request is over: it holds no place, and takes none after this, though a thread of its own may still be
+        about to check its token."""
+        with self._lock:
+            conn.scope.setdefault(ENDED_KEY, []).append(True)
             self._release(conn)
 
     def hold(self, conn: HTTPConnection) -> bool:
