@@ -26,6 +26,7 @@ from muxtower.approval.service import ApprovalService
 from muxtower.asr.dictionary import DictionaryStore
 from muxtower.attachments.store import AttachmentStore
 from muxtower.auth.confirm import CliConfirmations
+from muxtower.auth.failed import FailedTokens
 from muxtower.auth.latch import LATCH_FILE, PairingLatch
 from muxtower.auth.pairing import PairingService
 from muxtower.auth.request_source import OwnAddresses
@@ -788,6 +789,7 @@ def create_app(
         Listening(settings.host, settings.port, settings.extra_hosts, lan.guards), TailscaleCli(),
         lambda who, what, detail: audit.record(who, what, detail=detail),
     )  # fmt: skip
+    client_address = ClientAddress(settings.trusted_proxies)
     state = dict(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,
         origins=OriginPolicy(allowed_origins), bus=bus,
@@ -815,7 +817,8 @@ def create_app(
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
         connection=connection,
-        stream_cookies=StreamCookieSigner(settings.state_dir), client_address=ClientAddress(settings.trusted_proxies),
+        stream_cookies=StreamCookieSigner(settings.state_dir), client_address=client_address,
+        failed_tokens=FailedTokens(client_address, settings.failed_tokens),
     )  # fmt: skip
     for key, value in state.items():
         setattr(app.state, key, value)

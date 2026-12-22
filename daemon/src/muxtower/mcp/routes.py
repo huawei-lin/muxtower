@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from muxtower import __version__
-from muxtower.auth.deps import DAEMON_AUTH_HEADER, get_token_service, is_cli
+from muxtower.auth.deps import DAEMON_AUTH_HEADER, get_token_service, is_cli, verified
 from muxtower.auth.routes import Audit
 from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, Forbidden, Invalid, NotFound, TooLarge, Unavailable
@@ -42,7 +42,7 @@ Tools = Annotated[McpTools, Depends(_tools)]
 def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> Caller:
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer":
-        if device := tokens.verify(presented):
+        if device := verified(request, tokens, presented):
             # A device, whatever its name, never the concierge; the `muxtower` command's token is its own kind.
             return Caller(device.name, device=True, cli=is_cli(device))
         if (parsed := parse_session_token(presented)) and request.app.state.sessions.holds_token(*parsed):

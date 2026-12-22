@@ -19,6 +19,9 @@
 | `tmux_socket` | `MUXTOWER_TMUX_SOCKET` | `muxtower` | tmux server for sessions muxtower starts |
 | `pairing.mode` | `MUXTOWER_PAIRING_MODE` | `device` | `shared`: every pairing hands out `pairing.shared_token` (for gates that must know each token) |
 | `pairing.requests` | `MUXTOWER_PAIRING_REQUESTS` | `true` | pairing by request: a device that is not paired asks, a paired device allows it ([Security](security.md)); `false` leaves pairing codes only. A value that is not true or false turns it off, logged |
+| `failed_tokens.enabled` | `MUXTOWER_FAILED_TOKENS_ENABLED` | `true` | limit wrong tokens per address ([Security](security.md)) |
+| `failed_tokens.attempts` | — | `20` | different wrong tokens an address may present within the window (5 to 1000) |
+| `failed_tokens.window_seconds` | — | `600` | the window (60 to 3600). A bad `failed_tokens` value is ignored, logged, and its default applies |
 | `trusted_proxies` | `MUXTOWER_TRUSTED_PROXIES` | loopback | CIDRs of reverse proxies whose `X-Forwarded-For` is believed (for per-client rate limits, and the addresses a security incident shows) |
 | `state_dir` | `MUXTOWER_STATE_DIR` | `~/.local/state/muxtower` | database, keys |
 | `serve_ui` | `MUXTOWER_SERVE_UI` | `true` | serve the web app at `/` (and the glasses app at `/g2/`) |

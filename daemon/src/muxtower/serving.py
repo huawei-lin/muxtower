@@ -31,7 +31,7 @@ from muxtower.playbook.routes import router as playbook_router
 from muxtower.recovery.routes import router as recovery_router
 from muxtower.runtimes.routes import router as runtimes_router
 from muxtower.search.routes import router as search_router
-from muxtower.security.address import client_locator
+from muxtower.security.address import UntrustedProxies, client_locator
 from muxtower.security.middleware import FailureCounter, mark
 from muxtower.security.routes import router as security_router
 from muxtower.sessions.media_routes import router as media_router
@@ -70,8 +70,9 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
     # Outermost: every 401/403 the daemon answers, after the exception handlers and LAN's check (`security/`).
     incidents = app.state.incidents
     app.add_middleware(
-        FailureCounter, tracker=incidents.tracker, locate=client_locator(app.state.client_address), wake=incidents.wake
-    )
+        FailureCounter, tracker=incidents.tracker, locate=client_locator(app.state.client_address), wake=incidents.wake,
+        failed=app.state.failed_tokens, look=UntrustedProxies(app.state.client_address).look,
+    )  # fmt: skip
 
     handled: tuple[tuple[type[Exception], int], ...] = (*STATUSES, (TmuxError, 503))
     for error, status in handled:

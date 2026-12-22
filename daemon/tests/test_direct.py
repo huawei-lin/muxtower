@@ -98,9 +98,9 @@ def test_a_node_makes_only_direct_tokens_and_a_new_one_replaces_the_last(app: Fa
     api = app.state.hub.api
     first = api.handle("mint_token", {"name": token_name("Pixel")})
     second = api.handle("mint_token", {"name": token_name("Pixel")})
-    assert app.state.tokens.verify(second) and not app.state.tokens.verify(first)
+    assert app.state.tokens.verify(second, guessable=True) and not app.state.tokens.verify(first, guessable=True)
     api.handle("revoke_token", {"name": token_name("Pixel")})
-    assert not app.state.tokens.verify(second)
+    assert not app.state.tokens.verify(second, guessable=True)
     with pytest.raises(Invalid):
         api.handle("mint_token", {"name": "Pixel"})  # never a token named like another device's
 

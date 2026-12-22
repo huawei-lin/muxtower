@@ -51,6 +51,15 @@ class PairingSettings(BaseModel):
     requests: bool = True
 
 
+class FailedTokenSettings(BaseModel):
+    """`[failed_tokens]`: an address that presented `attempts` different wrong tokens within `window_seconds` gets 429
+    for what fails there, until the oldest is that old (`auth/failed.py`). A bad value is left out, logged."""
+
+    enabled: bool = True
+    attempts: int = Field(default=20, ge=5, le=1000)
+    window_seconds: int = Field(default=600, ge=60, le=3600)
+
+
 class RemoteControlSettings(BaseModel):
     """Claude Code Remote Control sessions of the Claude account logged in on this machine (private API)."""
 
@@ -449,6 +458,7 @@ class Settings(BaseModel):
     trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32", "::1/128"])
     cors: CorsSettings = Field(default_factory=CorsSettings)
     pairing: PairingSettings = Field(default_factory=PairingSettings)
+    failed_tokens: FailedTokenSettings = Field(default_factory=FailedTokenSettings)
     remote_control: RemoteControlSettings = Field(default_factory=RemoteControlSettings)
     codex: CodexSettings = Field(default_factory=CodexSettings)
     summaries: SummarySettings = Field(default_factory=SummarySettings)
@@ -502,6 +512,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_PAIRING_MODE": ("pairing", "mode"),
     "MUXTOWER_PAIRING_SHARED_TOKEN": ("pairing", "shared_token"),
     "MUXTOWER_PAIRING_REQUESTS": ("pairing", "requests"),
+    "MUXTOWER_FAILED_TOKENS_ENABLED": ("failed_tokens", "enabled"),
     "MUXTOWER_ADOPT_SOCKETS": ("adopt_sockets",),
     "MUXTOWER_TRUSTED_PROXIES": ("trusted_proxies",),
     "MUXTOWER_REMOTE_CONTROL_ENABLED": ("remote_control", "enabled"),
@@ -554,6 +565,7 @@ def load_settings(
 
     _drop_bad_concierge_name(data)
     _bad_pairing_requests(data)
+    _drop_bad_failed_tokens(data)
     settings = Settings.model_validate(data)
     settings.set_by_file = set(_dotted(data))
     settings.config_file = config_file
@@ -592,6 +604,24 @@ def _bad_pairing_requests(data: dict[str, Any]) -> None:
         return
     logger.warning("pairing.requests is %r, not true or false: pairing by request is off", value)
     pairing["requests"] = False
+
+
+def _drop_bad_failed_tokens(data: dict[str, Any]) -> None:
+    """A `failed_tokens` value that is none is left out, logged, and its default applies: a typo neither stops the
+    daemon nor turns the limiter off."""
+    if "failed_tokens" not in data:
+        return
+    table = data["failed_tokens"]
+    if not isinstance(table, dict):
+        logger.warning("ignoring failed_tokens: not a table; its defaults apply")
+        del data["failed_tokens"]
+        return
+    for key in list(table):
+        try:
+            FailedTokenSettings.model_validate({key: table[key]})
+        except ValidationError as exc:
+            logger.warning("ignoring failed_tokens.%s: %s; the default applies", key, exc.errors()[0]["msg"])
+            del table[key]
 
 
 def _dotted(data: dict[str, Any], prefix: str = "") -> list[str]:

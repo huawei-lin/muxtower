@@ -13,7 +13,8 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from muxtower.auth.deps import WS_BEARER_PREFIX, WS_SUBPROTOCOL, CurrentDevice
+from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, verified
+from muxtower.auth.presented import offered_protocols, socket_token
 from muxtower.auth.stream_cookie import COOKIE_NAME, COOKIE_PATH, MAX_AGE_SECONDS
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.infra.tmux import TmuxError
@@ -32,7 +33,6 @@ RETRY_SECONDS = (1.0, 2.0, 4.0, 8.0, 15.0)
 # Never read again sooner than this after the last read: a busy hub publishes its session list most ticks,
 # and a node's conversation that is unavailable is asked of the node each time.
 RETRY_FLOOR_SECONDS = 1.0
-QUERY_TOKEN = "access_token"  # noqa: S105 - a parameter name, not a secret
 router = APIRouter(prefix="/v1", tags=["stream"])
 
 
@@ -147,9 +147,7 @@ def stream_cookie(request: Request, device: CurrentDevice) -> Response:
 def _refusal(ws: WebSocket) -> Mark:
     """What a refused socket presented: nothing, only a cookie this daemon made (expired, or its device revoked:
     the owner's), or a token that is wrong."""
-    offered = [p.strip() for p in ws.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
-    token = next((p.removeprefix(WS_BEARER_PREFIX) for p in offered if p.startswith(WS_BEARER_PREFIX)), None)
-    if (token or ws.query_params.get(QUERY_TOKEN, "")).strip():
+    if socket_token(ws).strip():
         return FailureKind.DEVICE_TOKEN
     cookie = ws.cookies.get(COOKIE_NAME)
     if cookie and not ws.app.state.stream_cookies.ours(cookie):
@@ -160,7 +158,7 @@ def _refusal(ws: WebSocket) -> Mark:
 def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
     """Blocking (the database). (device name or None, whether the client offered the muxtower subprotocol)."""
     state = ws.app.state
-    offered = [p.strip() for p in ws.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+    offered = offered_protocols(ws)
     origin, host = ws.headers.get("origin"), ws.headers.get("host")
 
     cookie = ws.cookies.get(COOKIE_NAME)
@@ -169,9 +167,7 @@ def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
         if name is not None and (name in state.tokens.extra or any(t.name == name for t in state.tokens.list())):
             return name, WS_SUBPROTOCOL in offered
 
-    token = next((p.removeprefix(WS_BEARER_PREFIX) for p in offered if p.startswith(WS_BEARER_PREFIX)), None)
-    token = token or ws.query_params.get(QUERY_TOKEN, "")
-    device = state.tokens.verify(token)
+    device = verified(ws, state.tokens, socket_token(ws))
     return (device.name if device else None), WS_SUBPROTOCOL in offered
 
 
@@ -377,11 +373,13 @@ class _Connection:
 
 @router.websocket("/stream")
 async def stream(ws: WebSocket) -> None:
-    device, wants_subprotocol = await asyncio.to_thread(_authenticate, ws)
+    # First, before any credential is looked at: a page the owner visits can open sockets here from their address,
+    # and what it presents must count for nothing.
     if not ws.app.state.origins.websocket_allowed(ws.headers.get("origin"), ws.headers.get("host")):
         mark(ws.scope, NotAGuess.ORIGIN)  # configuration, not a credential
         await ws.close(code=4403)
         return
+    device, wants_subprotocol = await asyncio.to_thread(_authenticate, ws)
     if device is None:
         mark(ws.scope, _refusal(ws))
         await ws.close(code=4401)
