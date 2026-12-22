@@ -73,6 +73,12 @@ def serving(found: Scan, config: LanConfig, covered: set[str]) -> Plan:
     return plan(found, config, covered, set(), {place.address for place in places(found)})
 
 
+def _mode_line(config: LanConfig) -> str:
+    if config.mode is Mode.APPROVED:
+        return "LAN mode: only networks you approved"
+    return "LAN mode: every network (`muxtower expose lan --this-network` limits it)"
+
+
 def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
     """Raises ConfigUnreadable, ScanError."""
     config = config if config is not None else read(config_file(settings))
@@ -118,7 +124,7 @@ def lan_status(settings: Settings) -> list[str]:
     if config.mode is None:
         return ["LAN mode: off (`muxtower expose lan` turns it on)"]
     lines = [
-        "LAN mode: " + ("approved networks only" if config.mode is Mode.APPROVED else "any private network"),
+        _mode_line(config),
         f"LAN name: {view.name or 'none found'}",
         "Approved networks: " + (", ".join(str(n) for n in config.networks) or "none"),
     ]

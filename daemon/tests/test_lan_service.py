@@ -214,7 +214,7 @@ async def test_widening_tells_the_owner_once_and_across_restarts(world: World) -
     world.write('lan = "private"\n')  # written while the daemon is stopped
     lan = world.service()
     await lan.tick()
-    assert len(world.told) == 1 and "any private network" in world.told[0][1]
+    assert len(world.told) == 1 and "every private network" in world.told[0][1]
     assert world.inbox == [1]  # the app's Todo list is told it changed
     await lan.tick()
     assert len(world.told) == 1
@@ -401,7 +401,7 @@ async def told_after(world: World, before: str, after: str) -> list[str]:
 
 
 NONE_YET, EVERY = 'lan = "approved"\n', 'lan = "private"\n'
-WIDER = "LAN mode now serves any private network, cafés and hotels too"
+WIDER = "LAN mode now serves every private network this machine joins, cafés and hotels too"
 
 
 @pytest.mark.parametrize(

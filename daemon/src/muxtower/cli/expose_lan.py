@@ -1,5 +1,5 @@
 """`muxtower expose lan`: LAN mode, which serves the daemon on this machine's private addresses and follows the
-network (`lan/`), on networks the owner approved or on any private network.
+network (`lan/`), on networks the owner approved or on every private network it joins.
 
 Asked for, it is turned on: a router whose MAC address cannot be read is no reason to refuse, only a line that says
 so. It writes the config file only (`lan`, `lan_networks`, `lan_name`, and extra_hosts when it moves a fixed
@@ -8,10 +8,12 @@ goes through the API."""
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.cli.config_file import Value, write_keys
+from muxtower.cli.lan_ask import pick_mode, subnets
 from muxtower.cli.lan_fixed import takeover
 from muxtower.cli.lan_view import LanView, config_file, covered, identified, serving
 from muxtower.config import Settings
@@ -30,16 +32,17 @@ from muxtower.lan.config import (
 from muxtower.lan.name import local_name
 from muxtower.lan.networks import Network, parse_network
 from muxtower.lan.plan import Place, places
-from muxtower.lan.scan import scan
+from muxtower.lan.scan import Scan, scan
 
+LIMITED = "LAN is limited to approved networks."
+RUN_AGAIN = "run this again on your network."
 UNCONFIRMED = "Couldn't confirm the router, so any network with these same addresses counts as this one."
 NO_ROUTER = "No router seen here, so any network with these same addresses counts as this one."
 TRUSTED = "Plain HTTP, so use it on networks you trust."
+PLAIN = "LAN is plain HTTP."
+UNTRUSTED = "Plain HTTP: on Wi-Fi you don't control, others could read your token and control your sessions."
+BACK = "Back to one network: muxtower expose lan --this-network"
 START = "Nothing is running now. Start it: muxtower serve (or muxtower setup, for a service)"
-
-
-def _subnets(here: list[Place]) -> str:
-    return ", ".join(sorted({str(p.network.subnet) for p in here}))
 
 
 def _off(file: Path, settings: Settings) -> int:
@@ -95,6 +98,13 @@ def _covers(entry: Network, network: Network) -> bool:
     return entry.same_place(network) or (network.gateway is None and entry.subnet == network.subnet)
 
 
+def _narrow(file: Path, current: LanConfig) -> list[str] | None:
+    """Every network to approved ones: written before anything that could fail. What the owner must know of it; None
+    when it could not be written."""
+    kept, said = takeover(current.extra_hosts, Mode.APPROVED, Scan(), [])
+    return said if write_keys(file, {MODE_KEY: str(Mode.APPROVED), "extra_hosts": kept or None}) else None
+
+
 def _parse_extra(cidrs: list[str]) -> list[Network] | None:
     found = []
     for cidr in cidrs:
@@ -106,7 +116,12 @@ def _parse_extra(cidrs: list[str]) -> list[Network] | None:
     return found
 
 
-def cmd_lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
+def cmd_lan(
+    args: argparse.Namespace,
+    daemon: LocalDaemon,
+    interactive: bool | None = None,
+    ask: Callable[[str], str] = input,
+) -> int:
     settings = daemon.settings
     file = config_file(settings)
     try:
@@ -126,15 +141,23 @@ def cmd_lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     extra = _parse_extra(list(args.no_router_network))
     if extra is None:
         return 1
+    problem = ""
     try:
         found = scan()
     except ScanError as exc:
-        print(f"Cannot read this machine's networks: {exc}", file=sys.stderr)
-        return 1
+        found, problem = Scan(), f"Cannot read this machine's networks: {exc}"
     here = places(found)
     if args.forget:
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
         return _forget(file, current, here, changes)
-    mode = Mode.PRIVATE if args.any_private else Mode.APPROVED if args.approved else current.mode or Mode.APPROVED
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    mode, asked = pick_mode(args, current.mode, here, ask if interactive else None)
+    narrowed = mode is Mode.APPROVED and current.mode is Mode.PRIVATE
+    still = _narrow(file, current) if narrowed else []
+    if still is None:
+        return 1
     if mode is Mode.APPROVED and settings.host == ALL_IPV4:
         print(
             "host = 0.0.0.0 listens on every interface: approving networks would have no effect. "
@@ -142,8 +165,14 @@ def cmd_lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
             file=sys.stderr,
         )
         return 1
-    if mode is Mode.APPROVED and not here and not extra:
-        print("No private network here (is Wi-Fi on?)", file=sys.stderr)
+    if problem or (mode is Mode.APPROVED and not here and not extra):
+        if narrowed:
+            if changes and not write_keys(file, changes):
+                return 1
+            for line in [f"{LIMITED} {problem or 'None here now'}: {RUN_AGAIN}", *still]:
+                print(line)
+            return 0
+        print(problem or "No private network here (is Wi-Fi on?)", file=sys.stderr)
         return 1
     approved = list(current.networks)
     if mode is Mode.APPROVED:
@@ -162,7 +191,7 @@ def cmd_lan(args: argparse.Namespace, daemon: LocalDaemon) -> int:
     view = LanView(new, settings.port, here, serving(found, new, held))
     view.name = new.name or local_name()
     fixed = [p for p in here if p.address in held or ALL_IPV4 in held]
-    for line in [*_result(view, daemon.running(), fixed), *said]:
+    for line in [*_result(view, daemon.running(), fixed, asked), *said]:
         print(line)
     return 0
 
@@ -177,23 +206,21 @@ def _caution(view: LanView) -> list[str]:
     return [NO_ROUTER] if any(n.gateway is None for n in networks) else []
 
 
-def _result(view: LanView, running: bool, fixed: list[Place]) -> list[str]:
+def _result(view: LanView, running: bool, fixed: list[Place], asked: bool) -> list[str]:
     """A few lines: what is served now, one reminder, what to do next. `fixed`: this machine's places that listeners
-    outside LAN mode hold."""
+    outside LAN mode hold. `asked`: the question just said what every network means."""
     every = view.config.mode is Mode.PRIVATE
-    on = "LAN is on, on any private network" if every else "LAN is on"
+    on = "LAN is on, on every network" if every else "LAN is on"
+    reminder = TRUSTED if not every else PLAIN if asked else UNTRUSTED
+    back = [BACK] if every else []
     urls = [*([view.name_url] if view.name_url else []), *view.ip_urls()]
     urls += [f"{http_url(place.address, view.port)} (fixed listener)" for place in fixed]
     if not running:
-        where = (
-            "any private network"
-            if every
-            else _subnets([*view.plan.open.values(), *fixed]) or "the networks you approved"
-        )
+        where = "every network" if every else subnets([*view.plan.open.values(), *fixed]) or "the networks you approved"
         saved = f"Saved: LAN will be on for {where} when muxtower runs for this user."
-        return [saved, *_caution(view), TRUSTED, START]
+        return [saved, *_caution(view), reminder, START, *back]
     if not urls:
         none = "This machine is on none now." if every else "This machine is on no network you approved."
-        return [f"{on}. {none}", TRUSTED]
+        return [f"{on}. {none}", reminder, *back]
     also = f" (also {', '.join(urls[1:])})" if urls[1:] else ""
-    return [f"{on}: {urls[0]}{also}", *_caution(view), f"{TRUSTED} Next: muxtower pair"]
+    return [f"{on}: {urls[0]}{also}", *_caution(view), f"{reminder} Next: muxtower pair", *back]

@@ -1,7 +1,7 @@
-"""Step 3: how the phone reaches muxtower: LAN (plain HTTP, networks you approve), Tailscale (HTTPS), or later.
+"""Step 3: how the phone reaches muxtower: LAN (plain HTTP), Tailscale (HTTPS), or later.
 
-Applying runs the `muxtower expose` commands themselves (LAN mode in its approved-networks mode only), so their
-checks, writes and words are the same. Picking one adds it; turning one off is an option of its own."""
+Applying runs the `muxtower expose` commands themselves, so their questions, checks, writes and words are the same.
+Picking one adds it; turning one off is an option of its own."""
 
 import argparse
 from collections.abc import Callable
@@ -15,7 +15,7 @@ from muxtower.lan.config import ConfigUnreadable, Mode, read
 
 
 def _lan(ctx: Context) -> str | None:
-    """What LAN mode is set to ("approved networks (1)", "any private network"), None when off."""
+    """What LAN mode is set to ("approved networks (1)", "every network"), None when off."""
     try:
         config = read(config_file(ctx.settings))
     except ConfigUnreadable as exc:
@@ -23,7 +23,7 @@ def _lan(ctx: Context) -> str | None:
     if config.mode is Mode.APPROVED:
         return f"approved networks ({len(config.networks)})"
     if config.mode is Mode.PRIVATE:
-        return "any private network"
+        return "every network"
     return None
 
 
@@ -52,10 +52,7 @@ def _tailscale_detail() -> str:
     return "Tailscale is signed in here."
 
 
-LAN = (
-    "Plain HTTP: NOT encrypted, anyone on that network can read it. Only networks you approve (the one here now). "
-    "No home-screen app, no notifications."
-)
+LAN = "Plain HTTP: NOT encrypted, anyone on that network can read it. " "No home-screen app, no notifications."
 TAILSCALE = "HTTPS, encrypted; only devices signed in to your tailnet. App and notifications work. Phone: the app."
 
 
@@ -81,10 +78,10 @@ def options(ctx: Context) -> list[Option]:
 
 def _expose_lan(ctx: Context, off: bool) -> int:
     args = argparse.Namespace(
-        via="lan", ip=None, all=False, off=off, approved=not off, any_private=False, forget=False,
+        via="lan", ip=None, all=False, off=off, approved=False, any_private=False, forget=False,
         name=None, no_router_network=[],
     )  # fmt: skip
-    return cmd_lan(args, ctx.daemon)
+    return cmd_lan(args, ctx.daemon, interactive=True, ask=ctx.ask)
 
 
 def _expose_tailscale(ctx: Context, off: bool) -> int:

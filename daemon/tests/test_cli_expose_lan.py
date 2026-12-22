@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from muxtower.cli import expose_lan, lan_view, pair
+from muxtower.cli import expose, expose_lan, lan_view, pair
 from muxtower.cli.client import LocalDaemon
 from muxtower.config import load_settings
 from muxtower.lan.commands import ScanError
@@ -31,6 +31,16 @@ NAME, ADDRESS = "http://build-box.local:8731", "http://192.168.77.20:8731"
 ON = f"LAN is on: {NAME} (also {ADDRESS})"
 TRUSTED = "Plain HTTP, so use it on networks you trust."
 NEXT = f"{TRUSTED} Next: muxtower pair"
+EVERY = "LAN is on, on every network"
+PLAIN = "LAN is plain HTTP."
+UNTRUSTED = "Plain HTTP: on Wi-Fi you don't control, others could read your token and control your sessions."
+BACK = "Back to one network: muxtower expose lan --this-network"
+QUESTION = [
+    "Which networks should muxtower be on?",
+    "  1. Only this network (192.168.77.0/24)",
+    "  2. Every network, always. LAN is plain HTTP: on other Wi-Fi (cafés, hotels), others could read your token",
+    "     and control your sessions.",
+]
 UNCONFIRMED = "Couldn't confirm the router, so any network with these same addresses counts as this one."
 NO_ROUTER = "No router seen here, so any network with these same addresses counts as this one."
 
@@ -74,6 +84,7 @@ class Machine:
         self.scans: list[Scan] = [Scan((home(),))]
         self.probes: list[tuple[str, str]] = []
         self.name: str | None = "build-box.local"
+        self.asked: list[str] = []
         for module in (expose_lan, lan_view):
             monkeypatch.setattr(module, "scan", self.scan)
             monkeypatch.setattr(module, "local_name", lambda: self.name)
@@ -101,16 +112,27 @@ class Machine:
         )
         return LocalDaemon(settings)
 
-    def lan(self, *flags: str, **overrides: Any) -> int:
+    def lan(self, *flags: str, tty: bool = False, answers: tuple[str, ...] = (), **overrides: Any) -> int:
+        self.asked = []
+        given = list(answers)
+
+        def ask(question: str) -> str:
+            self.asked.append(question)
+            if not given:
+                raise EOFError
+            return given.pop(0)
+
+        on = set(flags)
         args = argparse.Namespace(
-            via="lan", ip=None, all=False, off="--off" in flags, approved="--approved" in flags,
-            any_private="--any-private" in flags, forget="--forget" in flags, name=None, no_router_network=[],
+            via="lan", ip=None, all=False, off="--off" in on, forget="--forget" in on, name=None, no_router_network=[],
+            approved=bool({"--approved", "--this-network"} & on),
+            any_private=bool({"--any-private", "--any-network"} & on),
         )  # fmt: skip
         if "--name" in flags:
             args.name = flags[flags.index("--name") + 1]
         if "--no-router-network" in flags:
             args.no_router_network = [flags[flags.index("--no-router-network") + 1]]
-        return expose_lan.cmd_lan(args, self.daemon(**overrides))
+        return expose_lan.cmd_lan(args, self.daemon(**overrides), interactive=tty, ask=ask)
 
     def config(self) -> str:
         return self.file.read_text()
@@ -207,17 +229,136 @@ def test_with_no_daemon_it_says_saved_and_how_to_start(machine: Machine, capsys:
     assert machine.lan() == 0
     assert said(capsys) == [saved.format("192.168.77.0/24"), TRUSTED, start]
     assert machine.lan("--any-private") == 0
-    assert said(capsys) == [saved.format("any private network"), TRUSTED, start]
+    assert said(capsys) == [saved.format("every network"), UNTRUSTED, start, BACK]
 
 
 def test_any_private_asks_no_router(machine: Machine, capsys: Any) -> None:
     machine.scans = [Scan((home(None),))]
     assert machine.lan("--any-private") == 0
     assert machine.probes == [] and 'lan = "private"' in machine.config() and "lan_networks" not in machine.config()
-    assert said(capsys) == [f"LAN is on, on any private network: {NAME} (also {ADDRESS})", NEXT]
+    assert said(capsys) == [f"{EVERY}: {NAME} (also {ADDRESS})", f"{UNTRUSTED} Next: muxtower pair", BACK]
     machine.scans = [Scan(())]
     assert machine.lan() == 0  # the mode stays
-    assert said(capsys) == ["LAN is on, on any private network. This machine is on none now.", TRUSTED]
+    assert said(capsys) == [f"{EVERY}. This machine is on none now.", UNTRUSTED, BACK]
+
+
+def modes(machine: Machine) -> tuple[str, list[str]]:
+    config = read(machine.file)
+    return str(config.mode), [str(n) for n in config.networks]
+
+
+BOTH = f'lan = "private"\nlan_networks = ["{OFFICE}"]\n'  # every network, and one approved before
+ALL_ON = [f"{EVERY}: {NAME} (also {ADDRESS})", f"{PLAIN} Next: muxtower pair", BACK]
+
+
+@pytest.mark.parametrize(
+    ("config", "answers", "asked", "mode"),
+    [
+        ("", ("",), ["[1]"], "approved"),
+        ("", ("1",), ["[1]"], "approved"),
+        ("", (" 2 ",), ["[1]"], "private"),
+        ("", ("yes", "2"), ["[1]"] * 2, "private"),
+        ("", ("yes", "3", "2"), ["[1]"] * 2, "approved"),  # two answers that are none
+        ("", (), ["[1]"], "approved"),  # the end of input
+        ('lan = "approved"\n', ("",), ["[1]"], "approved"),
+        (BOTH, ("",), ["[2]"], "private"),
+        (BOTH, ("x", "x"), ["[2]"] * 2, "private"),
+        (BOTH, (), ["[2]"], "private"),
+        (BOTH, ("1",), ["[2]"], "approved"),
+    ],
+)
+def test_the_question(
+    machine: Machine, capsys: Any, config: str, answers: tuple[str, ...], asked: list[str], mode: str
+) -> None:
+    machine.file.write_text(config)
+    assert machine.lan(tty=True, answers=answers) == 0
+    assert machine.asked == [f"Choice {default}: " for default in asked]
+    kept = [OFFICE] if config == BOTH else []
+    assert modes(machine) == (mode, kept if mode == "private" else [*kept, HOME])
+    ended = [] if answers else [""]  # the prompt's line
+    assert said(capsys) == [*QUESTION, *ended, *(ALL_ON if mode == "private" else [ON, NEXT])]
+
+
+@pytest.mark.parametrize("flags", [("--this-network",), ("--any-network",), ("--name", "box.example"), ("--forget",)])
+def test_a_flag_is_not_asked_about(machine: Machine, flags: tuple[str, ...]) -> None:
+    machine.lan(*flags, tty=True)
+    assert machine.asked == []
+
+
+@pytest.mark.parametrize(("config", "mode"), [("", "approved"), ('lan = "approved"\n', "approved"), (BOTH, "private")])
+def test_without_a_terminal_the_mode_stays(machine: Machine, config: str, mode: str) -> None:
+    machine.file.write_text(config)
+    assert machine.lan() == 0
+    assert machine.asked == [] and modes(machine)[0] == mode
+
+
+def test_the_flags_and_their_old_names() -> None:
+    parser = argparse.ArgumentParser()
+    expose.add_expose_parser(parser.add_subparsers())
+    for flags, approved, every in (
+        (["--this-network"], True, False),
+        (["--approved"], True, False),
+        (["--any-network"], False, True),
+        (["--any-private"], False, True),
+        ([], False, False),
+    ):
+        args = parser.parse_args(["expose", "lan", *flags])
+        assert (args.approved, args.any_private) == (approved, every)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["expose", "lan", "--this-network", "--any-network"])
+
+
+def test_back_to_approved_networks_always_works(machine: Machine, monkeypatch: Any, capsys: Any) -> None:
+    limited = "LAN is limited to approved networks. {}: run this again on your network."
+
+    def start(scan: Scan, extra: str = "") -> None:
+        machine.file.write_text(f'{extra}lan = "private"\nlan_networks = ["{OFFICE}"]\n')
+        machine.scans = [scan]
+
+    start(Scan((home(),)))
+    assert machine.lan("--this-network") == 0
+    assert said(capsys) == [ON, NEXT] and modes(machine) == ("approved", [OFFICE, HOME])
+    start(Scan((home(None, Unknown.TIMEOUT),)))
+    assert machine.lan("--this-network") == 0
+    assert said(capsys) == [ON, UNCONFIRMED, NEXT] and modes(machine) == ("approved", [OFFICE, PLACE])
+
+    start(Scan(()), 'extra_hosts = ["10.1.1.1", "0.0.0.0"]\n')
+    assert machine.lan("--this-network") == 0
+    restart = "Restart muxtower: its old listener on every network (0.0.0.0) is open until then."
+    assert said(capsys) == [limited.format("None here now"), restart] and modes(machine) == ("approved", [OFFICE])
+    assert read(machine.file).extra_hosts == ("10.1.1.1",)  # 0.0.0.0 serves every network too
+    start(Scan(()))
+    assert machine.lan(tty=True, answers=("1",)) == 0
+    assert "  1. Only networks you approve" in said(capsys) and modes(machine) == ("approved", [OFFICE])
+
+    def broken() -> Scan:
+        raise ScanError("ip timed out")
+
+    start(Scan(()))
+    monkeypatch.setattr(expose_lan, "scan", broken)
+    assert machine.lan("--this-network") == 0
+    assert said(capsys) == [limited.format("Cannot read this machine's networks: ip timed out")]
+    assert modes(machine) == ("approved", [OFFICE])
+
+    start(Scan((home(),)))
+
+    def crash(*_: object) -> Scan:
+        raise RuntimeError("made up")
+
+    monkeypatch.setattr(expose_lan, "scan", machine.scan)
+    monkeypatch.setattr(expose_lan, "identified", crash)
+    with pytest.raises(RuntimeError):
+        machine.lan("--this-network")
+    assert modes(machine) == ("approved", [OFFICE])
+
+
+def test_the_mode_in_status(machine: Machine) -> None:
+    machine.file.write_text('lan = "private"\n')  # as an older version wrote it
+    status = lan_view.lan_status(machine.daemon().settings)
+    assert status[0] == "LAN mode: every network (`muxtower expose lan --this-network` limits it)"
+    assert machine.probes == []
+    machine.file.write_text('lan = "approved"\n')
+    assert lan_view.lan_status(machine.daemon().settings)[0] == "LAN mode: only networks you approved"
 
 
 def test_real_errors_stay_errors(machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:

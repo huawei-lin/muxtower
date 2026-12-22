@@ -201,14 +201,14 @@ def test_connection_offers_later_first_on_a_fresh_machine_and_says_what_each_mea
     assert connection.current(ctx) == "this machine only"
 
 
-def test_lan_runs_expose_lan_in_its_approved_networks_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_lan_runs_expose_lan_with_its_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     machine = Machine(tmp_path, answers=["2"])
     exposed = Exposed(monkeypatch, machine)
     from muxtower.cli.setup.steps import run_step
 
     run_step(machine.context(), connection.CONNECTION)
     kind, args, kw = exposed.calls[0]
-    assert kind == "lan" and args.approved and not args.any_private and not args.off
+    assert kind == "lan" and not (args.approved or args.any_private or args.off) and kw["interactive"] is True
     ctx = machine.context()
     ctx.reload()
     assert connection.current(ctx) == "LAN: approved networks (1)"

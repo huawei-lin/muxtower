@@ -194,11 +194,13 @@ def add_expose_parser(sub: Any) -> None:
     lan = targets.add_parser("lan", help="serve muxtower on this machine's LAN (plain HTTP), following its networks")
     mode = lan.add_mutually_exclusive_group()
     mode.add_argument(
-        "--approved", action="store_true", help="only networks you approve, approving the ones here now (the default)"
-    )
+        "--this-network", "--approved", action="store_true", dest="approved",
+        help="only networks you approve, approving the one here now (the default)",
+    )  # fmt: skip
     mode.add_argument(
-        "--any-private", action="store_true", help="any private network this machine is on, cafés and hotels too"
-    )
+        "--any-network", "--any-private", action="store_true", dest="any_private",
+        help="every private network this machine joins, cafés and hotels too",
+    )  # fmt: skip
     mode.add_argument("--forget", action="store_true", help="stop approving the networks this machine is on now")
     mode.add_argument("--off", action="store_true", help="LAN off: forget approved networks, remove fixed listeners")
     mode.add_argument("--ip", help="advanced: a fixed listener on this private address (applied at restart)")

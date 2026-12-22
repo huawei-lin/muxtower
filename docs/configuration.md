@@ -9,7 +9,7 @@
 | `name` | `MUXTOWER_NAME` | hostname | how the daemon appears in the app |
 | `host` / `port` | `MUXTOWER_HOST` / `MUXTOWER_PORT` | `127.0.0.1` / `8731` | listen address |
 | `public_url` | `MUXTOWER_PUBLIC_URL` | — | the HTTPS address devices use |
-| `lan` | file only | off | LAN mode (`muxtower expose lan`): `approved` (only `lan_networks`) or `private` (any private network); read again while the daemon runs |
+| `lan` | file only | off | LAN mode (`muxtower expose lan`): `approved` (only `lan_networks`) or `private` (every private network this machine joins); read again while the daemon runs |
 | `lan_networks` | file only | — | approved networks: `"<subnet> via <router> at <router's MAC>"`, without `at …` when the MAC address could not be read (any network with that subnet and router address matches), or `"<subnet> via none"` (no router seen) |
 | `lan_name` | file only | this machine's `.local` name | the name LAN pairing uses |
 | `extra_hosts` | — | — | fixed LAN listeners (private addresses, or `0.0.0.0`), bound at start |
