@@ -7336,8 +7336,79 @@
         "title": "SessionUsage",
         "type": "object"
       },
+      "SessionsChangesFrame": {
+        "description": "What makes the next session list of the one numbered `base`, the last this client was sent: `removed` left out,\neach of `changed` in its place, or after the others when new, then all arranged as in `order` where that is given.\nThat is the list numbered `seq`; numbers name lists, they do not order them. Nothing in it: the list is as it was.\nA client whose last list is not `base` subscribes again for a whole one.",
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "whole, new or different",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "every id, where the order is not what the rest gives",
+            "title": "Order"
+          },
+          "removed": {
+            "description": "ids",
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "sessions_changes",
+            "default": "sessions_changes",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base",
+          "seq",
+          "changed",
+          "removed",
+          "order"
+        ],
+        "title": "SessionsChangesFrame",
+        "type": "object"
+      },
       "SessionsFrame": {
         "properties": {
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `changes`: the number the next changes build on; else left out of the frame",
+            "title": "Seq"
+          },
           "sessions": {
             "items": {
               "$ref": "#/components/schemas/Session"
@@ -8166,6 +8237,7 @@
                 "screen": "#/components/schemas/ScreenFrame",
                 "screen_patch": "#/components/schemas/ScreenPatchFrame",
                 "sessions": "#/components/schemas/SessionsFrame",
+                "sessions_changes": "#/components/schemas/SessionsChangesFrame",
                 "spoken": "#/components/schemas/SpokenFrame"
               },
               "propertyName": "type"
@@ -8173,6 +8245,9 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SessionsFrame"
+              },
+              {
+                "$ref": "#/components/schemas/SessionsChangesFrame"
               },
               {
                 "$ref": "#/components/schemas/ScreenFrame"
@@ -8215,6 +8290,12 @@
       },
       "StreamSubscribe": {
         "properties": {
+          "changes": {
+            "default": false,
+            "description": "sessions: the whole list once (with its `seq`), then `sessions_changes` frames; an older daemon ignores it and sends whole lists",
+            "title": "Changes",
+            "type": "boolean"
+          },
           "encoding": {
             "default": "full",
             "description": "screen: \"lines\" sends a full screen (with its `seq`), then `screen_patch` frames; a client of its own may ignore it",

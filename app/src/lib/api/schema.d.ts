@@ -6034,8 +6034,46 @@ export interface components {
              */
             zone: string;
         };
+        /**
+         * SessionsChangesFrame
+         * @description What makes the next session list of the one numbered `base`, the last this client was sent: `removed` left out,
+         *     each of `changed` in its place, or after the others when new, then all arranged as in `order` where that is given.
+         *     That is the list numbered `seq`; numbers name lists, they do not order them. Nothing in it: the list is as it was.
+         *     A client whose last list is not `base` subscribes again for a whole one.
+         */
+        SessionsChangesFrame: {
+            /** Base */
+            base: number;
+            /**
+             * Changed
+             * @description whole, new or different
+             */
+            changed: components["schemas"]["Session"][];
+            /**
+             * Order
+             * @description every id, where the order is not what the rest gives
+             */
+            order: string[] | null;
+            /**
+             * Removed
+             * @description ids
+             */
+            removed: string[];
+            /** Seq */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "sessions_changes";
+        };
         /** SessionsFrame */
         SessionsFrame: {
+            /**
+             * Seq
+             * @description with `changes`: the number the next changes build on; else left out of the frame
+             */
+            seq?: number | null;
             /** Sessions */
             sessions: components["schemas"]["Session"][];
             /**
@@ -6469,11 +6507,17 @@ export interface components {
             client: components["schemas"]["StreamSubscribe"] | components["schemas"]["StreamPing"];
             conversation?: components["schemas"]["ConversationFrame"] | null;
             /** Server */
-            server: components["schemas"]["SessionsFrame"] | components["schemas"]["ScreenFrame"] | components["schemas"]["ScreenPatchFrame"] | components["schemas"]["ConversationFrame"] | components["schemas"]["ErrorFrame"] | components["schemas"]["PongFrame"] | components["schemas"]["SpokenFrame"];
+            server: components["schemas"]["SessionsFrame"] | components["schemas"]["SessionsChangesFrame"] | components["schemas"]["ScreenFrame"] | components["schemas"]["ScreenPatchFrame"] | components["schemas"]["ConversationFrame"] | components["schemas"]["ErrorFrame"] | components["schemas"]["PongFrame"] | components["schemas"]["SpokenFrame"];
             spoken?: components["schemas"]["SpokenFrame"] | null;
         };
         /** StreamSubscribe */
         StreamSubscribe: {
+            /**
+             * Changes
+             * @description sessions: the whole list once (with its `seq`), then `sessions_changes` frames; an older daemon ignores it and sends whole lists
+             * @default false
+             */
+            changes: boolean;
             /**
              * Encoding
              * @description screen: "lines" sends a full screen (with its `seq`), then `screen_patch` frames; a client of its own may ignore it

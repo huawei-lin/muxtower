@@ -24,7 +24,7 @@ from muxtower.security.middleware import mark
 from muxtower.security.models import FailureKind, Mark, NotAGuess
 from muxtower.sessions.models import ConversationItem, ConversationNews, Session
 from muxtower.terminal.patches import ScreenUpdate
-from muxtower.terminal.session_frames import SessionFrames
+from muxtower.terminal.session_frames import SessionFrames, Snapshot
 
 logger = logging.getLogger("muxtower.stream")
 FULL_EVERY = 200  # patches in a row before a whole screen again, to set right whatever went wrong
@@ -51,6 +51,11 @@ class StreamSubscribe(BaseModel):
         description='screen: "lines" sends a full screen (with its `seq`), then `screen_patch` frames; a client '
         "of its own may ignore it",
     )
+    changes: bool = Field(
+        default=False,
+        description="sessions: the whole list once (with its `seq`), then `sessions_changes` frames; an older daemon "
+        "ignores it and sends whole lists",
+    )
 
 
 class StreamPing(BaseModel):
@@ -67,6 +72,23 @@ CLIENT_MESSAGE: TypeAdapter[StreamSubscribe | StreamPing] = TypeAdapter(ClientMe
 class SessionsFrame(BaseModel):
     type: Literal["sessions"] = "sessions"
     sessions: list[Session]
+    seq: int | None = Field(
+        default=None, description="with `changes`: the number the next changes build on; else left out of the frame"
+    )
+
+
+class SessionsChangesFrame(BaseModel):
+    """What makes the next session list of the one numbered `base`, the last this client was sent: `removed` left out,
+    each of `changed` in its place, or after the others when new, then all arranged as in `order` where that is given.
+    That is the list numbered `seq`; numbers name lists, they do not order them. Nothing in it: the list is as it was.
+    A client whose last list is not `base` subscribes again for a whole one."""
+
+    type: Literal["sessions_changes"] = "sessions_changes"
+    base: int
+    seq: int
+    changed: list[Session] = Field(description="whole, new or different")
+    removed: list[str] = Field(description="ids")
+    order: list[str] | None = Field(description="every id, where the order is not what the rest gives")
 
 
 class ScreenFrame(BaseModel):
@@ -117,7 +139,14 @@ class PongFrame(BaseModel):
 
 
 ServerFrame = Annotated[
-    SessionsFrame | ScreenFrame | ScreenPatchFrame | ConversationFrame | ErrorFrame | PongFrame | SpokenFrame,
+    SessionsFrame
+    | SessionsChangesFrame
+    | ScreenFrame
+    | ScreenPatchFrame
+    | ConversationFrame
+    | ErrorFrame
+    | PongFrame
+    | SpokenFrame,
     Field(discriminator="type"),
 ]
 
@@ -184,7 +213,9 @@ class _Connection:
         # Reading a list, sending it and noting it as sent are one step: the reader (a subscribe) and the writer both do
         # it, and one crossing the other would leave the client the older list.
         self.sending_sessions = asyncio.Lock()
-        self.sent_sessions: tuple[str, float] | None = None  # the last session list this client was sent, and when
+        self.lists_sessions = False  # subscribed to the session list
+        self.takes_changes = False  # and takes what changed in it
+        self.sent_sessions: tuple[Snapshot, float] | None = None  # the last session list this client was sent, and when
         self.owes_sessions = False  # one equal to it was not sent since
         self.screens: dict[str, int] = {}  # session id -> history
         self.patched: dict[str, int | None] = {}  # session id -> the screen it last got, when it takes patches
@@ -196,18 +227,35 @@ class _Connection:
     async def send(self, frame: BaseModel) -> None:
         await self.ws.send_text(frame.model_dump_json())
 
-    async def send_sessions(self, always: bool = False) -> None:
+    async def send_sessions(self, always: bool = False, whole: bool = False) -> None:
         """The session list as it is now, unless it is, to the byte, what this client was sent last (`always`: also
-        then, for a subscribe and one owed)."""
+        then, for a subscribe and one owed). To a client that takes changes, what differs from that last one."""
         frames: SessionFrames = self.app.state.session_frames
         async with self.sending_sessions:
-            text = await asyncio.to_thread(lambda: frames.text(self.app.state.directory.list()))
-            last, now = self.sent_sessions, time.monotonic()
-            if not always and last is not None and now - last[1] < OWED_SECONDS and last[0] == text:
-                self.owes_sessions = True
+            if not self.lists_sessions:
+                return
+            last, numbered = self.sent_sessions, self.takes_changes
+
+            def make() -> tuple[Snapshot, str | None]:
+                now = frames.snapshot(self.app.state.directory.list())
+                if not always and last and time.monotonic() - last[1] < OWED_SECONDS and last[0].same(now):
+                    return now, None
+                if numbered and last and not whole:
+                    return now, frames.changes(last[0], now)
+                return now, frames.whole(now, numbered)
+
+            snapshot, text = await asyncio.to_thread(make)
+            if text is None:
+                self.owes_sessions = True  # what it was sent last stays what the next changes build on
                 return
             await self.ws.send_text(text)
-            self.sent_sessions, self.owes_sessions = (text, time.monotonic()), False
+            self.sent_sessions, self.owes_sessions = (snapshot, time.monotonic()), False
+
+    async def list_sessions(self, wanted: bool, changes: bool = False) -> None:
+        """Subscribed to the session list, or no longer. Nothing sent before counts from here on."""
+        async with self.sending_sessions:
+            self.lists_sessions, self.takes_changes = wanted, wanted and changes
+            self.sent_sessions, self.owes_sessions = None, False
 
     async def next(self) -> tuple[str, Any] | None:
         """What was published next; None: a session list not sent (`owes_sessions`) is due now."""
@@ -223,11 +271,12 @@ class _Connection:
         bus, directory = self.app.state.bus, self.app.state.directory
         if message.topic == "sessions":
             if message.type == "subscribe":
+                await self.list_sessions(True, message.changes)
                 bus.subscribe("sessions", self.queue)
-                await self.send_sessions(always=True)
+                await self.send_sessions(always=True, whole=True)
             else:
                 bus.unsubscribe("sessions", self.queue)
-                self.owes_sessions = False
+                await self.list_sessions(False)
             return
         session_id = message.session_id or ""
         if message.topic == "spoken":
@@ -397,6 +446,7 @@ class _Connection:
         for session_id in list(self.pending):
             self.cancel_pending(session_id)
         self.app.state.bus.unsubscribe_all(self.queue)
+        self.lists_sessions, self.sent_sessions = False, None
         listen = getattr(self.app.state, "listen", None)
         if listen is not None:
             for session_id in self.listening:
