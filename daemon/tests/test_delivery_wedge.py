@@ -293,10 +293,14 @@ def test_a_token_pattern_must_say_how_much() -> None:
 
 # Seen with Claude Code 2.1.354 and Codex 0.177.3 (made-up words, pasted as muxtower pastes, Enter not pressed):
 # Claude Code counts new lines, CRLF as two (tmux pastes each of its characters as a return), a trailing one too, and
-# says none for one long line; Codex counts characters (code points), and shows a short paste as it is (not looked at
-# there: assumed).
+# says none for one long line; Codex counts characters (code points). Both show a short paste as its words, CJK too.
 LINE = "Check the build 检查构建 🛠️ 👩\u200d💻 again and report. "
 SIX = [LINE] * 6
+SHORT = [
+    ("好的，请继续", "好的，请继续"),
+    ("第一行\n第二行\n第三行", "第一行\n  第二行\n  第三行"),
+    ("请检查一下这个构建" * 17, "请检查一下这个构建" * 13 + "\n  " + "请检查一下这个构建" * 4),
+]
 CLAUDE_BOX = "{rule}\n❯ {shown}\n{rule}\n  ⏵⏵ bypass permissions on\n"
 CODEX_BOX = "› {shown}\n\n  ? for shortcuts\n"
 RENDERINGS = {
@@ -308,6 +312,8 @@ RENDERINGS = {
             ("\n".join(SIX) + "\n\n\n", "[Pasted text #3 +8 lines]"),
             ("\r\n".join(SIX), "[Pasted text #4 +10 lines]"),
             (LINE * 30, "[Pasted text #5]"),
+            ("请检查 🛠️ 👩\u200d💻 然后回复", "请检查 🛠️  👩\u200d💻 然后回复"),
+            *SHORT,
         ],
     ),
     "codex": (
@@ -315,7 +321,7 @@ RENDERINGS = {
         [
             (LINE * 30, f"[Pasted Content {len(LINE * 30)} chars]"),
             ("\n".join([LINE * 4] * 60), f"[Pasted Content {len(LINE) * 240 + 59} chars]"),
-            ("\n".join(SIX), "\n  ".join(SIX)),
+            *SHORT,
         ],
     ),
 }
@@ -338,6 +344,21 @@ def test_every_shipped_runtime_recognises_a_paste_in_its_box(app: FastAPI) -> No
             other = message(text)
             assert other.look(runtime, "an owner's draft") is Look.UNKNOWN  # never seen there: not said gone
             assert typed.look(runtime, "an owner's draft") is Look.GONE  # it was there, and is not
+
+
+def test_words_the_terminal_garbles_are_not_said_gone(app: FastAPI) -> None:
+    """Codex in tmux draws a joined emoji as something else: not recognised, so it stays muxtower's own."""
+    codex = app.state.sessions.runtimes["codex"]
+    drawn = codex.typed_text(CODEX_BOX.format(shown="请检查 🛠️x    然后回复"))
+    assert message("请检查 🛠️ 👩\u200d💻 然后回复").look(codex, drawn) is Look.UNKNOWN
+
+
+def test_a_paste_seen_as_its_words_is_no_token_later(app: FastAPI) -> None:
+    """A short message can be pasted too, and shows as it is: the owner's long paste of one line is not it."""
+    claude = app.state.sessions.runtimes["claude-code"]
+    typed = message("好的，请继续")
+    assert typed.look(claude, "好的，请继续") is Look.HELD
+    assert typed.look(claude, "[Pasted text #3]") is Look.GONE
 
 
 def message(text: str) -> Typed:

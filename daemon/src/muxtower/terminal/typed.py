@@ -103,8 +103,9 @@ class Typed:
         return Look.JOINED if self.expected and self.expected in shown else Look.UNKNOWN
 
     def _collapsed(self, runtime: Runtime, box: str) -> tuple[str, str] | None:
-        """The token in the box that stands for this message, and what is around it."""
-        if self.lines is None or runtime.submit_pasted is None:
+        """The token in the box that stands for this message, and what is around it. None for one that was seen there
+        as its words: a token there now is another paste, the owner's."""
+        if self.lines is None or (self.known and self.token is None) or runtime.submit_pasted is None:
             return None
         at = 0
         while found := runtime.submit_pasted.search(box[at:]):

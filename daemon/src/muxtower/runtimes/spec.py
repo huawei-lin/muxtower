@@ -281,7 +281,8 @@ class SubmitConfig(BaseModel):
     (`Session.unsent`). A box holding anything else is never touched.
 
     What it cannot tell: a hook that does not say its prompt counts whatever prompt it is for; and without `pasted`,
-    a box that shows a paste as a token never holds it exactly, so no Enter is pressed for it again."""
+    a box that shows a paste as a token never holds it exactly, so no Enter is pressed for it again. Nor for words
+    the terminal draws as others (Codex in tmux, an emoji joined of several)."""
 
     # The input box at the bottom of the screen, group 1 what is typed in it (searched in the last `last_lines`).
     box: str
