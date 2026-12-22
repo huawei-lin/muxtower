@@ -25,7 +25,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.finished import Mark, Told, Turns
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
-from muxtower.sessions.watches import send_event
+from muxtower.sessions.watches import HOLD_SECONDS, send_event
 from muxtower.teams.heads import events_head
 from muxtower.teams.releases import Releases
 
@@ -45,7 +45,6 @@ TOPIC = "concierge"  # the bus topic a settings change wakes its loop with
 ENSURE_SECONDS = 30
 SETTLE_SECONDS = 2.0  # let a burst of changes settle before telling the concierge (or starting it again)
 SEND_AT_MOST = 20  # events in one message; the concierge asks list_events for older ones
-HOLD_SECONDS = 120.0  # how long updates wait for a busy concierge before Claude Code queues them instead
 
 
 NO_REPLY = hashlib.sha256(b"").hexdigest()[:16]  # how `seen` keeps "no reply"

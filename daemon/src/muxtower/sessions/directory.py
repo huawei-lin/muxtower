@@ -127,6 +127,14 @@ def shown_is_dialog(shown: Classification | None) -> bool:
     return shown is not None and (shown.state in PROMPT_STATES or shown.kind == PANEL)
 
 
+def by_remote_control(session: Session) -> bool:
+    """Its messages go structured (Remote Control with no pane, a Codex shared thread): they cannot land in a
+    prompt. A Claude Code pane also on Remote Control is typed into, like any pane."""
+    return session.source is SessionSource.REMOTE_CONTROL or (
+        session.remote_id is not None and session.capabilities.linked_thread
+    )
+
+
 def at_prompt(session: Session) -> bool:
     """What the session last said: it shows a dialog, or its agent's own panel."""
     return session.state in PROMPT_STATES or bool(session.pending and session.pending.kind == PANEL)

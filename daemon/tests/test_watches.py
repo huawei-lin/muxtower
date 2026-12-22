@@ -14,9 +14,10 @@ from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.reach import reaching
 from muxtower.mcp.service import MessageArgs
-from muxtower.sessions.models import AgentState, CreateSession
+from muxtower.sessions.models import CreateSession
 from muxtower.sessions.shell_prefix import shell_line
-from muxtower.sessions.watches import SessionWatches, Told, Watcher
+from muxtower.sessions.watches import HOLD_SECONDS, SessionWatches, Told, Watcher
+from tests import screens
 from tests.fakes import FakeTmux
 
 
@@ -115,7 +116,6 @@ def test_a_working_hook_dropped_as_stale_tells_the_watcher_nothing(
     from muxtower.runtimes.models import AgentState
     from muxtower.sessions.live import ScreenState
     from muxtower.sessions.models import StateSource
-    from tests import screens
 
     app = make_app()
     client = TestClient(app)
@@ -150,9 +150,11 @@ def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_befo
             raise Conflict("refused")
 
     directory: Any = SimpleNamespace(
-        find=lambda sid: SimpleNamespace(id=sid, archived_at=None, on_prompt=False, state="idle", remote_id=None),
+        find=lambda sid: SimpleNamespace(
+            id=sid, archived_at=None, on_prompt=False, state="idle", remote_id=None, source=None
+        ),
         refuse_unowned_text=refuse,
-        send_input=lambda sid, body, push: typed.append(body.text),
+        send_if_no_dialog=lambda sid, body: typed.append(body.text) is None,
     )
     watches = SessionWatches(directory)
     watcher = Watcher()
@@ -187,3 +189,66 @@ def test_watch_events_wait_while_watcher_is_busy(
     _hook(client, tmux, research.id, {"hook_event_name": "Stop", "last_assistant_message": "Finished turn."})
     watching.deliver()
     assert any("[muxtower event" in text for _, text in _pane(tmux, research.id).sent)
+
+
+def _watching(app: FastAPI, tmp_path: Path) -> tuple[str, str]:
+    """The watcher and the session it watches."""
+    research = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="research"))
+    worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="worker"))
+    CALLER.set(Caller(f"session {research.id}", research.id))
+    tool = app.state.mcp.tools["watch_session"]
+    tool.run(tool.args(session_id=worker.id))
+    return research.id, worker.id
+
+
+def test_a_watcher_that_works_on_and_on_is_told_after_a_while_once(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = make_app()
+    client = TestClient(app)
+    research, worker = _watching(app, tmp_path)
+    told = lambda: [text for _, text in _pane(tmux, research).sent if "[muxtower event" in text]  # noqa: E731
+    clock = [1000.0]
+    monkeypatch.setattr("muxtower.sessions.watches.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    _hook(client, tmux, research, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}})
+    watching = app.state.watches
+
+    def finishes(said: str) -> None:
+        _hook(client, tmux, worker, {"hook_event_name": "Stop", "last_assistant_message": said})
+        watching.updates()
+        watching.deliver()
+
+    finishes("One.")
+    clock[0] += HOLD_SECONDS - 1
+    finishes("Two.")
+    assert told() == []
+    clock[0] += 1
+    watching.deliver()
+    assert len(told()) == 1 and "One." in told()[0] and "Two." in told()[0]  # both, as one message
+    watching.deliver()
+    assert len(told()) == 1  # not again
+
+    finishes("Three.")
+    assert len(told()) == 1  # the next one waits its own while
+
+
+def test_a_dialog_only_the_screen_shows_yet_keeps_events_back(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app = make_app()
+    client = TestClient(app)
+    research, worker = _watching(app, tmp_path)
+    told = lambda: [text for _, text in _pane(tmux, research).sent if "[muxtower event" in text]  # noqa: E731
+    _hook(client, tmux, research, {"hook_event_name": "Stop", "last_assistant_message": "ok"})
+    _hook(client, tmux, worker, {"hook_event_name": "Stop", "last_assistant_message": "Built it."})
+    watching = app.state.watches
+    watching.updates()
+    _pane(tmux, research).screen = screens.PERMISSION  # up since the last capture; no hook told of it
+    assert not app.state.sessions.get(research).on_prompt
+    watching.deliver()
+    assert told() == []
+    assert watching.waits_for(research)
+    _pane(tmux, research).screen = screens.IDLE
+    watching.deliver()
+    assert len(told()) == 1
+    assert not watching.waits_for(research)

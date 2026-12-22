@@ -38,10 +38,9 @@ from muxtower.errors import Conflict, Invalid, NotFound, box_taken, input_disabl
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.directory import SessionDirectory, by_remote_control
 from muxtower.sessions.failures import prompt_digest
 from muxtower.sessions.models import Session
-from muxtower.sessions.ports import SessionSource
 from muxtower.teams.heads import (
     EVENT,
     TASK,
@@ -112,14 +111,6 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
     if task.held_reason == HeldReason.FRESH_START:
         return f"{name} is starting a fresh conversation: it gets the task after it is told its role again"
     return None
-
-
-def _by_remote_control(session: Session) -> bool:
-    """Its messages go structured (Remote Control with no pane, a Codex shared thread): they cannot land in a
-    prompt. A Claude Code pane also on Remote Control is typed into, like any pane."""
-    return session.source is SessionSource.REMOTE_CONTROL or (
-        session.remote_id is not None and session.capabilities.linked_thread
-    )
 
 
 def excerpt(text: str) -> str:
@@ -362,7 +353,7 @@ class TaskService:
         body = SendInput(text=message, enter=True, after_error=failed)
 
         def send() -> bool:
-            if _by_remote_control(session):
+            if by_remote_control(session):
                 self.directory.send_input(session.id, body)
                 return True
             return self.directory.send_if_no_dialog(session.id, body)
@@ -381,7 +372,7 @@ class TaskService:
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
-        if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
+        if not by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:
             # Not typed again: once it is sent from the box, a second copy would go too.
             task.typed_id = self.directory.typed_id(session.id)
             return self._undeliverable(

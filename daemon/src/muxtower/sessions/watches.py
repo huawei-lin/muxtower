@@ -1,13 +1,15 @@
 """Watching a session from another session (MCP `watch_session` by any session but the concierge, which has
 its own): the watcher is told, as a `[muxtower event #N · time]` line like the concierge's, when the watched
 session finishes a turn, starts needing the owner, or ends. Events wait while the watcher shows a prompt
-(typing then would answer it), like a task; a watcher that ended or was archived watches nothing more.
+(typing then would answer it), like a task, and a while (HOLD_SECONDS) for a turn of its own to end; a
+watcher that ended or was archived watches nothing more.
 
 Kept in memory: after a restart a session watches again by calling watch_session."""
 
 import asyncio
 import logging
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,7 +19,7 @@ from muxtower.concierge.events import Event, render, tell
 from muxtower.errors import Conflict, Invalid
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.directory import SessionDirectory, by_remote_control
 from muxtower.sessions.finished import Mark, Turns
 from muxtower.sessions.models import Session
 from muxtower.terminal.models import SendInput
@@ -29,6 +31,7 @@ logger = logging.getLogger("muxtower.watches")
 
 KEEP = 100  # events kept per watcher, for list_events
 SETTLE_SECONDS = 1.0
+HOLD_SECONDS = 120.0  # how long events wait for one that works before they are typed in for its agent to queue
 LOOK_AGAIN_SECONDS = 30.0  # for a reply whose turn has no evidence yet (`finished.py`), when nothing else changes
 
 
@@ -49,15 +52,19 @@ class Told:
 class Watcher:
     watched: dict[str, Watched] = field(default_factory=dict)
     events: deque[Told] = field(default_factory=lambda: deque(maxlen=KEEP))
+    held_since: float | None = None  # since when events have waited to be told
 
 
 def send_event(directory: SessionDirectory, releases: "Releases | None", to: Session, text: str) -> bool:
-    """Blocking. Typed in; to a session whose last turn failed, only as the one message that is due to it
+    """Blocking. Typed in, once its screen, looked at right before, shows no dialog: one can be up that no hook told
+    of and no capture has seen yet. To a session whose last turn failed, only as the one message that is due to it
     (`teams/releases.py`). False: not now."""
     body = SendInput(text=text, enter=True)
     if to.state != AgentState.ERROR:
-        directory.send_input(to.id, body, push=True)
-        return True
+        if by_remote_control(to):
+            directory.send_input(to.id, body, push=True)
+            return True
+        return directory.send_if_no_dialog(to.id, body)
     return releases is not None and releases.through(
         to, lambda: directory.send_if_no_dialog(to.id, body.model_copy(update={"after_error": True}))
     )
@@ -140,8 +147,9 @@ class SessionWatches:
             return w is not None and any(not t.delivered for t in w.events)
 
     def deliver(self) -> None:
-        """Blocking. Each watcher's untold events as one message, once it shows no prompt; a watcher that
-        ended or was archived is forgotten."""
+        """Blocking. Each watcher's untold events as one message, once it shows no prompt and is not in the middle of
+        its turn (that at most HOLD_SECONDS: one that works on and on is told too); a watcher that ended or was
+        archived is forgotten."""
         with self._lock:
             watchers = dict(self._watchers)
         for watcher_id, w in watchers.items():
@@ -150,7 +158,14 @@ class SessionWatches:
             if watcher is None or watcher.archived_at:
                 self.forget(watcher_id)
                 continue
-            if not waiting or watcher.on_prompt or watcher.state == AgentState.BUSY:
+            if not waiting:
+                w.held_since = None
+                continue
+            if w.held_since is None:
+                w.held_since = time.monotonic()
+            if watcher.on_prompt:
+                continue
+            if watcher.state == AgentState.BUSY and time.monotonic() - w.held_since < HOLD_SECONDS:
                 continue
             # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
             # is: one refused is dropped with those before it, logged; the ones after it go next time.
@@ -175,6 +190,7 @@ class SessionWatches:
                 continue
             for t in waiting:
                 t.delivered = True
+            w.held_since = None
 
     async def run_loop(self, bus: EventBus) -> None:
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
