@@ -29,6 +29,10 @@ not list in `agent_slash_commands` is refused (`slash_command`). A skill or cust
 it loads (`!`-blocks), and others change the agent's settings, permissions or sign-in; an agent may send only the
 few that change nothing outside the conversation (`/compact`, `/clear`…). The owner's runtime file may add some.
 
+Text goes into a pane without its paste markers and control characters (`terminal/as_sent.py`), and whole over an
+agent's own server or on its command line: both forms are checked, as taking a marker out can put a "!" or a "/" at a
+line's start.
+
 The owner's own input (a device: the app, the terminal, voice, the glasses, a quick reply) is never checked."""
 
 import re
@@ -40,9 +44,15 @@ from muxtower.errors import Conflict
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.models import Session
 from muxtower.slash.syntax import command_word, lead_off
+from muxtower.terminal.as_sent import as_sent
 
 # A line break, or any C0/C1 control character but a tab: each can start a new prompt (see above). Linear.
 BREAKS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def _forms(text: str) -> list[str]:
+    """`text` as given, and as it goes into a pane, when that differs."""
+    return list(dict.fromkeys((text, as_sent(text))))
 
 
 def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
@@ -53,7 +63,7 @@ def shell_line(text: str, prefixes: Iterable[str]) -> str | None:
     if not found:
         return None
     longest = max(len(p) for p in found)
-    for part in BREAKS.split(text):
+    for part in (part for form in _forms(text) for part in BREAKS.split(form)):
         # A compatibility form of its start as what it stands for (NFKC; blanks it gives are taken off again).
         start = lead_off(unicodedata.normalize("NFKC", lead_off(part)[: longest * 4]))
         for prefix in found:
@@ -73,11 +83,12 @@ def slash_command(text: str, allowed: Iterable[str], one_prompt: bool = False) -
     `paste_is_one_prompt`): only the text's start counts, unless it holds a control character that can start a
     prompt of its own; otherwise the start of every line and of what follows every such character."""
     allow = {a.lower() for a in allowed}
-    whole = one_prompt and not PROMPT_BREAKS.search(text.replace("\r\n", "\n"))
-    for piece in [text] if whole else BREAKS.split(text):
-        word = command_word(piece)
-        if word is not None and word.lower() not in allow:
-            return word
+    for form in _forms(text):
+        whole = one_prompt and not PROMPT_BREAKS.search(form.replace("\r\n", "\n"))
+        for piece in [form] if whole else BREAKS.split(form):
+            word = command_word(piece)
+            if word is not None and word.lower() not in allow:
+                return word
     return None
 
 

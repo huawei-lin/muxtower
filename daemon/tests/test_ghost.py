@@ -216,7 +216,7 @@ def test_a_ghost_in_the_box_lets_a_message_go_and_typed_text_refuses_it(
         pane.sent.clear()
         res = client.post(url, json={"text": CJK, "enter": True}, headers=auth)
         assert res.status_code == 204, (ghost, res.text)
-        assert pane.sent == [("text", CJK), ("key", "Enter")]
+        assert pane.sent == [("paste", CJK), ("key", "Enter")]
     for typed in (TYPED["plain"], TYPED["plain with a ghost tail"]):
         pane.ansi, pane.cursor = screen(typed), (2, BOX_ROW)
         pane.sent.clear()

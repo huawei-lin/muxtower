@@ -102,6 +102,7 @@ src/muxtower/
   terminal/   capture, input, resize, stream frames; submit.py: a typed message proved sent (a hook, its box), else
               Enter again, a few times, else "typed but not sent" (`Session.unsent`), and sent before the next message
               (given_up.py; typed_messages.py: those not proved yet);
+              as_sent.py: a message without paste markers and control characters, before it is checked or noted;
               typed.py: whether the box holds that message (as text, or as the agent's token for a long paste), kept
               across a restart as a keyed digest (typed_repository.py), so it never passes for the owner's draft
   approval/   pending actions, approve/deny, auto-approve policy

@@ -17,6 +17,8 @@ from muxtower.sessions.live import ScreenState
 from muxtower.sessions.models import UnsentInput
 from muxtower.terminal.ports import PaneRef, StoredTyped
 
+SHOWN_WHOLE = 200  # characters of a one-line paste every agent still shows as its words, never as a token
+
 
 def flat(text: str) -> str:
     """Text without its whitespace: the box wraps lines and indents the continued ones."""
@@ -117,6 +119,8 @@ class Typed:
             said = found.groupdict()
             # Neither said: a paste of one line, for an agent that counts lines.
             counts = "chars" not in said and int(said.get("lines") or 0) == self.lines
+            if "chars" not in said and self.lines == 0 and (self.chars or 0) <= SHOWN_WHOLE:
+                counts = False  # a short message is pasted too, but shows as its words: that token is the owner's
             counts = counts or ("chars" in said and int(said["chars"] or 0) == self.chars)
             # Read back and never seen in the box: a token that counts nothing could be any long line, the owner's too.
             told_apart = self.expected is not None or self.token is not None or "chars" in said or self.lines > 0

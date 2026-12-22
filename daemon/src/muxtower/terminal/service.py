@@ -8,6 +8,7 @@ from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
+from muxtower.terminal.as_sent import as_sent
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.submit import SubmitChecks
@@ -25,12 +26,10 @@ logger = logging.getLogger("muxtower.terminal")
 
 
 def _is_pasted(text: str) -> bool:
-    """Whether `text` must go as a bracketed paste rather than individual key presses.
-
-    Multi-line, long, non-printable, or non-ASCII text cannot safely be typed key-by-key: newlines act as
-    Enter, control bytes trigger terminal shortcuts, and TUI runtimes map macOS Option-key Unicode characters
-    (such as U+201C ``“`` for Option+[, U+2018 ``‘`` for Option+], and U+00B5 ``µ`` for Option+m) to Alt
-    shortcuts when received as raw keystrokes instead of a bracketed paste."""
+    """Whether `text` (`as_sent`) goes as one bracketed paste, not as key presses: the one place that decides it.
+    Typed, a new line is an Enter (Claude Code kept only the last lines of a long message), a tab completes, and a
+    character macOS types with Option (“ is Option+[, ‘ Option+], µ Option+m) is taken by some agents for that
+    Alt shortcut, and the letters after it for keys of the panel it opened."""
     return len(text) > TYPE_UP_TO or not (text.isascii() and text.isprintable())
 
 
@@ -63,7 +62,7 @@ class TerminalService:
         if body.text is not None and body.dialog_rule is None:
             self._box_empty(record, push)
         if body.text is not None:
-            text = self._words(record, body, bool(files))
+            text = as_sent(self._words(record, body, bool(files)))
             pasted = _is_pasted(text)
             if body.enter and body.dialog_rule is None:
                 # Known as muxtower's own before a key of it goes in, whatever fails on the way.

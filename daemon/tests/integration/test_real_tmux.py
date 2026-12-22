@@ -273,7 +273,7 @@ def test_non_ascii_and_control_input_uses_real_bracketed_paste_framing(tmp_path:
         got = send_and_read(breakout)
         assert got.startswith(b"\x1b[200~") and got.endswith(b"\x1b[201~")
         assert b"\x1b[201~" not in got[len(b"\x1b[200~") : -len(b"\x1b[201~")]
-        assert "before \x1b[“n  after".encode() == got[len(b"\x1b[200~") : -len(b"\x1b[201~")]
+        assert "before [“n [201~ after".encode() == got[len(b"\x1b[200~") : -len(b"\x1b[201~")]
 
         assert send_and_read('say "hello";') == b'say "hello";'
         assert send_and_read("/model") == b"/model"

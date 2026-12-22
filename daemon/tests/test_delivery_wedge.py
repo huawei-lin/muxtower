@@ -303,6 +303,7 @@ SHORT = [
 ]
 CLAUDE_BOX = "{rule}\n❯ {shown}\n{rule}\n  ⏵⏵ bypass permissions on\n"
 CODEX_BOX = "› {shown}\n\n  ? for shortcuts\n"
+SCREENS = {"claude-code": CLAUDE_BOX.replace("{rule}", "─" * 60), "codex": CODEX_BOX}
 RENDERINGS = {
     "claude-code": (
         CLAUDE_BOX,
@@ -691,3 +692,48 @@ def test_the_owner_is_told_once_of_one_that_cannot_be_told(
     for _ in range(3):
         app.state.team_tasks.deliver()
     assert stuck == [sid] and pane.sent == sent and status(client, auth, sid) == [("held", "input_box")]
+
+
+# --- short messages that are pasted for what they hold --------------------------------------------------------------
+
+PASTED_SHORT = [
+    pytest.param("好的，请继续", "好的，请继续", id="cjk"),
+    pytest.param("run\x07 the\x1b[31m tests\tnow\x9b", "run the[31m tests\tnow", id="control-characters"),
+    pytest.param("先看 \x1b[201~再改 \x1b[20\x1b[201~1~end", "先看 再改 [201~end", id="paste-end"),
+]
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "codex"])
+@pytest.mark.parametrize("text, goes", PASTED_SHORT)
+def test_a_short_paste_whose_enter_was_lost_is_sent(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    monkeypatch: pytest.MonkeyPatch, runtime: str, text: str, goes: str,
+) -> None:  # fmt: skip
+    """What is looked for in the box is what the agent got: the text without markers and control characters."""
+    monkeypatch.setattr("tests.test_delivery_wedge.box", lambda shown: SCREENS[runtime].format(shown=shown))
+    sid, pane = launch(client, auth, tmux, tmp_path, runtime)
+    pane.screen = SCREENS[runtime].format(shown="")
+    took = agent(tmux, pane, monkeypatch, goes.expandtabs(4), loses=1)
+    send(client, auth, sid, text)
+    [row] = app.state.terminal.submits.store.load()
+    assert (row.lines, row.chars, row.known, row.token) == (0, len(goes), True, None)
+    after(app, clock, 2.6)
+    assert pane.sent == [("paste", goes), ENTER, ENTER] and took == [goes]
+    after(app, clock, 5.0)
+    assert pane.sent == [("paste", goes), ENTER, ENTER] and unsent(client, auth, sid) is None
+
+
+@pytest.mark.parametrize("drawn", ["[Pasted text #7]", "好的，请继续 half a draft", "half a draft"])
+@pytest.mark.parametrize("text, goes", PASTED_SHORT)
+def test_the_owners_text_is_not_taken_for_a_short_paste(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    text: str, goes: str, drawn: str,
+) -> None:  # fmt: skip
+    """Never seen in the box (it drew late, then went): one long line the owner pasted counts nothing either."""
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, text)
+    pane.screen = box(drawn)
+    given_up(app, clock)
+    app.state.team_tasks.send(None, "phone", sid, "And its docs.", wait=False)
+    app.state.team_tasks.deliver()
+    assert pane.sent == [("paste", goes), ENTER] and status(client, auth, sid) == [("held", "input_box")]
