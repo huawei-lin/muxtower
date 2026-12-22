@@ -1,6 +1,14 @@
-import type { ServerFrame, StreamPing, StreamSubscribe } from '@/lib/api/types'
+import type { ServerFrame, Session, StreamPing, StreamSubscribe } from '@/lib/api/types'
 import { speakLatest } from './spoken'
 import type { World } from './world'
+
+/** What makes `now` of the list numbered `base`, as `terminal/session_frames.py` says it (its order always given). */
+export function changesOf(was: Map<string, string>, base: number, now: Session[]): ServerFrame {
+  const ids = now.map((s) => s.id)
+  const changed = now.filter((s) => was.get(s.id) !== JSON.stringify(s))
+  const removed = [...was.keys()].filter((id) => !ids.includes(id))
+  return { type: 'sessions_changes', base, seq: base + 1, changed, removed, order: ids }
+}
 
 type SpokenFrame = Extract<ServerFrame, { type: 'spoken' }>
 
@@ -23,6 +31,8 @@ export class DemoSocket {
   onerror: ((event: Event) => void) | null = null
 
   private readonly topics = new Set<string>()
+  /** The list this reader was sent last, when it takes changes: its number, and each session as sent. */
+  private sent: { seq: number; texts: Map<string, string> } | null = null
   /** Sessions listened to (`spoken`), each with the reply already heard: as the daemon, only later turns are said. */
   private readonly listened = new Map<string, string | null>()
   private readonly world: World
@@ -38,7 +48,7 @@ export class DemoSocket {
     this.latency = latency
     this.forgets = forgets
     this.stop = world.listen((frame) => {
-      if (this.wants(frame)) this.deliver(frame)
+      if (this.wants(frame)) this.deliver(frame.type === 'sessions' ? this.sessions(frame.sessions) : frame)
       if (frame.type === 'sessions') this.speakEnded()
     })
     setTimeout(() => {
@@ -69,8 +79,10 @@ export class DemoSocket {
     }
     this.topics.add(key)
     const id = message.session_id ?? ''
-    if (message.topic === 'sessions') this.deliver({ type: 'sessions', sessions: this.world.sessions() })
-    else if (message.topic === 'screen') this.deliver({ type: 'screen', session_id: id, ansi: this.world.screen(id) ?? '' })
+    if (message.topic === 'sessions') {
+      this.sent = message.changes ? { seq: 0, texts: new Map() } : null
+      this.deliver(this.sessions(this.world.sessions(), true))
+    } else if (message.topic === 'screen') this.deliver({ type: 'screen', session_id: id, ansi: this.world.screen(id) ?? '' })
     else this.deliver({ type: 'conversation', session_id: id, items: this.world.items(id) })
   }
 
@@ -79,6 +91,14 @@ export class DemoSocket {
     this.readyState = DemoSocket.CLOSED
     this.stop()
     this.onclose?.(new CloseEvent('close', { code: 1000 }))
+  }
+
+  /** The list for this reader: whole, or what changed since the one it was sent last. */
+  private sessions(now: Session[], whole = false): ServerFrame {
+    if (!this.sent) return { type: 'sessions', sessions: now }
+    const { seq, texts } = this.sent
+    this.sent = { seq: seq + 1, texts: new Map(now.map((s) => [s.id, JSON.stringify(s)])) }
+    return whole ? { type: 'sessions', sessions: now, seq: seq + 1 } : changesOf(texts, seq, now)
   }
 
   /** Listening to a session (or no longer): from its next turn on, as `listen/service.py` does. */

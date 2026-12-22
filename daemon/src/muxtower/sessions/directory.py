@@ -59,6 +59,7 @@ from muxtower.sessions.ports import (
     InlineMediaSource,
     Interruptible,
     PaneInputSource,
+    SessionRecord,
     SessionSource,
     SessionSourcePort,
     TurnEndSource,
@@ -74,9 +75,9 @@ from muxtower.slash.service import parse as parse_slash
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
+from muxtower.terminal.given_up import GONE, PUSH_SECONDS
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
-from muxtower.terminal.submit import GONE
 from muxtower.tokens.models import SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
 
@@ -88,6 +89,7 @@ WHAT = {
     "terminate": "stopping", "rename": "renaming", "archive": "archiving", "place": "placing",
 }  # fmt: skip
 
+SHARED_SECONDS = 5.0  # how old a list `told_list` may give at most
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
 VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 DISMISS_POLL_SECONDS = 0.05  # how often to re-read a pane while waiting for a dismissed question to close
@@ -165,6 +167,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self.anchors = ProjectAnchors()
         self.folder_paths = FolderPaths()
         self._folder_spelling: FolderSpelling | None = None
+        # Each archived session as last listed: from which session (the same object: one is never changed in place),
+        # its folders spelled how. Under `_listing`.
+        self._archived_spelled: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
         self._bridges_noted: set[tuple[str, str]] = set()  # (session, bridge) already kept (`note_remote_ids`)
         self.name_store: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
         self.accounts = accounts  # the account a session here runs as (`agents/accounts.py`)
@@ -206,6 +211,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self._linked_unsent: dict[str, tuple[UnsentInput, SendInput]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         self.steer_default: Callable[[], bool] = lambda: False  # set by the app: `[sessions] steer`
+        # When a change of the list was last told (`EventBus.told_at`), set by the app; until then `told_list` lists
+        # anew.
+        self.told_at: Callable[[], float] = lambda: float("inf")
         self._listed: tuple[float, list[Session]] = (float("-inf"), [])  # the latest `list()`, and when it began
         self._listing = threading.RLock()  # one `list()` at a time: those that wait for it take its result
         # The Remote Control sessions the latest `list()` left out as an archived session's (`archived_bridges.py`)
@@ -248,13 +256,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                 for key, item in self._held.get(session_id, {}).items()
             ]
 
-    def _linked(self, local: Session) -> Session:
-        """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`)."""
+    def _linked(self, local: Session, record: SessionRecord | None = None) -> Session:
+        """A tmux session whose Claude Code also runs Remote Control is listed once (`merged`). `record`: its
+        record, when the caller has just read it."""
         source = self.source_of(local.remote_id) if local.remote_id else None
         if source is None or local.remote_id is None:
             return local
         try:
-            record = self.local.repo.get(local.id)
+            record = record or self.local.repo.get(local.id)
             live = self.local.live.get(local.id)
             remote = source.get(local.remote_id)
             if self.name_store:
@@ -269,13 +278,24 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             return local
 
     def _locals(self) -> list[Session]:
-        return [self._linked(s) for s in self.local.list()]
+        return [self._linked(self.local.view(record), record) for record in self.local.repo.list()]
 
     def recent(self, max_age: float) -> list[Session]:
         """The latest `list()` when it is younger than `max_age` seconds (the stream lists at every change),
         else a new one: for those that look on their own schedule and can take one a little old."""
         at, found = self._listed
         return found[:] if time.monotonic() - at < max_age else self.list()
+
+    def told_list(self) -> list[Session]:
+        """For the hub's own looks after a change: the latest `list()` when it began after the last change anyone was
+        told of (`told_at`: a change is made, then told), so that change is in it, and it is not older than
+        SHARED_SECONDS (some changes are told nobody); else a new one."""
+        told = self.told_at()
+        with self._listing:
+            began, found = self._listed
+            if began > told and time.monotonic() - began < SHARED_SECONDS:
+                return found[:]
+        return self.list()
 
     def list(self) -> list[Session]:
         """Every session once: one reported by two sources (a Remote Control session a node reports
@@ -328,7 +348,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self._folder_spelling = spelling
         live = self.anchors.apply(self._folder_paths(s, spelling) for s in decorated)
         self._note_bridges(live)
-        return live + [self._folder_paths(s, spelling) for s in archived]
+        return live + self._spell_archived(archived, spelling)
+
+    def _spell_archived(self, archived: builtins.list[Session], spelling: FolderSpelling) -> builtins.list[Session]:
+        """`_folder_paths` of each, the result of the last listing where nothing it depends on changed."""
+        spelled: dict[str, str] = {}
+        kept: dict[str, tuple[Session, tuple[str | None, ...], Session]] = {}
+        for s in archived:
+            folders = spelling.of(s, spelled) if self.owns_folder(s) else ()
+            was = self._archived_spelled.get(s.id)
+            if was is not None and was[0] is s and was[1] == folders:
+                kept[s.id] = was
+            else:
+                kept[s.id] = (s, folders, self._folder_paths(s, spelling))
+        self._archived_spelled = kept
+        return [kept[s.id][2] for s in archived]
 
     def _archived_listed(self, linked: dict[str, str], node_archived: dict[str, Session]) -> builtins.list[Session]:
         """Under Archived: all but a bridge archived on its own that duplicates its archived session's entry."""
@@ -449,6 +483,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         "none yet"."""
         runtime = self.local.runtimes.get(session.runtime)
         return self.local.transcript_key(session.runtime) is not None or bool(runtime and runtime.config.server)
+
+    def replied(self, session_id: str) -> tuple[str, float] | None:
+        """The latest reply a turn end here came with, and when; None for a session whose turn ends are not reported
+        here (a node's, Remote Control's own, one without hooks)."""
+        return self.local.live_of(session_id).replied if self.local.repo.get(session_id) else None
 
     def names(self, session_id: str) -> Sequence[NameSeen]:
         """Blocking. Its other names, latest first (`names.py`); its past ones read from its transcript once."""
@@ -600,12 +639,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         if self.get(session_id).capabilities.resize:  # nothing to give back otherwise
             self.terminal.release(session_id)
 
-    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False) -> None:
-        """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile."""
-        self._send_input(session_id, body, fresh_start=fresh_start)
+    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False, push: bool = False) -> None:
+        """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile.
+        `push`: not the owner's own (`TerminalService.send`)."""
+        self._send_input(session_id, body, fresh_start=fresh_start, push=push)
 
     def _send_input(
-        self, session_id: str, body: SendInput, *, fresh_start: bool = False, prefer_pane: bool = False
+        self,
+        session_id: str,
+        body: SendInput,
+        *,
+        fresh_start: bool = False,
+        push: bool = False,
+        prefer_pane: bool = False,
     ) -> None:
         if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
             raise Conflict(UNDER_WAY)
@@ -629,7 +675,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
             # have switched session (/new, /sessions) without a word to the server.
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
             linker.typed_slash(session_id)
         elif (
             linker is not None
@@ -640,7 +686,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
             # So too after a slash command, until its server says which session works (`via_terminal`).
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
             linker.typed(session_id)
         elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
@@ -662,7 +708,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             # A session in tmux here: typed (or pasted) into its pane. A Claude Code one also on Remote Control
             # included: sent over Remote Control, Claude Code (2.1.3xx) takes a message for one from another
             # Claude session, asks the owner to approve it, and tells the agent it is not from its user.
-            self.terminal.send(session_id, body)
+            self.terminal.send(session_id, body, push)
         elif body.text is not None:
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
@@ -734,6 +780,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """Before a send whose sender must know it went: `sent_after` then looks at that message only."""
         return self.terminal.submits.mark()
 
+    def typed_id(self, session_id: str) -> str | None:
+        """What this thread typed last into this pane, by its id (`SubmitChecks.proved` says it when it went late)."""
+        return self.terminal.submits.typed_id(session_id)
+
+    def longest_verdict(self) -> float:
+        """Seconds a message can take from a send to its verdict (`sent_after`), whatever its runtime, one left there
+        before it sent first."""
+        waits = [r.config.submit.verdict_after for r in self.local.runtimes.values() if r.config.submit]
+        return max(waits, default=0.0) + PUSH_SECONDS + VERDICT_SLACK
+
     def sent_after(self, session_id: str, mark: int) -> bool | None:
         """Blocking, a few seconds at most. Whether what was typed into this pane since `mark` went: False when
         it stayed in the input box, its Enter not taken (`Session.unsent`); None when that cannot be told (another
@@ -748,7 +804,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         config = runtime.config.submit if runtime else None
         if config is None:
             return True
-        wait = config.retry_after + config.give_up_after + VERDICT_SLACK
+        wait = config.verdict_after + VERDICT_SLACK
         return self.terminal.submits.outcome(session_id, mark, wait)
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
@@ -760,7 +816,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
                 return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
             if self.get(session_id).needs_attention or shown_is_dialog(self._input_screen(session_id, required=True)):
                 return False
-            self.send_input(session_id, body)
+            self.send_input(session_id, body, push=True)
             return True
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:

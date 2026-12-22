@@ -48,7 +48,7 @@ def test_a_garbage_forwarded_address_is_invalid_for_the_pairing_limiter_and_requ
     app: FastAPI, proxied: TestClient
 ) -> None:
     proxied.post("/v1/pair/claim", json={"code": "ABCD-EFGH", "device_name": "laptop"})
-    assert list(app.state.pairing._attempts) == ["invalid"]
+    assert list(app.state.pairing._attempts.seen) == ["invalid"]
     app.state.tokens.create("phone")  # a device that could allow a request
     made = proxied.post("/v1/pair/requests", json={"device_name": "laptop"})
     assert made.status_code == 201, made.text

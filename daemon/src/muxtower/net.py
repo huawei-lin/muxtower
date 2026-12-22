@@ -9,9 +9,10 @@ NO_PEER = "unknown"  # no peer address at all (a Unix socket)
 
 
 def normal(address: str) -> str:
-    """An address as every user of it gets it: the IP (an IPv4-mapped one as IPv4), or `invalid`."""
+    """An address as every user of it gets it: the IP (an IPv4-mapped one as IPv4, an IPv6 one without its zone, which
+    may be any text), or `invalid`."""
     try:
-        ip = ipaddress.ip_address(address.strip())
+        ip = ipaddress.ip_address(address.strip().partition("%")[0])
     except ValueError:
         return INVALID
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
@@ -47,6 +48,24 @@ class ClientAddress:
             if not self._is_trusted(hop):
                 return normal(hop)
         return peer
+
+    def identified(self, conn: HTTPConnection) -> str | None:
+        """The client, when it can be told apart from others: None for this machine itself, a trusted proxy that
+        named nobody else, `invalid` and `unknown`. What refuses an address must not refuse those: strangers and the
+        owner would share them."""
+        client = self.of(conn)
+        try:
+            ip = ipaddress.ip_address(client)
+        except ValueError:
+            return None
+        return None if ip.is_loopback or self._is_trusted(client) else client
+
+    def untrusted_forwarder(self, conn: HTTPConnection) -> str | None:
+        """The peer, when it sent an X-Forwarded-For that is ignored because it is no trusted proxy."""
+        if not conn.headers.get("x-forwarded-for", "").strip():
+            return None
+        peer = self.peer(conn)
+        return None if peer in (INVALID, NO_PEER) or self._is_trusted(peer) else peer
 
     def unforwarded(self, conn: HTTPConnection) -> bool:
         """The peer is a trusted proxy that sent no X-Forwarded-For: the client is then the proxy's own address (or

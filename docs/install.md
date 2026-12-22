@@ -120,11 +120,13 @@ Any device with a browser can then use it, with no VPN app. Use what you already
 - **Cloudflare Tunnel** (no open port): a named tunnel with a public hostname pointing at `http://127.0.0.1:8731`. `cloudflared tunnel --url http://127.0.0.1:8731` gives a throwaway address to try it.
 - **nginx, Traefik, a load balancer**: any reverse proxy that passes WebSocket upgrades.
 
-On the open internet, muxtower's own authentication is the lock (see [Security](security.md)): every device has its own revocable token, pairing codes are single-use, expire in five minutes and are rate-limited, and only a wrong credential answers 401/403, so fail2ban or your WAF can ban whoever is guessing.
+On the open internet, muxtower's own authentication is the lock (see [Security](security.md)): every device has its own revocable token, pairing codes are single-use, expire in five minutes and are rate-limited, wrong tokens are limited per address, and only a wrong credential answers 401/403, so fail2ban or your WAF can ban whoever is guessing.
 
 **Add your own sign-in in front if you like** (Cloudflare Access, an SSO proxy such as oauth2-proxy or Authelia, a password gate). The gate must let `OPTIONS` requests through unauthenticated. The simplest setup is to sign in to the gate once in each browser: its cookie then covers the app, the API and the WebSocket, and the daemon's own token travels in `Authorization` (which gates usually ignore). If the gate is off-site and nobody has signed in, the app says so and links to the daemon, instead of retrying; it never sends anything a gate would count as a password guess. Nodes reach a hub behind a gate that wants a header of its own through `hub.headers`, and `pairing.mode = "shared"` is for gates that must know every token. For a device to pair by request through the gate (a car's browser, a new computer), let `POST /v1/pair/requests` and `POST /v1/pair/requests/status` through as you let `/v1/pair/claim` through.
 
-**Behind a proxy on the same machine**, make it send `X-Forwarded-For`: muxtower trusts that header from `trusted_proxies` (loopback by default) and nothing else. A proxy that sends none makes every request look made on the daemon's own machine: rate limits count them all as one address, and a pairing request is shown as made on this computer. The daemon logs a warning when that happens.
+**Behind a proxy on the same machine**, make it send `X-Forwarded-For`: muxtower trusts that header from `trusted_proxies` (loopback by default) and nothing else. A proxy that sends none makes every request look made on the daemon's own machine: rate limits count them all as one address, wrong tokens are not limited, and a pairing request is shown as made on this computer. The daemon logs a warning when that happens.
+
+**Behind a proxy on another machine or in a container**, add its address to `trusted_proxies` too. Until then its `X-Forwarded-For` is ignored and all its clients count as one address, the proxy's: one that guesses tokens has them all limited. The daemon logs a warning the first time a private address sends that header untrusted.
 
 ## Take it off the internet
 

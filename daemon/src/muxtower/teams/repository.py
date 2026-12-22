@@ -59,7 +59,16 @@ def _task(r: sqlite3.Row) -> Task:
     delivered = datetime.fromisoformat(r["delivered_at"]) if r["delivered_at"] else None
     at = datetime.fromisoformat(r["at"])
     return Task(
-        r["id"], at, r["from_id"], r["from_label"], r["to_id"], r["text"], r["status"], delivered, r["held_reason"]
+        r["id"],
+        at,
+        r["from_id"],
+        r["from_label"],
+        r["to_id"],
+        r["text"],
+        r["status"],
+        delivered,
+        r["held_reason"],
+        r["typed_id"],
     )
 
 
@@ -87,12 +96,14 @@ class SqliteTaskRepository:
         text = task.text if task.status == "held" else task.text[:TEXT_KEPT]
         with self.db.connect() as conn:
             conn.execute(
-                "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ?, held_reason = ? WHERE id = ?",
+                "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ?, held_reason = ?, typed_id = ?"
+                " WHERE id = ?",
                 (
                     text,
                     task.status,
                     task.delivered_at.isoformat() if task.delivered_at else None,
                     task.held_reason,
+                    task.typed_id,
                     task.id,
                 ),
             )
@@ -101,6 +112,13 @@ class SqliteTaskRepository:
         with self.db.connect() as conn:
             rows = conn.execute("SELECT * FROM team_tasks WHERE status = 'held' ORDER BY id").fetchall()
         return [_task(r) for r in rows]
+
+    def undelivered_as(self, typed_id: str) -> Task | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM team_tasks WHERE typed_id = ? AND status = 'undeliverable'", (typed_id,)
+            ).fetchone()
+        return _task(row) if row else None
 
     def involving(self, session_id: str, limit: int) -> list[Task]:
         with self.db.connect() as conn:

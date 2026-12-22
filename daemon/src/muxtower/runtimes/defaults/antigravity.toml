@@ -95,6 +95,9 @@ needs_answer = []
 box = '^─{8,}[^\n]*\n>[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,}[^\n]*\n>)(?![^\n]*↑/↓(?![^\n]*tab Complete))(?![ \t]*(?:Do you trust|Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 |Question \d|Antigravity CLI[ \t]+quota))[^\n]*){0,10}\Z'
 image = '\[Image(?: #\d+)?\]|\(attached media\)'
 # Empty box renders a bright-black (SGR 90) mode hint after "> ", or dim ghost text (SGR 2).
+# A long paste shows as a token: one line by its characters, many by their number (one more than the new lines, the
+# outer ones cut off first).
+pasted = '\[Pasted text #\d+ (?:(?P<chars>\d+) chars|\+(?P<all_lines>\d+) lines)\]'
 placeholder = '^(?:\x1b\[[0-9;]*m)*>(?:(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+)?(?:(?:\x1b\[[0-9;]*m)*\x1b\[(?:[0-9;]*;)?90(?:;[0-9;]*)?m[^\x1b]*(?:\x1b\[(?:0|39)m)?[ \t]*|(?P<faint>\x1b\[.*))$'
 retry_after = 1.5
 give_up_after = 2.0

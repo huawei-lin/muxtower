@@ -139,7 +139,8 @@ class PaneThreads(Protocol):
 
     def only_root(self, pane_pid: int, thread: str) -> bool | None:
         """True: `thread`'s complete rollout is open and no other transcript file of the account. False: it is, beside
-        other complete standalone rollouts only. None: not open, or beside a file that is incomplete or not a root."""
+        other complete standalone rollouts only. None: not open, or beside a file that is incomplete or not a root.
+        Nothing read before the call counts."""
         ...
 
 

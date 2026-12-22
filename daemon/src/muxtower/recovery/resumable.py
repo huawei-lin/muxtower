@@ -49,6 +49,21 @@ def relaunch_of(record: ArchiveRecord) -> dict[str, Any]:
     return kept if isinstance(kept, dict) else {}
 
 
+class _Look:
+    """One look at archived sessions: what was read for it once, for all of them."""
+
+    def __init__(self, live: bool) -> None:
+        self.live = live
+        self.generation: int | None = None  # of the files and remote ids (`Resumability._generation_of`)
+        self.formers: dict[str, str] = {}  # the remote ids
+        self._dirs: dict[str, bool] = {}
+
+    def is_dir(self, path: str) -> bool:
+        if path not in self._dirs:
+            self._dirs[path] = os.path.isdir(path)
+        return self._dirs[path]
+
+
 class Resumability:
     def __init__(
         self, sessions: SessionService, processes: ConversationLookup | None, node_online: Callable[[str], bool]
@@ -56,9 +71,14 @@ class Resumability:
         self.sessions = sessions
         self.processes = processes  # finds a conversation's transcript, and where it went on
         self.node_online = node_online
+        # The files and remote ids as last read (`resumable_all`), and one more each time they changed.
+        self._stamp: tuple[object, dict[str, str]] | None = None
+        self._generation = 0
         # Per archived session: whether its conversation was found, while its record (the same object: a
-        # change replaces it) and the files and remote ids (`resumable_all`'s stamp) stay the same.
-        self._found: dict[str, tuple[ArchiveRecord, object, float, ResumeBlock | None]] = {}
+        # change replaces it) and the files and remote ids (the generation) stay the same.
+        self._found: dict[str, tuple[ArchiveRecord, int, float, ResumeBlock | None]] = {}
+        # Per locator its agent's store was seen to keep: the store's file then (`TranscriptKind.stamp`), and when.
+        self._kept: dict[str, tuple[object, float]] = {}
         self._found_lock = threading.Lock()
 
     def transcript(self, record: ArchiveRecord, agent: str) -> str | None:
@@ -104,13 +124,32 @@ class Resumability:
         kind = TRANSCRIPT_FORMATS.get(self.sessions.transcript_key(view.runtime) or "")
         return kind if kind is not None and kind.store is not None else None
 
-    def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str) -> bool:
+    def _exists(self, kind: TranscriptKind, locator: str, live: bool) -> bool:
+        """Whether its agent's store still keeps a conversation: asked again (the store opened) once its file changed,
+        after `FOUND_SECONDS` at the latest, and always when `live`. A no is never kept: a store that could not be
+        read for a moment says no too."""
+        assert kind.exists is not None
+        stamp = kind.stamp(locator) if kind.stamp is not None else None  # before the store is asked
+        now = time.monotonic()
+        with self._found_lock:
+            known = self._kept.get(locator)
+        if not live and stamp is not None and known and known[0] == stamp and now - known[1] < FOUND_SECONDS:
+            return True
+        exists = kind.exists(locator)
+        with self._found_lock:
+            if exists and stamp is not None:
+                self._kept[locator] = (stamp, now)
+            else:
+                self._kept.pop(locator, None)
+        return exists
+
+    def _transcript_gone(self, record: ArchiveRecord, view: Session, agent: str, live: bool) -> bool:
         if (kind := self._stored_kind(view)) is not None:
             # One store for all its conversations: the file outlives one deleted there. Kept only with a locator.
             if not record.transcript:
                 return True
             if kind.exists is not None:
-                return not kind.exists(record.transcript)
+                return not self._exists(kind, record.transcript, live)
             return not os.path.exists(file_of(record.transcript, kind.key))
         if view.account_id is not None or (self._looks_up_continuations(view) and self.processes is not None):
             return self.transcript(record, agent) is None
@@ -119,32 +158,43 @@ class Resumability:
 
     def resumable(self, record: ArchiveRecord, view: Session) -> ResumeBlock | None:
         """None when it can be started again; else why not (`ResumeBlock`). A node's is told by its node; here
-        only whether that node is online. Its files read now (`resumable_all`)."""
-        return self.resumable_all([(record, view)])[0]
+        only whether that node is online. Looked at now, nothing kept believed: asked just before it is started."""
+        return self.resumable_all([(record, view)], live=True)[0]
 
-    def resumable_all(self, archived: list[tuple[ArchiveRecord, Session]]) -> list[ResumeBlock | None]:
+    def _generation_of(self, files: object, formers: dict[str, str]) -> int:
+        """The number of the files and remote ids as they are now: compared once here, not once per session."""
+        with self._found_lock:
+            if self._stamp != (files, formers):
+                self._stamp = (files, formers)
+                self._generation += 1
+            return self._generation
+
+    def resumable_all(
+        self, archived: list[tuple[ArchiveRecord, Session]], live: bool = False
+    ) -> list[ResumeBlock | None]:
         """`resumable` for each, the files looked at once for all of them: what was found of a conversation
         is kept until a transcript or process file comes or goes, a session's remote ids change, or
-        `FOUND_SECONDS` pass."""
-        stamp: list[object] = []  # read once, when the first needs it
-        formers: dict[str, str] = {}
+        `FOUND_SECONDS` pass; `live`: nothing kept is believed."""
+        look = _Look(live)
 
-        def current() -> object:
-            if not stamp:
-                formers.update(self.sessions.repo.remote_ids())
+        def current() -> int:
+            if look.generation is None:
+                look.formers.update(self.sessions.repo.remote_ids())
                 files = self.processes.stamp() if self.processes is not None else None
-                stamp.append((files, frozenset(formers.items())))
-            return stamp[0]
+                look.generation = self._generation_of(files, dict(look.formers))
+            return look.generation
 
-        blocks = [self._resumable(record, view, current, formers) for record, view in archived]
+        blocks = [self._resumable(record, view, current, look) for record, view in archived]
         if len(archived) > 1:  # a whole list: those no longer archived are let go
             ids = {record.session_id for record, _ in archived}
+            locators = {record.transcript for record, _ in archived}
             with self._found_lock:
                 self._found = {k: v for k, v in self._found.items() if k in ids}
+                self._kept = {k: v for k, v in self._kept.items() if k in locators}
         return blocks
 
     def _resumable(
-        self, record: ArchiveRecord, view: Session, current: Callable[[], object], formers: dict[str, str]
+        self, record: ArchiveRecord, view: Session, current: Callable[[], int], look: "_Look"
     ) -> ResumeBlock | None:
         if view.node:
             if not self.node_online(view.node):
@@ -158,38 +208,38 @@ class Resumability:
             runtime = None
         if runtime is None or not runtime.config.resume:
             return ResumeBlock(code="runtime", reason=f"{view.runtime} conversations cannot be resumed")
-        blocked = self._found_block(record, view, current, formers)
+        blocked = self._found_block(record, view, current, look)
         if blocked:
             return blocked
-        if not os.path.isdir(view.cwd or ""):
+        if not look.is_dir(view.cwd or ""):
             return ResumeBlock(code="folder", reason=f"its folder {view.cwd} is gone: pick another")
         return None
 
     def _found_block(
-        self, record: ArchiveRecord, view: Session, current: Callable[[], object], formers: dict[str, str]
+        self, record: ArchiveRecord, view: Session, current: Callable[[], int], look: "_Look"
     ) -> ResumeBlock | None:
         """Why its conversation cannot be found here, if it cannot: kept per `resumable_all`. Only Claude
         Code's lookups are kept (the others' are one file's existence: asked each time)."""
         if not self._looks_up_continuations(view):
-            return self._find(record, view, current, formers)
-        stamp, now = current(), time.monotonic()
+            return self._find(record, view, current, look)
+        generation, now = current(), time.monotonic()
         with self._found_lock:
             known = self._found.get(record.session_id)
-        if known and known[0] is record and known[1] == stamp and now - known[2] < FOUND_SECONDS:
+        if not look.live and known and known[0] is record and known[1] == generation and now - known[2] < FOUND_SECONDS:
             return known[3]
-        blocked = self._find(record, view, current, formers)
+        blocked = self._find(record, view, current, look)
         with self._found_lock:
-            self._found[record.session_id] = (record, stamp, now, blocked)
+            self._found[record.session_id] = (record, generation, now, blocked)
         return blocked
 
     def _find(
-        self, record: ArchiveRecord, view: Session, current: Callable[[], object], formers: dict[str, str]
+        self, record: ArchiveRecord, view: Session, current: Callable[[], int], look: "_Look"
     ) -> ResumeBlock | None:
         current()  # the files read now, before they are looked in (`ClaudeProcesses.stamp`)
-        agent = self.agent_of(record, view, formers)
+        agent = self.agent_of(record, view, look.formers)
         if agent is None:
             return ResumeBlock(code="transcript", reason="its conversation's id was not kept, so it cannot be found")
-        if self._transcript_gone(record, view, agent):
+        if self._transcript_gone(record, view, agent, look.live):
             if self._stored_kind(view) is not None:
                 label = view.runtime_label or view.runtime
                 return ResumeBlock(code="transcript", reason=f"its conversation is gone from {label}'s history")

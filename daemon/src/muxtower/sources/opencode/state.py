@@ -131,6 +131,10 @@ class OpenCodeTracker:
             return None, [], 0
         return self.items.thread, self.items.after(after, limit), self.items.latest_seq
 
+    @property
+    def numbering(self) -> str | None:
+        return self.items.numbering if self.items else None
+
     def image(self, seq: int, index: int) -> str | None:
         return self.items.image(seq, index) if self.items else None
 

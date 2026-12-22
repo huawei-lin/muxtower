@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from muxtower.config import Settings, config_path
-from muxtower.lan import http_url
+from muxtower.lan import ALL_IPV4, http_url
 from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
 from muxtower.lan.identify import Ports, identify, missing
@@ -93,6 +93,15 @@ def _listening(address: str, port: int) -> bool:
         return False
 
 
+def _fixed(address: str, settings: Settings, config: LanConfig) -> str | None:
+    """What serves an address outside LAN mode, by the config alone: the daemon binds these only as it starts."""
+    held = {address, ALL_IPV4}
+    key = "host" if settings.host in held else "extra_hosts" if held & set(config.extra_hosts) else None
+    if key is None:
+        return None
+    return f"served by a fixed listener ({key}), not by LAN mode (after a restart, if you just added it)"
+
+
 def lan_status(settings: Settings) -> list[str]:
     """`muxtower expose`'s LAN lines."""
     try:
@@ -112,11 +121,13 @@ def lan_status(settings: Settings) -> list[str]:
     for place in view.here:
         state = (
             "served" if place.address in view.plan.open
+            else fixed if (fixed := _fixed(place.address, settings, config))
             else "not served" if place.address in unidentified
             else "not approved" if place.address in unapproved
             else "not served"
         )  # fmt: skip
-        if place.why and state != "served":
+        # Only where the router's address is what keeps it from being served, not where a listener has it already.
+        if place.why and place.address in unidentified | unapproved:
             state += f" ({couldnt_read(place.why)}). {next_step(place.why, place.network.gateway)}"
         lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
     for address in sorted(view.plan.open):

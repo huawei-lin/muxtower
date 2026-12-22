@@ -1,11 +1,17 @@
 import json
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from muxtower.concierge.ports import ConciergeState
 from muxtower.hooks.relay import write_private
 
 CONCIERGE_FILES = "concierge"  # its private files' folder, in the state directory
+
+
+def _tables(value: object) -> dict[str, dict[str, Any]]:
+    """Its entries that are tables: a bad one goes alone."""
+    return {k: v for k, v in value.items() if isinstance(v, dict)} if isinstance(value, dict) else {}
 
 
 class FileConciergeStore:
@@ -32,6 +38,7 @@ class FileConciergeStore:
                 names=dict(data.get("names") or {}),
                 seen={k: list(v) for k, v in (data.get("seen") or {}).items()},
                 cursors={k: int(v) for k, v in (data.get("cursors") or {}).items()},
+                told=_tables(data.get("told")),
                 launch=int(data.get("launch") or 0),
                 stamp=data.get("stamp") or None,
                 token_retired=bool(data.get("token_retired")),

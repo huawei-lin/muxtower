@@ -41,14 +41,16 @@ def apply_linked(previous: HookState | None, event: LinkedEvent | None) -> HookS
         return None
     now = time.monotonic()
     last_message = previous.last_message if previous else None
+    replied_at = previous.replied_at if previous else None
     kind = event.kind
 
     def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
-        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message)
+        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
+                         replied_at=replied_at)  # fmt: skip
 
     if kind == LinkedKind.TURN_ENDED:
         if event.last_message and not event.interrupted:
-            last_message = truncate(event.last_message)
+            last_message, replied_at = truncate(event.last_message), time.time()
         ended = state(AgentState.IDLE)
         ended.interrupted = event.interrupted
         return ended

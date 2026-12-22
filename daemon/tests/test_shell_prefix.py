@@ -52,6 +52,8 @@ REFUSED = "muxtower refuses text that starts a line with '!' into"
         "[muxtower message from x]\n!ls",
         "clear it\x15!ls",  # Ctrl-U empties the box: what follows starts a prompt of its own
         "\x1b[201~\x1b!ls",  # out of a bracketed paste, Escape, then "!"
+        "\x1b[200~!ls",  # its marker is taken out as it is typed (`terminal/as_sent.py`)
+        "ok\n\x1b[201~ !ls",
         "one\rtwo\x0b!ls",
         "line\u2028!ls",
         "line\x85 !ls",

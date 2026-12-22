@@ -163,7 +163,8 @@ class SessionService:
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
-        self.prompt_submitted: Callable[[str], None] = lambda _: None
+        # (the prompt as the hook gives it; None when it does not).
+        self.prompt_submitted: Callable[[str, str | None], None] = lambda _id, _prompt: None
         self.auto_approve_enabled: Callable[[str], None] = lambda _: None  # auto-approve turned on (`approval/auto.py`)
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
@@ -864,7 +865,7 @@ class SessionService:
                 live.hook_transcript = event.transcript_path
             if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:
                 if not live.conflict:  # the box typed into may have been the other thread's
-                    self.prompt_submitted(session_id)
+                    self.prompt_submitted(session_id, event.prompt_text)
             if event.hook_event_name == "SessionStart" and self.fresh_starts is not None:
                 self.fresh_starts.session_started(session_id, event)
             if isinstance(event, LocalReport) and record.account is None and record.launch_home is None:
@@ -876,7 +877,7 @@ class SessionService:
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
             if live.hook is not None and live.hook.last_message:
-                live.last_message = live.hook.last_message
+                live.said(live.hook)
             active = (
                 live.hook is not previous
                 and event.hook_event_name not in ("SessionStart", "SessionEnd")
@@ -949,8 +950,10 @@ class SessionService:
             before = self.effective(record).state
             live.hook = apply_linked(live.hook if live.linked else None, event)
             live.linked = event is not None
+            if resync and live.hook is not None:  # what it said before the link was up: no turn ended now
+                live.hook.replied_at = live.replied[1] if live.replied else None
             if live.hook is not None and live.hook.last_message:
-                live.last_message = live.hook.last_message
+                live.said(live.hook)
             self._save_hook(session_id, live, event is not None and not resync)
             return self.refresh(record, live, before)
 

@@ -3,6 +3,7 @@
 (`items.py`). The `opencode-db` format of `sessions/transcript_formats.py`."""
 
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from muxtower.sources.opencode.items import OpenCodeItems
 from muxtower.sources.opencode.store_db import has_session, read_session, sessions_in
 
 SEPARATOR = "#"
+SETTLE_NS = 2_000_000_000
 STORE = Path("opencode") / "opencode.db"  # under the data home ($XDG_DATA_HOME, else ~/.local/share)
 
 
@@ -70,6 +72,24 @@ def kept(locator: str) -> bool:
         return has_session(Path(db), session)
     except Unavailable:
         return False
+
+
+def stamp(locator: str) -> object | None:
+    """What changes when OpenCode writes its store: the database and its write-ahead log (a delete is in the log
+    alone until it is checkpointed). None while either was written within the last `SETTLE_NS`: a file's clock is
+    too coarse to tell a second write from the first."""
+    db = locator.rpartition(SEPARATOR)[0]
+    found: list[tuple[int, int, int] | None] = []
+    for path in (db, f"{db}-wal"):
+        try:
+            st = os.stat(path)
+        except OSError:
+            found.append(None)
+            continue
+        if time.time_ns() - st.st_mtime_ns <= SETTLE_NS:
+            return None
+        found.append((st.st_ino, st.st_mtime_ns, st.st_size))
+    return tuple(found)
 
 
 def stored(locator: str) -> OpenCodeItems:

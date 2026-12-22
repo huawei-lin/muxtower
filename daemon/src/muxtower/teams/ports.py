@@ -56,6 +56,7 @@ class Task:
     status: str  # delivered | held | undeliverable
     delivered_at: datetime | None = None
     held_reason: str | None = None  # why it waits while held (`HeldReason`); None: not known, or it went
+    typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
 
 
 class TaskRepository(Protocol):
@@ -67,6 +68,10 @@ class TaskRepository(Protocol):
 
     def update(self, task: Task) -> None: ...
     def held(self) -> list[Task]: ...
+    def undelivered_as(self, typed_id: str) -> Task | None:
+        """The undeliverable task typed as that message."""
+        ...
+
     def involving(self, session_id: str, limit: int) -> list[Task]:
         """The latest tasks it was sent or sent, newest first."""
         ...

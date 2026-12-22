@@ -317,14 +317,14 @@ class SubmitConfig(BaseModel):
     the agent in one read with the Enter behind them can be taken for a paste, the Enter for a new line in it
     (Claude Code past about 64 characters, CJK or not): the message then sits in the box, unsent. Proof that it
     went: one of `hook_events` after it was typed, or the box no longer holding it. Without proof after
-    `retry_after` seconds, while the box holds exactly what was typed (whitespace aside: the box wraps), the
-    `retry_key` is pressed once; still there `give_up_after` seconds later, the session says "typed but not sent"
+    `retry_after` seconds, while the box holds exactly what was typed (whitespace aside: the box wraps; or
+    `pasted`, the agent's token for it), the `retry_key` is pressed, up to `retries` times, `give_up_after` seconds
+    after the first and twice as long after each next; still there then, the session says "typed but not sent"
     (`Session.unsent`). A box holding anything else is never touched.
 
-    What it cannot tell: a long or multi-line message is pasted, and a box that shows it as "[Pasted text #n]"
-    (Claude Code), not as its text, never holds it exactly, so no Enter is pressed for it again (the paste's own
-    pause before its Enter stays); and a hook counts whatever prompt it is for, so a UserPromptSubmit from an
-    earlier queued message, taken in meanwhile, counts as proof too."""
+    What it cannot tell: a hook that does not say its prompt counts whatever prompt it is for; and without `pasted`,
+    a box that shows a paste as a token never holds it exactly, so no Enter is pressed for it again. Nor for words
+    the terminal draws as others (Codex in tmux, an emoji joined of several)."""
 
     # The input box at the bottom of the screen, group 1 what is typed in it (searched in the last `last_lines`).
     box: str
@@ -332,6 +332,11 @@ class SubmitConfig(BaseModel):
     # A picture pasted in shows in the box as this (Claude Code: "[Image #2]"); without it a message with
     # pictures is not checked.
     image: str | None = None
+    # A long paste shows in the box as this, not as its text, spaces as drawn. It must say how much was pasted, or it
+    # could be the owner's own paste: the group `lines` (its new lines; not matched: none), `all_lines` (one more than
+    # them, for an agent that cuts the outer ones off first: so are they here before the paste) or `chars` (its
+    # characters).
+    pasted: str | None = None
     # The box's first line, with its colours, while it shows a placeholder or a suggestion (drawn faint), not
     # typed text. A message is typed only into an empty box: one holding text (a draft, an unsent message)
     # refuses it (409), as what is typed would join it. Without it, any text there counts as typed.
@@ -343,11 +348,28 @@ class SubmitConfig(BaseModel):
     retry_key: str = "Enter"
     retry_after: float = Field(default=1.5, ge=0.2, le=10)
     give_up_after: float = Field(default=2.0, ge=0.2, le=10)
+    retries: int = Field(default=2, ge=1, le=4)
 
-    @field_validator("box", "image", "placeholder")
+    @field_validator("box", "image", "pasted", "placeholder")
     @classmethod
     def anchored_patterns(cls, pattern: str | None) -> str | None:
         return _anchored(pattern) if pattern else pattern
+
+    @field_validator("pasted")
+    @classmethod
+    def says_how_much(cls, pattern: str | None) -> str | None:
+        if pattern and not any(f"(?P<{name}>" in pattern for name in ("lines", "all_lines", "chars")):
+            raise ValueError("pasted needs a group named lines, all_lines or chars")
+        return pattern
+
+    def wait_after(self, presses: int) -> float:
+        """Seconds to look for proof after the first Enter (0 pressed again), or after the nth one pressed again."""
+        return self.retry_after if presses == 0 else self.give_up_after * 2 ** (presses - 1)
+
+    @property
+    def verdict_after(self) -> float:
+        """Seconds from the first Enter to "typed but not sent", at the longest."""
+        return sum(self.wait_after(n) for n in range(self.retries + 1))
 
 
 class TrustConfig(BaseModel):
@@ -997,6 +1019,7 @@ class Runtime:
         submit = config.submit
         self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
         self.submit_image = maybe("submit.image", submit.image) if submit else None
+        self.submit_pasted = maybe("submit.pasted", submit.pasted) if submit else None
         self.submit_placeholder = maybe("submit.placeholder", submit.placeholder) if submit else None
         context = config.context
         self.context_top = maybe("context.top", context.top)

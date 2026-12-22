@@ -72,7 +72,10 @@ class CodexSource:
         with self._lock:
             items = self._thread(session_id).items
             return Conversation(
-                session_id=session_id, items=items.after(after, limit), latest_seq=max(items.items, default=0)
+                session_id=session_id,
+                items=items.after(after, limit),
+                latest_seq=max(items.items, default=0),
+                numbering=items.numbering,
             )
 
     # --- the app-server's messages ------------------------------------------------------------

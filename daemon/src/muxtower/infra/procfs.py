@@ -11,6 +11,8 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TypeVar
 
@@ -18,6 +20,7 @@ from muxtower.infra.libproc import LibProc, libproc
 
 PS_TIMEOUT_SECONDS = 2
 T = TypeVar("T")
+_afresh: ContextVar[bool] = ContextVar("read_afresh", default=False)
 TABLE_SECONDS = 2.0  # the process table (who started whom) from `ps`
 PROCESS_SECONDS = 5.0  # one process's command line, folder, start and open files from `ps` / `lsof`
 
@@ -37,10 +40,11 @@ def _kernel(ask: Callable[[LibProc], T | None]) -> T | None:
 
 
 def _kept(key: tuple[object, ...], seconds: float, read: Callable[[], T]) -> T:
-    """What `read` returns, kept `seconds` under `key` (only for the outside tools: /proc is cheap)."""
+    """What `read` returns, kept `seconds` under `key` (only for the outside tools: /proc is cheap); inside
+    `read_afresh`, read anew."""
     now = time.monotonic()
     with _lock:
-        known = _known.get(key)
+        known = None if _afresh.get() else _known.get(key)
         if known is not None and now - known[0] < seconds:
             return known[1]  # type: ignore[return-value]
     value = read()
@@ -64,13 +68,66 @@ def alive(pid: int) -> bool:
     return True
 
 
+class ParentTable:
+    """Every process's parent, read once for many searches (`one_parent_table`)."""
+
+    def __init__(self) -> None:
+        self.by_parent: dict[int, list[int]] | None = None
+        self.pids: set[int] = set()
+        self.missed: set[int] = set()  # not in the table: looked for in one fresh read each, then taken as gone
+
+    def children(self, pid: int, read: Callable[[], Iterable[tuple[int, int]]]) -> list[int]:
+        if self.by_parent is None:
+            self._fill(read)
+        if pid not in self.pids and pid not in self.missed:  # started since the table was read
+            self.missed.add(pid)
+            self._fill(read)
+        return (self.by_parent or {}).get(pid, [])
+
+    def _fill(self, read: Callable[[], Iterable[tuple[int, int]]]) -> None:
+        by_parent: dict[int, list[int]] = {}
+        pids: set[int] = set()
+        for child, parent in read():
+            by_parent.setdefault(parent, []).append(child)
+            pids.add(child)
+        self.by_parent, self.pids = by_parent, pids
+
+
+_tables: ContextVar[dict[Path, ParentTable] | None] = ContextVar("parent_tables", default=None)
+
+
+@contextmanager
+def one_parent_table() -> Iterator[None]:
+    """Searches inside it share one reading of who started whom, made when the first needs it: the capture loop's
+    look at every pane. Never around a check made just before input is sent: that one reads afresh."""
+    token = _tables.set({})
+    try:
+        yield
+    finally:
+        _tables.reset(token)
+
+
+@contextmanager
+def read_afresh() -> Iterator[None]:
+    """Nothing read before counts inside it: neither the table of `one_parent_table` nor an answer kept from `ps` or
+    `lsof`. For a check whose answer lets input through."""
+    shared, fresh = _tables.set(None), _afresh.set(True)
+    try:
+        yield
+    finally:
+        _afresh.reset(fresh)
+        _tables.reset(shared)
+
+
 class Children:
     """Children of processes, for one search: from `/proc/<pid>/task/*/children` where the kernel keeps it,
-    else (kernels built without it, or no /proc at all) from every process's parent, read once."""
+    else (kernels built without it, or no /proc at all) from every process's parent, read once (for every
+    search inside `one_parent_table`, once for them all)."""
 
     def __init__(self, proc: Path = Path("/proc")) -> None:
         self.proc = proc
-        self._by_parent: dict[int, list[int]] | None = None
+        shared = _tables.get()
+        self._table = ParentTable() if shared is None else shared.setdefault(proc, ParentTable())
 
     def __call__(self, pid: int) -> list[int]:
         found: list[int] = []
@@ -82,11 +139,7 @@ class Children:
             pass
         except (OSError, ValueError):
             return found
-        if self._by_parent is None:
-            self._by_parent = {}
-            for child, parent in self._parents():
-                self._by_parent.setdefault(parent, []).append(child)
-        return self._by_parent.get(pid, [])
+        return self._table.children(pid, self._parents)
 
     def _parents(self) -> Iterator[tuple[int, int]]:
         """(pid, parent pid) of every process, from `/proc/<pid>/stat`: the parent is the second field
@@ -96,12 +149,13 @@ class Children:
                 ("ps-parents",), TABLE_SECONDS, lambda: _kernel(lambda k: k.parents()) or list(_ps_parents())
             )
             return
-        for entry in self.proc.iterdir():
-            if not entry.name.isdigit():
+        for name in os.listdir(self.proc):
+            if not name.isdigit():
                 continue
             try:
-                fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
-                yield int(entry.name), int(fields[1])
+                with open(f"{self.proc}/{name}/stat", "rb") as f:
+                    fields = f.read().rsplit(b")", 1)[1].split(None, 2)
+                yield int(name), int(fields[1])
             except (OSError, IndexError, ValueError):
                 continue
 

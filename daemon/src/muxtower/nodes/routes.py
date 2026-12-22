@@ -13,7 +13,9 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from muxtower import __version__
 from muxtower.agents.account_models import AccountInfo
 from muxtower.auth.confirm import CliAction
-from muxtower.auth.deps import WS_BEARER_PREFIX, WS_SUBPROTOCOL, CurrentDevice
+from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice
+from muxtower.auth.failed import FailedTokens
+from muxtower.auth.presented import offered_protocols, subprotocol_token
 from muxtower.auth.routes import ASKS, Audit, waits
 from muxtower.errors import Conflict
 from muxtower.mcp.service import McpTools
@@ -158,10 +160,16 @@ async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any
 @router.websocket("/nodes/link")
 async def node_link(ws: WebSocket) -> None:
     nodes: Nodes = ws.app.state.nodes
-    offered = [p.strip() for p in ws.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
-    token = next((p.removeprefix(WS_BEARER_PREFIX) for p in offered if p.startswith(WS_BEARER_PREFIX)), "")
-    await ws.accept(subprotocol=WS_SUBPROTOCOL if WS_SUBPROTOCOL in offered else None)
+    failed: FailedTokens = ws.app.state.failed_tokens
+    token = subprotocol_token(ws)
     name = nodes.authenticate(token)
+    if name is None and token.strip() and failed.hold(ws):
+        # Refused before it is accepted, so answered 429 (`security/middleware.py`) and tried again later: after
+        # CLOSE_REVOKED a node forgets its hub.
+        mark(ws.scope, FailureKind.NODE_TOKEN)
+        await ws.close(code=protocol.CLOSE_REVOKED)
+        return
+    await ws.accept(subprotocol=WS_SUBPROTOCOL if WS_SUBPROTOCOL in offered_protocols(ws) else None)
     if name is None:  # said after accepting, so the node can tell it apart from a gate's refusal
         mark(ws.scope, FailureKind.NODE_TOKEN if token.strip() else NotAGuess.NO_CREDENTIAL)
         await ws.close(code=protocol.CLOSE_REVOKED, reason="unknown node")

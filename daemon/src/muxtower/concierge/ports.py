@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass
@@ -13,6 +13,9 @@ class ConciergeState:
     # up to, so what happens while the daemon is down is told after it.
     seen: dict[str, list[str]] = field(default_factory=dict)
     cursors: dict[str, int] = field(default_factory=dict)
+    # What each was last told of (`sessions/finished.py` Told.dump), beside the two above, which an older version
+    # reads as they always were.
+    told: dict[str, dict[str, Any]] = field(default_factory=dict)
     # How its session was started (`service.LAUNCH`): one from an earlier way (0: before it was kept) is
     # started again the new way, once (`ConciergeService.ensure`).
     launch: int = 0

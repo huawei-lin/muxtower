@@ -73,6 +73,7 @@ class _Followed:
     base_bytes: int = 0  # total bytes of immutable prefix segments preceding the leaf file
     version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
+    start: int = 0  # the byte its first line read is at: a seq counts the lines from there
     builder: TranscriptFormat = field(init=False)
 
     def __post_init__(self) -> None:
@@ -143,7 +144,8 @@ class Transcripts(TranscriptReads):
         try:
             kind = kind_of(followed.key, followed.path)
             if kind.public and not kind.public(followed.path):
-                followed.offset, followed.partial, followed.base_bytes, followed.builder = 0, b"", 0, kind.builder()
+                followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
+                followed.builder = kind.builder()
                 return []
             st = os.stat(followed.path)
             size = st.st_size
@@ -151,7 +153,7 @@ class Transcripts(TranscriptReads):
             followed.version = FileVersion.of(followed.path, st)
             rewritten = (kind.public or kind.located_images) and old and not old.continues(followed.version)
             if rewritten or size < followed.offset:  # rewritten: start over
-                followed.offset, followed.partial, followed.base_bytes = 0, b"", 0
+                followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
                 followed.builder = builder_for(followed.path, followed.key)
             if size == followed.offset:
                 return []
@@ -184,7 +186,8 @@ class Transcripts(TranscriptReads):
         followed.base_bytes = base_bytes
         for tail in (*TAILS, total):
             followed.builder = builder_for(followed.path, followed.key)
-            followed.partial = b""
+            followed.partial, followed.start = b"", 0
+            first_read: int | None = None
             start = max(0, total - tail)
             pos = 0
             touched: dict[int, ConversationItem] = {}
@@ -199,6 +202,8 @@ class Transcripts(TranscriptReads):
                         f.seek(read_from)
                         f.readline()  # skip the cut line
                     actual_start = f.tell()
+                    if first_read is None:  # counted across the prefixes: a seq counts the lines from there
+                        first_read = followed.start = seg_start + actual_start
                     remaining = seg_end - actual_start if not is_leaf else None
                     if remaining is not None and remaining <= 0:
                         continue
@@ -231,7 +236,7 @@ class Transcripts(TranscriptReads):
             stored = kind.store(path)
             items = stored.after(after, limit)
             return Conversation(session_id=session_id, items=items, latest_seq=stored.latest_seq,
-                                thread=kind.agent_id(path))  # fmt: skip
+                                thread=kind.agent_id(path), numbering="stored")  # fmt: skip
         with self._lock:
             followed = self._followed.get(session_id)
             if followed is None or followed.path != path or followed.key != key:
@@ -239,7 +244,10 @@ class Transcripts(TranscriptReads):
             self._read(followed)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
-        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path))
+            numbering = f"from-{followed.start}" if followed.start else None
+        return Conversation(
+            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering
+        )
 
     def poll(self, paths: dict[str, str]) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops

@@ -434,7 +434,7 @@ class TmuxCli:
 
     def paste(self, pane: PaneRef, text: str) -> None:
         """As a paste (bracketed, when the app asked for it): Claude Code takes a pasted image path for the
-        image itself."""
+        image itself. The caller has taken out what could end the paste early (`terminal/as_sent.py`)."""
         buffer = f"mxt-{pane.pane_id.lstrip('%')}"
         self._run(pane.socket, "load-buffer", "-b", buffer, "-", stdin=safe_paste(text))
         self._run(pane.socket, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane.pane_id)

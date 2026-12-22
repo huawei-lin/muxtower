@@ -37,6 +37,12 @@ class HookEvent(BaseModel):
     session_id: str | None = None  # the agent's own id of its conversation (Claude Code, Codex)
     source: str | None = None  # SessionStart: why it started ("startup", "resume", "clear", "compact")
 
+    @property
+    def prompt_text(self) -> str | None:
+        """UserPromptSubmit: the prompt that went in, when the agent says it (Claude Code, Codex)."""
+        said = (self.model_extra or {}).get("prompt")
+        return said if isinstance(said, str) else None
+
 
 @dataclass(frozen=True)
 class AskingTools:
@@ -53,14 +59,14 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     """Next hook state for a session after `event`; None means "no hook opinion" (session ended)."""
     now = time.monotonic()
     last_message = previous.last_message if previous else None
+    replied_at = previous.replied_at if previous else None
     name = event.hook_event_name
 
     def state(
         s: AgentState, tool: str | None = None, detail: str | None = None, *, background: bool = False
     ) -> HookState:
-        return HookState(
-            state=s, at=now, tool_name=tool, detail=detail, last_message=last_message, background=background
-        )
+        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
+                         replied_at=replied_at, background=background)  # fmt: skip
 
     if name == "SessionEnd":
         return None
@@ -97,7 +103,7 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         return previous
     if name == "Stop":
         if event.last_assistant_message:
-            last_message = truncate(event.last_assistant_message)
+            last_message, replied_at = truncate(event.last_assistant_message), time.time()
         return state(AgentState.IDLE)
     if name == "StopFailure":
         return state(AgentState.ERROR, detail=event.message)

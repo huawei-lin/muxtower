@@ -4,122 +4,34 @@ Characters that reach an agent in one read with the Enter right behind them can 
 Enter for a new line in it (Claude Code past about 64 characters): the message then sits in its input box. That
 happens when the agent reads late (a busy moment), however long the pause before the Enter. So after a message
 is typed and its Enter pressed, the runtime's `[submit]` says how to tell it went (`SubmitConfig`): one of its
-hook events (UserPromptSubmit), or its input box no longer holding the message. Without either after
-`retry_after`, while the box holds exactly what was typed (whitespace aside: the box wraps), its Enter is pressed
-once more; still there `give_up_after` later, the session says so (`Session.unsent`) until the box changes, and
-the owner's Send presses Enter alone. The box holding anything else is never touched.
+hook events (UserPromptSubmit, for that prompt), or its input box no longer holding the message. Without either
+after `retry_after`, while the box holds exactly what was typed (`typed.py`: as its text, or collapsed as the
+agent shows a long paste), its Enter is pressed again, up to `retries` times, each waited for longer; still there,
+the session says so (`Session.unsent`) until the box changes, and the owner's Send presses Enter alone. The box
+holding anything else is never touched.
+
+A message not proved sent stays known as muxtower's own: across a restart (`TypedStore`), and while a dialog covers
+the box. So one left there never passes for the owner's draft, which would hold back every message after it: the
+next one an agent or muxtower types sends it first (`push`), a few rounds at most. The owner's own never does: they
+see the notice and decide. One given up on and then sent after all is told (`proved`).
 
 The send itself returns at once: the checks run after each tick of the capture loop (`check`), a key pressed only
 under the pane's input lock, right after reading the screen again. A sender that must know (an agent's
 send_message, a team task) waits for the verdict on its own message (`mark` before the send, then `outcome`)."""
 
 import logging
-import threading
-import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
-from uuid import uuid4
 
-from muxtower.attachments.store import as_pasted
-from muxtower.errors import Conflict, NotFound
-from muxtower.runtimes.spec import Runtime
-from muxtower.sessions.live import ScreenState
-from muxtower.sessions.models import UnsentInput
-from muxtower.sessions.monitor import Monitor
-from muxtower.sessions.pane_threads import note_of
-from muxtower.sessions.service import SessionService
-from muxtower.terminal.ports import PaneRef
+from muxtower.runtimes.models import AgentState
+from muxtower.terminal.given_up import GivenUp
+from muxtower.terminal.typed import Look, Typed
 
 logger = logging.getLogger("muxtower.submit")
 
-GONE = "that message is no longer waiting in the input box"
+# How long, past its agent's work, a hook may still say that one given up on, now gone from the box, was sent.
+LEFT_SECONDS = 5.0
 
 
-def flat(text: str) -> str:
-    """Text without its whitespace: the box wraps lines and indents the continued ones."""
-    return "".join(text.split())
-
-
-@dataclass
-class Typed:
-    pane: PaneRef
-    expected: str  # what the box holds while it is unsent (`flat`), after its pictures
-    images: int  # pictures pasted ahead of it: each shows as the runtime's `image` token
-    since: float  # when its last Enter was pressed (clock)
-    retried: bool = False
-    unsent: UnsentInput | None = None
-    seen: ScreenState | None = None  # the capture it was found unsent on: a later one may show it went
-    seq: int = 0  # its place among the messages typed (`mark`)
-    went: bool | None = None  # the verdict: sent (or let go), or not; None while not known
-    told: threading.Event = field(default_factory=threading.Event)  # set once `went` says
-
-
-class SubmitChecks:
-    def __init__(self, sessions: SessionService, monitor: Monitor, clock: Callable[[], float] = time.monotonic) -> None:
-        self.sessions = sessions
-        self.monitor = monitor
-        self.clock = clock
-        # Set by the app: the pane's input lock (`SessionDirectory`), so no key goes in amid another send.
-        self.input_lock: Callable[[str], threading.Lock] | None = None
-        self._typed: dict[str, Typed] = {}
-        self._lock = threading.Lock()
-        self._seq = 0
-        # The message each thread typed last, as (seq, session, its Typed or None when nothing is checked): a send
-        # runs in its sender's thread, so `outcome` waits on that sender's own message, never on a later one typed
-        # into the same pane by another sender meanwhile.
-        self._mine = threading.local()
-        # Whether a verdict can come: only while the capture loop ticks (a test drives the ticks itself).
-        self.verdicts: Callable[[], bool] = lambda: self.monitor.looping
-
-    # --- from a send -----------------------------------------------------------------------------------------
-
-    def expect(self, session_id: str, pane: PaneRef, runtime: Runtime | None, text: str, images: int,
-               files: list[Path]) -> None:  # fmt: skip
-        """A message was just typed and its Enter pressed: look for proof that it went. Any earlier one is let go."""
-        config = runtime.config.submit if runtime else None
-        expected = flat("".join(as_pasted(path) for path in files) + text)
-        checked = config is not None and expected and (not images or (runtime and runtime.submit_image))
-        with self._lock:
-            before = self._typed.pop(session_id, None)
-            self._seq += 1
-            typed = Typed(pane, expected, images, self.clock(), seq=self._seq) if checked else None
-            if typed is not None:
-                self._typed[session_id] = typed
-        self._mine.last = (self._seq, session_id, typed)
-        if before is not None:
-            self._tell(before, None if before.unsent is None else before.went)  # let go: no longer known
-            if before.unsent is not None:
-                self.monitor.sessions_changed()
-
-    def mark(self) -> int:
-        """Where the messages typed are now: `outcome` after it looks only at one typed since."""
-        with self._lock:
-            return self._seq
-
-    def outcome(self, session_id: str, after: int, timeout: float) -> bool | None:
-        """Blocking, up to `timeout`. Whether the message this thread typed into it since `after` went: True
-        (proved, or nothing to check: none typed since, or its runtime says no way to tell), False (typed but not
-        sent: `Session.unsent`), None (not known in time, or let go: another message typed after it there)."""
-        last: tuple[int, str | None, Typed | None] = getattr(self._mine, "last", (0, None, None))
-        seq, typed_into, typed = last
-        if seq <= after or typed_into != session_id or typed is None:
-            return True
-        if not self.verdicts() or not typed.told.wait(timeout):
-            return None
-        return typed.went
-
-    @staticmethod
-    def _tell(typed: Typed, went: bool | None) -> None:
-        if not typed.told.is_set():
-            typed.went = went
-            typed.told.set()
-
-    def submitted(self, session_id: str) -> None:
-        """Its agent said a prompt went in (a `hook_events` hook): proof enough."""
-        self._drop(session_id)
-
+class SubmitChecks(GivenUp):
     # --- after each capture ----------------------------------------------------------------------------------
 
     def check(self) -> None:
@@ -131,14 +43,14 @@ class SubmitChecks:
                 self._check(session_id, typed)
             except Exception:
                 logger.exception("session %s: checking that its message was sent failed", session_id)
-                self._drop(session_id, typed)
+                self._drop(session_id, typed, verdict=None)
 
     def _check(self, session_id: str, typed: Typed) -> None:
         record = self.sessions.repo.get(session_id)
         runtime = self.sessions.runtime_of(record) if record else None
         config = runtime.config.submit if runtime else None
         if record is None or runtime is None or config is None or record.pane != typed.pane:
-            self._drop(session_id, typed)
+            self._drop(session_id, typed, verdict=None)
             return
         live = self.sessions.live.get(session_id)
         if live and live.shared:
@@ -147,13 +59,26 @@ class SubmitChecks:
             if self.clock() - typed.since >= config.give_up_after:
                 self._drop(session_id, typed, verdict=None)
             return
+        screen = live.screen if live else None
+        if typed.left is not None:
+            if self.sessions.effective(record).state == AgentState.BUSY:
+                typed.left = self.clock()  # it may wait in its agent's queue: its hook comes as it is taken in
+            elif self.clock() - typed.left >= LEFT_SECONDS:
+                self._drop(session_id, typed, verdict=None)
+            return
         if typed.unsent is not None:
-            screen = live.screen if live else None
-            if screen is not None and screen is not typed.seen and self._holds(runtime, screen.text, typed) is not True:
-                self._drop(session_id, typed)  # sent from the terminal, or changed there: no longer ours to say
+            if screen is not None and screen is not typed.seen:
+                look = self._look(session_id, typed, runtime, runtime.typed_in(screen.text))
+                if look is Look.JOINED:
+                    self._drop(session_id, typed, verdict=None)  # changed in the terminal: no longer ours to say
+                elif look is Look.GONE:  # sent from the terminal, or cleared there: only a hook tells which
+                    typed.unsent, typed.left = None, self.clock()
+                    self.monitor.sessions_changed()
             return
-        if self.clock() - typed.since < (config.give_up_after if typed.retried else config.retry_after):
+        if self.clock() - typed.since < config.wait_after(typed.presses):
             return
+        if typed.blind is not None and (screen is None or screen.text == typed.blind):
+            return  # the screen on which nothing could be told: nothing to read afresh
         lock = self.input_lock(session_id) if self.input_lock else None
         if lock is not None and not lock.acquire(blocking=False):
             return  # another send to this pane is under way: look again at the next tick
@@ -161,90 +86,37 @@ class SubmitChecks:
             with self._lock:
                 if self._typed.get(session_id) is not typed:
                     return  # sent again, proved or let go meanwhile
-            screen_text = self.sessions.tmux.capture(record.pane)
-            holds = self._holds(runtime, screen_text, typed) if screen_text is not None else None
+            look = self._look(session_id, typed, runtime, self._box(runtime, record.pane))
             if self.monitor.guarded(record):
                 # Never pressed in a pane that may show another composer; settled unproved, as above.
                 if self.clock() - typed.since >= config.give_up_after:
                     self._drop(session_id, typed, verdict=None)
                 return
-            if holds is not True:
-                # Gone from the box (sent), something else in it, or no box to read (a dialog came up): never
-                # touched. Logged without the text.
-                logger.debug("session %s: its message left the input box (%s)", session_id, holds)
-                self._drop(session_id, typed)
+            if look in (Look.NO_BOX, Look.UNKNOWN):
+                # A dialog came up, or the box holds text not known to be it: never touched. Its sender is not kept
+                # waiting, but the message may be there, so it stays ours and is looked at as the screen changes.
+                self._tell(typed, None)
+                typed.blind = screen.text if screen is not None else ""
                 return
-            if not typed.retried:
+            typed.blind = None
+            if look is Look.JOINED:
+                logger.warning("session %s: its message is in the input box with other text: left alone", session_id)
+                self._drop(session_id, typed, verdict=False)
+                return
+            if look is Look.GONE:  # sent; whatever the box holds now is not it. Logged without the text.
+                logger.debug("session %s: its message left the input box", session_id)
+                # One a daemon before typed: gone before an Enter of ours, it may as well have been cleared.
+                self._drop(session_id, typed, verdict=None if typed.expected is None and not typed.presses else True)
+                return
+            if typed.presses < config.retries:
                 logger.warning("session %s: its message is still in the input box: %s once more", session_id,
                                config.retry_key)  # fmt: skip
                 self.sessions.tmux.send_key(record.pane, config.retry_key)
-                typed.retried, typed.since = True, self.clock()
+                typed.presses, typed.since = typed.presses + 1, self.clock()
                 self.monitor.wake()
                 return
         finally:
             if lock is not None:
                 lock.release()
         logger.warning("session %s: its message stayed in the input box: typed but not sent", session_id)
-        live = self.sessions.live.get(session_id)
-        typed.seen = live.screen if live else None
-        typed.unsent = UnsentInput(id=uuid4().hex, at=datetime.now(UTC))
-        self._tell(typed, False)
-        self.monitor.sessions_changed()
-
-    # --- the owner's Send ------------------------------------------------------------------------------------
-
-    def resolve(self, session_id: str, unsent_id: str, *, send: bool) -> None:
-        """The owner's answer to "typed but not sent": Send presses Enter alone, after reading the box again
-        (409 when it no longer holds that message); otherwise it is let be. The caller holds the pane's lock."""
-        with self._lock:
-            typed = self._typed.get(session_id)
-        if typed is None or typed.unsent is None or typed.unsent.id != unsent_id:
-            raise NotFound(GONE)
-        if not send:
-            self._drop(session_id, typed)
-            return
-        record = self.sessions.record(session_id)
-        runtime = self.sessions.runtime_of(record)
-        config = runtime.config.submit if runtime else None
-        screen = self.sessions.tmux.capture(record.pane)
-        if self.monitor.guarded(record):
-            self._drop(session_id, typed, verdict=None)
-            raise Conflict(note_of(self.sessions.live_of(session_id)))
-        if runtime is None or config is None or screen is None or self._holds(runtime, screen, typed) is not True:
-            self._drop(session_id, typed)
-            raise Conflict(GONE)
-        self.sessions.tmux.send_key(record.pane, config.retry_key)
-        with self._lock:
-            typed.unsent, typed.seen, typed.retried, typed.since = None, None, True, self.clock()
-        self.monitor.sessions_changed()
-
-    def unsent(self, session_id: str) -> UnsentInput | None:
-        with self._lock:
-            typed = self._typed.get(session_id)
-            return typed.unsent if typed else None
-
-    # --- helpers ---------------------------------------------------------------------------------------------
-
-    def _drop(self, session_id: str, typed: Typed | None = None, *, verdict: bool | None = True) -> None:
-        with self._lock:
-            current = self._typed.get(session_id)
-            if current is None or (typed is not None and current is not typed):
-                return
-            del self._typed[session_id]
-        self._tell(current, verdict)  # proved, gone from the box, or let go (an unsent one was told already)
-        if current.unsent is not None:
-            self.monitor.sessions_changed()
-
-    @staticmethod
-    def _holds(runtime: Runtime, screen: str, typed: Typed) -> bool | None:
-        """Whether the input box holds exactly that message (its pictures' tokens first); None: no box shows."""
-        box = runtime.typed_in(screen)
-        if box is None:
-            return None
-        for _ in range(typed.images):
-            box = box.lstrip()
-            token = runtime.submit_image.match(box) if runtime.submit_image else None
-            if not token:
-                return False
-            box = box[token.end() :]
-        return flat(box) == typed.expected
+        self._give_up(session_id, typed)

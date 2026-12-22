@@ -7,6 +7,7 @@ pool). An asyncio.Queue belongs to the loop it is read on and is not thread-safe
 loop is handed to it (`call_soon_threadsafe`), which also wakes a subscriber waiting on `get()`."""
 
 import asyncio
+import time
 from collections import defaultdict
 from typing import Any
 
@@ -31,6 +32,12 @@ class EventBus:
         self._subscribers: dict[str, set[asyncio.Queue[Frame]]] = defaultdict(set)
         # The loop each queue was subscribed on (it is read there); none: subscribed outside one (a test).
         self._loops: dict[asyncio.Queue[Frame], asyncio.AbstractEventLoop | None] = {}
+        self._told_at: dict[str, float] = {}
+
+    def told_at(self, topic: str) -> float:
+        """When something was last published on a topic (monotonic), heard by a subscriber yet or not. What is
+        published was done before: a reading begun after this has it."""
+        return self._told_at.get(topic, float("-inf"))
 
     def subscribe(self, topic: str, queue: asyncio.Queue[Frame]) -> None:
         self._loops.setdefault(queue, _running())
@@ -49,6 +56,8 @@ class EventBus:
     def publish(self, topic: str, payload: Any) -> None:
         prefix = topic.split(":", 1)[0] + ":*"
         here = _running()
+        if ":" not in topic:  # a session's own topics are not kept: there is no end of them
+            self._told_at[topic] = time.monotonic()
         for key in (topic, prefix):
             for queue in list(self._subscribers.get(key, ())):
                 loop = self._loops.get(queue)

@@ -58,6 +58,8 @@ class TranscriptKind:
     # Blocking. Whether its agent still keeps a locator's conversation (its store is shared: the file outlives
     # one conversation deleted in it). None: the file's being there says.
     exists: Callable[[str], bool] | None = None
+    # What changes with its store's file, so `exists` is asked again only then; None: not to be told (just written).
+    stamp: Callable[[str], object | None] | None = None
     # Blocking. The agent's ids of the conversations it started in a folder (cwd) within a time range (since,
     # until) and last wrote to by a time (updated_by): how a session whose id muxtower never learnt is found
     # (`sessions/finding.py`). None: not looked for.
@@ -129,6 +131,12 @@ def _opencode_kept(locator: str) -> bool:
     return kept(locator)
 
 
+def _opencode_stamp(locator: str) -> object | None:
+    from muxtower.sources.opencode.archive import stamp
+
+    return stamp(locator)
+
+
 def _opencode_file(locator: str) -> str:
     from muxtower.sources.opencode.archive import SEPARATOR
 
@@ -174,6 +182,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         locate=_opencode_locate,
         file_of=_opencode_file,
         exists=_opencode_kept,
+        stamp=_opencode_stamp,
         find=_opencode_find,
     ),
 }

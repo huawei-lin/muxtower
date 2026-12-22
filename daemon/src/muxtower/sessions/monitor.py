@@ -20,6 +20,7 @@ from muxtower.hooks.events import apply_event
 from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_events
 from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
+from muxtower.infra.procfs import one_parent_table
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import ScreenState
@@ -234,12 +235,30 @@ class Monitor(Reconciler):
 
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
-        svc = self.service
         started = time.perf_counter()
-        slowest: tuple[str, str, float] | None = None
         result = TickResult(sessions_changed=self.reconcile())
         now = time.monotonic()
-        wall = time.time()
+        with one_parent_table():  # not around `after_tick`: its checks before input read the processes afresh
+            slowest = self._look(result, now, time.time())
+
+        live_transcripts = {t for live in self.service.live.values() if (t := live.transcript)}
+        self.cwds.forget(live_transcripts)
+        self.async_questions.forget(live_transcripts)
+        self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
+        for then in self.after_tick:
+            try:
+                then()
+            except Exception:
+                logger.exception("after a tick: %r failed", then)
+        if self._sessions_changed.is_set():
+            self._sessions_changed.clear()
+            result.sessions_changed = True
+        return result
+
+    def _look(self, result: TickResult, now: float, wall: float) -> tuple[str, str, float] | None:
+        """Each session's pane read and classified, what changed noted in `result`; the slowest screen rule."""
+        svc = self.service
+        slowest: tuple[str, str, float] | None = None
         for record in svc.repo.list():
             if record.interrupted_at or record.id in self._deferred:
                 continue
@@ -499,20 +518,7 @@ class Monitor(Reconciler):
                                 svc.refresh(record, live, live.effective.state if live.effective else before.state)
                             finally:
                                 live.writing.release()
-
-        live_transcripts = {t for live in svc.live.values() if (t := live.transcript)}
-        self.cwds.forget(live_transcripts)
-        self.async_questions.forget(live_transcripts)
-        self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))
-        for then in self.after_tick:
-            try:
-                then()
-            except Exception:
-                logger.exception("after a tick: %r failed", then)
-        if self._sessions_changed.is_set():
-            self._sessions_changed.clear()
-            result.sessions_changed = True
-        return result
+        return slowest
 
     def _suggest(self, record: Any, live: Any, runtime: Any, c: Classification, text: str, ansi: str | None) -> bool:
         """The prompt its agent suggests, while it waits at its prompt: the input line's text, read in colour

@@ -3,7 +3,9 @@
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
+from starlette.requests import HTTPConnection
 
+from muxtower.auth.failed import FailedTokens
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
 from muxtower.security.middleware import mark
@@ -13,7 +15,6 @@ WS_SUBPROTOCOL = "muxtower"
 # On every 401 muxtower itself sends, so a client can tell "this daemon rejected the token" from "a
 # proxy or gate in front of it refused the request" (which says nothing about the token).
 DAEMON_AUTH_HEADER = {"X-Muxtower-Auth": "invalid-credentials"}
-WS_BEARER_PREFIX = "bearer."
 
 # What the `muxtower` command (`cli/`) writes with its token: `run`, `pair` (a code, joining or leaving a hub,
 # revoking a device), `trigger`, starting interrupted sessions again, `restore-continued`. Any process of the
@@ -40,9 +41,22 @@ def get_token_service(request: Request) -> TokenService:
     return service
 
 
+def verified(conn: HTTPConnection, tokens: TokenService, presented: str) -> DeviceToken | None:
+    """The device whose token was presented: the one way a request's token is checked, as the limiter on failed
+    tokens has a say in what is compared."""
+    failed: FailedTokens = conn.app.state.failed_tokens
+    guessable = bool(presented and tokens.guessable) and failed.may_guess(conn)
+    device = tokens.verify(presented, guessable=guessable)
+    if device is not None:
+        if tokens.is_guessable(device):
+            failed.worked(conn)
+        failed.released(conn)  # now, not at the request's end: a stream's is hours away
+    return device
+
+
 def require_device(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> DeviceToken:
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
-    device = tokens.verify(presented) if scheme.lower() == "bearer" else None
+    device = verified(request, tokens, presented) if scheme.lower() == "bearer" else None
     if device is None:
         mark(request.scope, FailureKind.DEVICE_TOKEN if presented.strip() else NotAGuess.NO_CREDENTIAL)
         raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)

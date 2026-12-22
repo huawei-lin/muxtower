@@ -29,6 +29,7 @@ from muxtower.auth.request_models import (
 from muxtower.auth.request_source import CAUTIONS, SourceKind
 from muxtower.errors import Conflict, Invalid, NotFound, TooManyRequests, Unauthorized
 from muxtower.security.models import FailureKind
+from muxtower.security.windows import address_key
 
 logger = logging.getLogger("muxtower")
 
@@ -122,14 +123,15 @@ class PairRequests:
         if not self.can_approve():
             raise Conflict(NO_APPROVER)
         now = self.clock()
+        key = address_key(source)  # what is limited; the request keeps the address itself, shown to who allows it
         with self._lock:
             self._sweep(now)
-            self._creates.take(source, now, "pairing requests from this address")
+            self._creates.take(key, now.timestamp(), "pairing requests from this address")
             pending = self._pending()
             capped = len(pending) >= PENDING_IN_ALL or (
                 kind is SourceKind.INTERNET and sum(r.kind is kind for r in pending) >= PENDING_FROM_INTERNET
             )
-            full = capped or sum(r.source == source for r in pending) >= PENDING_PER_ADDRESS
+            full = capped or sum(address_key(r.source) == key for r in pending) >= PENDING_PER_ADDRESS
             made = None if full else self._add(device_name, source, kind, now)
         if made is None:  # checked and added under one lock: two at once never pass a cap together
             if capped:  # every slot taken (a flood, likely): said once in a while, never per request
@@ -165,7 +167,7 @@ class PairRequests:
         now = self.clock()
         with self._lock:
             self._sweep(now)
-            self._polls.take(client, now, "polls")
+            self._polls.take(address_key(client), now.timestamp(), "polls")
             found = self._requests.get(request_id)
             if found is None:
                 raise NotFound("no such pairing request (it expired): make a new one")
@@ -185,7 +187,7 @@ class PairRequests:
         now = self.clock()
         with self._lock:
             self._sweep(now)
-            self._finds.take(device, now, "lookups from this device")
+            self._finds.take(device, now.timestamp(), "lookups from this device")
             if body.short_code is not None:
                 wanted = _hash(normalize(body.short_code))
                 found = next((r for r in self._pending() if secrets.compare_digest(r.short_hash, wanted)), None)

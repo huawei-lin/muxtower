@@ -85,8 +85,9 @@ def test_existing_unsent_button_cannot_retry_in_another_composer(pane: Pane) -> 
     record = p.sessions.record(p.sid)
     checks.clock = lambda: 0
     checks.expect(p.sid, record.pane, p.sessions.runtime_of(record), "hello", 0, [])
+    checks.pressed(p.sid)
     p.pane.screen = "› hello\n\n  ? for shortcuts\n"
-    for now in (10, 20):
+    for now in (10, 20, 30):  # its Enter pressed again twice, then given up on
         checks.clock = lambda now=now: now
         checks.check()
     waiting = checks.unsent(p.sid)

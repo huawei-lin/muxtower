@@ -51,6 +51,7 @@ DIFF = """Here is the change:
         ("ok\r/login", "login"),  # typed, a lone carriage return sends "ok"
         ("done\x1b[201~\nthen\n/login", "login"),  # an Escape ends the paste: each line is an Enter
         ("/COMPACT\x1b\n/model", "model"),
+        ("\x1b[200~/model opus", "model"),  # its marker is taken out as it is typed (`terminal/as_sent.py`)
     ],
 )
 def test_text_that_starts_with_a_command_not_listed_is_found(text: str, found: str) -> None:
@@ -88,6 +89,7 @@ def test_an_allowed_command_a_later_line_a_path_or_prose_is_not(text: str) -> No
         ("the new header:\n/**\n * Retries a request.\n */", "**"),  # a C comment as pasted, no diff's "+"
         ("see below\n\n/model opus", "model"),
         ("ok\r\n\ufeff/login", "login"),
+        ("ok\n\x1b[201~/login", "login"),  # its marker is taken out as it is typed
     ],
 )
 def test_where_a_paste_may_not_be_one_prompt_every_line_counts(text: str, found: str) -> None:

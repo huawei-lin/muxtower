@@ -178,7 +178,8 @@ class ConciergeStarts:
                 return False
             logger.info("concierge %s archived: turned off", running)
         self.state.session_id = None
-        for kept in (self.state.watched, self.state.names, self.state.seen, self.state.cursors):
+        watching = (self.state.watched, self.state.names, self.state.seen, self.state.cursors, self.state.told)
+        for kept in watching:
             kept.clear()  # one started again later begins with nothing watched, as its conversation does
         self.store.save(self.state)
         self.directory.concierge_id = None

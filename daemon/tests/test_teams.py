@@ -611,11 +611,11 @@ def test_one_loop_sends_each_task_once_and_goes_on_after_a_restart(
     in_send = threading.Event()  # a send has begun (as an HTTP call to Remote Control would take a while)
     go_on = threading.Event()  # ... and may finish
 
-    def slow(session_id: str, body: Any) -> None:
+    def slow(session_id: str, body: Any, **how: Any) -> None:
         sent.append(body.text)
         in_send.set()
         go_on.wait(5)
-        real(session_id, body)
+        real(session_id, body, **how)
 
     monkeypatch.setattr(directory, "send_input", slow)
     with delivering(app):
@@ -630,7 +630,7 @@ def test_one_loop_sends_each_task_once_and_goes_on_after_a_restart(
         assert [t.split("] ", 1)[1] for t in sent] == ["Build it."]
 
         # A send that fails stays held for the next round.
-        def failing(session_id: str, body: Any) -> None:
+        def failing(session_id: str, body: Any, **how: Any) -> None:
             raise RuntimeError("Remote Control went away")
 
         monkeypatch.setattr(directory, "send_input", failing)

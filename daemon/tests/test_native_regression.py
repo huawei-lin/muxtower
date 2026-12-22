@@ -141,12 +141,15 @@ async def test_attachment_opens_between_capture_and_enter_retry(
     record = p.sessions.record(p.sid)
     checks.clock = lambda: 0
     checks.expect(p.sid, record.pane, p.sessions.runtime_of(record), "hello", 0, [])
+    checks.pressed(p.sid)
     checks.clock = lambda: 10
     if manual:
         checks.check()
-        assert p.pane.sent == [("key", "Enter")]
-        p.pane.sent.clear()
         checks.clock = lambda: 20
+        checks.check()
+        assert p.pane.sent == [("key", "Enter")] * 2
+        p.pane.sent.clear()
+        checks.clock = lambda: 30
         checks.check()
         waiting = checks.unsent(p.sid)
         assert waiting

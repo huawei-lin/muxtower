@@ -67,6 +67,9 @@ export function Diagnostics({
   const alerts = webAlerts(web)
   const rows: [string, string][] = [
     ['Live updates', `${web.framesPerMinute} frame${web.framesPerMinute === 1 ? '' : 's'}, ${web.kbPerMinute} KB in the last minute`],
+    ...(web.sessionResyncs
+      ? [['Session list read again', `${web.sessionResyncs}× since loading: a change did not fit`] as [string, string]]
+      : []),
     [
       'Drawing a terminal screen',
       web.renderAvgMs === null

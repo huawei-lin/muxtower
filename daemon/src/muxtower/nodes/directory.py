@@ -89,9 +89,9 @@ class HubDirectory(SessionDirectory):
         else:
             super().watch_screen(session_id, history, watching)
 
-    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False) -> None:
+    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False, push: bool = False) -> None:
         if not self._on_node(session_id):
-            return super().send_input(session_id, body, fresh_start=fresh_start)
+            return super().send_input(session_id, body, fresh_start=fresh_start, push=push)
         session = self.get(session_id)
         keys = session.capabilities.keys
         if session.offline or session.archived_at:

@@ -45,9 +45,11 @@ def build_token_service(settings: Settings, db: Database | None = None) -> Token
     db = db or Database(settings.db_path)
     db.migrate(after={CONCIERGE_VERSION: upgrade_default(settings)})  # an upgrade never starts a concierge
     extra = {CLI_TOKEN_NAME: local_cli_token(settings)}
+    guessable = set()
     if settings.pairing.shared_token:
         extra["shared"] = settings.pairing.shared_token
-    return TokenService(SqliteTokenRepository(db), extra)
+        guessable.add("shared")  # the owner wrote it: any strength
+    return TokenService(SqliteTokenRepository(db), extra, frozenset(guessable))
 
 
 def build_remote_control(settings: Settings, home: Path | None) -> RemoteControlSource | None:

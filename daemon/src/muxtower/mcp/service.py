@@ -268,11 +268,12 @@ class McpTools:
         if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
             self.directory.refuse_unowned_text(s, text)
         mark = self.directory.typed_mark()
-        self.directory.send_input(s.id, SendInput(text=text, enter=True))
+        self.directory.send_input(s.id, SendInput(text=text, enter=True), push=not caller.is_owner)
         if self.directory.sent_after(s.id, mark) is False:
             raise Conflict(
                 f"Typed into {s.name}'s input box, but its Enter was not taken: the message waits there unsent "
-                "(the owner can send it). Not delivered."
+                "(the owner can send it, and muxtower presses Enter on it again before the next message an agent sends "
+                "it). Not delivered yet: do not send it again."
             )
         said = f"Typed into {s.name} directly" + (
             "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."

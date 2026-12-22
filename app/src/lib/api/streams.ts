@@ -1,12 +1,14 @@
 import { useEffect } from 'react'
 import { markRejected, useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey, queryClient } from '@/lib/query'
+import { countResync } from '@/lib/diagnostics'
 import { ScreenBases } from './screen-patch'
+import { SessionsBase } from './sessions-base'
 import { DaemonStream } from './stream'
 import { setStreamStatus } from './stream-status'
 import { ranCommands } from '../outbox'
 import { mergeItems, otherThread, startedOver, threads } from './conversation'
-import type { ServerFrame, ConversationItem, StreamSubscribe } from './types'
+import type { ServerFrame, ConversationItem, Session, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
 const streams = new Map<string, { stream: DaemonStream; signature: string }>()
@@ -16,6 +18,8 @@ const opened = new Set<string>() // daemons whose stream was open before
  *  sent again after these waits, the last repeating, until its items come. The daemon keeps trying too;
  *  this also covers one that stopped. */
 export const RESUBSCRIBE_MS = [2_000, 5_000, 15_000, 60_000]
+/** The session list: whole once, then what changed (a daemon older than that sends whole lists). */
+const SESSIONS = { type: 'subscribe', topic: 'sessions', history: 0, changes: true } as const
 const refused = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>() // daemon/session
 
 export { useStreamStatus } from './stream-status'
@@ -35,12 +39,17 @@ export function useDaemonStreams() {
     for (const daemon of wanted.values()) {
       if (streams.has(daemon.id)) continue
       const bases = new ScreenBases() // what screen patches build on (`screen-patch.ts`)
+      const listed = new SessionsBase() // what session changes build on
+      const show = (sessions: Session[]) => void queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), sessions)
       const stream = new DaemonStream(daemon, {
         onStatus: (status) => {
           // Open again: every conversation shown is read again, as what came meanwhile was never sent.
           if (status === 'open' && opened.has(daemon.id))
             void queryClient.refetchQueries({ queryKey: daemonKey(daemon.id, 'conversation'), type: 'active' })
-          if (status === 'open') opened.add(daemon.id)
+          if (status === 'open') {
+            opened.add(daemon.id)
+            listed.clear()
+          }
           setStreamStatus(daemon.id, status)
         },
         onRejected: () => markRejected(daemon.id),
@@ -52,8 +61,16 @@ export function useDaemonStreams() {
           if (message.topic === 'conversation' && message.session_id) settled(`${daemon.id}/${message.session_id}`)
         },
         onFrame: (frame) => {
-          if (frame.type === 'sessions') queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), frame.sessions)
-          else if (frame.type === 'screen') {
+          if (frame.type === 'sessions') {
+            listed.whole(frame)
+            show(frame.sessions)
+          } else if (frame.type === 'sessions_changes') {
+            // Shown also when nothing changed: the page may hold a list it read itself, older than this one.
+            if (listed.take(frame, show) !== 'resync') return
+            countResync()
+            if (listed.again()) stream.resubscribe(SESSIONS)
+            else stream.insteadForNow({ ...SESSIONS, changes: false })
+          } else if (frame.type === 'screen') {
             bases.whole(frame.session_id, frame.ansi, frame.seq)
             queryClient.setQueryData(daemonKey(daemon.id, 'screen', frame.session_id), frame.ansi)
           } else if (frame.type === 'screen_patch') {
@@ -82,7 +99,7 @@ export function useDaemonStreams() {
           } else if (frame.type === 'spoken') for (const heard of spokenListeners) heard(daemon.id, frame)
         },
       })
-      stream.subscribe({ type: 'subscribe', topic: 'sessions', history: 0 })
+      stream.subscribe(SESSIONS)
       stream.start()
       streams.set(daemon.id, { stream, signature: `${daemon.url} ${daemon.token}` })
     }

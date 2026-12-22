@@ -18,8 +18,13 @@ def hash_token(token: str) -> str:
 
 
 class TokenService:
-    def __init__(self, repo: TokenRepository, extra: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, repo: TokenRepository, extra: dict[str, str] | None = None, guessable: frozenset[str] = frozenset()
+    ) -> None:
+        """`extra`: tokens that are not in the database, by name. `guessable`: those of them a person wrote, not
+        muxtower: the only ones worth guessing (`auth/failed.py`)."""
         self.repo = repo
+        self.guessable = guessable
         # Tokens that live outside the table: the CLI's local token and the optional shared token.
         self.extra = {name: token for name, token in (extra or {}).items() if token}
 
@@ -46,11 +51,18 @@ class TokenService:
     def revoke(self, name: str) -> bool:
         return self.repo.remove(name)
 
-    def verify(self, presented: str) -> DeviceToken | None:
+    def is_guessable(self, device: DeviceToken) -> bool:
+        return device.id == 0 and device.name in self.guessable
+
+    def verify(self, presented: str, *, guessable: bool) -> DeviceToken | None:
+        """`guessable`: whether to compare the guessable tokens at all (`auth/deps.py` `verified` asks the limiter).
+        Not compared, a right one takes the same path as a wrong one, so nothing tells them apart."""
         if not presented:
             return None
-        for name, token in self.extra.items():
-            if secrets.compare_digest(presented, token):
+        for name, token in self.extra.items():  # as bytes: comparing text raises on a non-ASCII character
+            if name in self.guessable and not guessable:
+                continue
+            if secrets.compare_digest(presented.encode(), token.encode()):
                 return DeviceToken(id=0, name=name, created_at=datetime.now(UTC), last_used_at=None)
         # Lookup is by hash, so comparing against stored values never touches the plaintext.
         found = self.repo.find_by_hash(hash_token(presented))

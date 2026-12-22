@@ -58,7 +58,7 @@ def restore(live: LiveSession, record: SessionRecord, key: str | None, raw: str 
         live.conflict = state.conflict
     if state:
         live.hook = state
-        live.last_message = state.last_message
+        live.said(state)
 
 
 def stamp(live: LiveSession, record: SessionRecord) -> None:
@@ -125,7 +125,7 @@ def accept(
             if only_open != live.revision:
                 return False
         live.hook = None
-        live.last_message = None
+        live.last_message = live.replied = None
         live.pending_start = None  # another root's /new, older than this switch, can no longer prove a start
     live.main_thread = thread
     return True

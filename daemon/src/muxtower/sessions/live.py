@@ -49,6 +49,7 @@ class HookState:
     tool_name: str | None = None
     detail: str | None = None
     last_message: str | None = None
+    replied_at: float | None = None  # epoch seconds: when the turn that said `last_message` ended
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
     options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
     request_id: str | None = None  # a linked server's id of the request it waits on
@@ -67,6 +68,7 @@ class HookState:
         data: dict[str, object] = {
             "state": self.state.value, "age": age, "wall": time.time() - age,
             "tool_name": self.tool_name, "detail": self.detail, "last_message": self.last_message,
+            "replied_at": self.replied_at,
             "questions": [q.model_dump() for q in self.questions], "interrupted": self.interrupted,
             "options": [o.model_dump() for o in self.options], "request_id": self.request_id,
             "background": self.background,
@@ -88,6 +90,7 @@ class HookState:
             tool_name=data.get("tool_name"),
             detail=data.get("detail"),
             last_message=data.get("last_message"),
+            replied_at=data.get("replied_at"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
             interrupted=bool(data.get("interrupted")),
             options=[Option.model_validate(o) for o in data.get("options") or []],
@@ -133,6 +136,7 @@ class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
     last_message: str | None = None
+    replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one
     effective: Effective | None = None
     remote_id: str | None = None  # the same agent's Remote Control session (see claude_processes.py)
     transcript: str | None = None  # its Claude Code transcript file, when it has one
@@ -175,6 +179,12 @@ class LiveSession:
     def shared(self) -> bool:
         """The screen, its dialogs and the main's reports may belong to another thread: answer in Terminal."""
         return self.multiple_threads or self.conflict is not None
+
+    def said(self, hook: HookState) -> None:
+        """The latest reply, as `hook` has it, with when its turn ended."""
+        self.last_message = hook.last_message
+        both = hook.last_message is not None and hook.replied_at is not None
+        self.replied = (hook.last_message, hook.replied_at) if both else None  # type: ignore[assignment]
 
     def advance(self, at: datetime) -> None:
         if self.updated_at is None or at > self.updated_at:

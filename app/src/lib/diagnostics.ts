@@ -49,6 +49,7 @@ export interface Input {
 export type SlowInput = Pick<Input, 'at' | 'ms' | 'type' | 'target'>
 
 const frames: { at: number; bytes: number }[] = []
+let resyncs = 0
 const renders: number[] = []
 const inputs: Input[] = []
 const interactions: number[] = [] // when, for each key or tap (`countInteraction`)
@@ -102,6 +103,11 @@ function rendererName(): string | null {
 export function countFrame(bytes: number, at = Date.now()) {
   frames.push({ at, bytes })
   while (frames.length && at - frames[0].at > MINUTE_MS) frames.shift()
+}
+
+/** Changes to the session list that did not fit the one held: a whole one was asked for. None is expected. */
+export function countResync() {
+  resyncs += 1
 }
 
 export function countRender(ms: number) {
@@ -194,6 +200,8 @@ export interface WebUsage {
   takenAt: number
   framesPerMinute: number
   kbPerMinute: number
+  /** Times the session list had to be asked for whole again, since the page was loaded. */
+  sessionResyncs: number
   renderAvgMs: number | null
   renderMaxMs: number | null
   /** null: this browser does not tell. */
@@ -235,6 +243,7 @@ export function snapshot(now = Date.now()): WebUsage {
     takenAt: now,
     framesPerMinute: recent.length,
     kbPerMinute: Math.round(recent.reduce((n, f) => n + f.bytes, 0) / 102.4) / 10,
+    sessionResyncs: resyncs,
     renderAvgMs: renders.length ? Math.round((renders.reduce((a, b) => a + b, 0) / renders.length) * 10) / 10 : null,
     renderMaxMs: renders.length ? Math.round(Math.max(...renders) * 10) / 10 : null,
     heapMb: heapNow(),
@@ -262,6 +271,7 @@ export function snapshot(now = Date.now()): WebUsage {
 /** For tests. */
 export function resetDiagnostics() {
   frames.length = 0
+  resyncs = 0
   renders.length = 0
   inputs.length = 0
   interactions.length = 0

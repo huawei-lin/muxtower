@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -243,3 +244,32 @@ def test_a_burst_of_items_in_one_poll_is_passed_on_whole(tmp_path: Path) -> None
     moved = tmp_path / "moved.jsonl"
     moved.write_text("".join(line("assistant", f"step {n}") for n in range(FIRST_ITEMS + 50)))
     assert len(transcripts.poll({"s1": str(moved)})["s1"]) == FIRST_ITEMS
+
+
+def test_a_long_transcript_read_from_its_end_says_its_lines_are_numbered_from_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
+    monkeypatch.setattr("muxtower.sessions.transcripts.FIRST_ITEMS", 5)
+    path = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+
+    def add(first: int, last: int) -> None:
+        with path.open("a") as out:
+            for n in range(first, last):
+                message = {
+                    "role": "assistant",
+                    "id": f"m{n}",
+                    "content": [{"type": "text", "text": f"r{n} " + "x" * 900}],
+                }
+                row = {"type": "assistant", "uuid": f"u{n}", "timestamp": "2026-01-05T12:00:00Z", "message": message}
+                out.write(json.dumps(row) + "\n")
+
+    add(0, 5)
+    before = Transcripts()
+    whole = before.conversation("s", str(path), 0, 5, "claude-jsonl")
+    add(5, 60)
+    same = before.conversation("s", str(path), 0, 5, "claude-jsonl")
+    again = Transcripts().conversation("s", str(path), 0, 5, "claude-jsonl")
+    assert whole.numbering is None and same.numbering is None  # read on: numbered on
+    assert again.items[-1].text == same.items[-1].text and again.latest_seq < same.latest_seq
+    assert again.numbering and again.numbering.startswith("from-")

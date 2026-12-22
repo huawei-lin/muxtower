@@ -78,6 +78,8 @@ def test_a_network_without_a_router_needs_its_own_approval() -> None:
 def test_what_the_primary_or_a_fixed_listener_holds_is_not_bound_twice() -> None:
     result = plan(Scan((home(), office())), approved(mode=Mode.PRIVATE), {"127.0.0.1", "10.20.30.40"}, set())
     assert list(result.open) == ["192.168.77.20"]
+    unknown = plan(Scan((home(mac=None), office())), approved(HOME), {"192.168.77.20", "10.20.30.40"}, set())
+    assert (unknown.open, unknown.unidentified, unknown.unapproved) == ({}, [], [])  # nothing to open or explain
     stored = approved(HOME, extra=("0.0.0.0",))  # noqa: S104
     wildcard = plan(Scan((home(),)), stored, {"127.0.0.1", "0.0.0.0"}, set())  # noqa: S104
     assert wildcard.open == {} and wildcard.notes == [WILDCARD_NOTE]

@@ -41,6 +41,8 @@ const keyOf = (m: StreamSubscribe) => (m.topic === 'sessions' ? m.topic : `${m.t
 export class DaemonStream {
   private ws: WebSocket | null = null
   private readonly subs = new Map<string, { message: StreamSubscribe; refs: number }>()
+  /** Sent in place of a held subscription for as long as this socket lasts (`insteadForNow`). */
+  private readonly instead = new Map<string, StreamSubscribe>()
   private retry = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private stopped = false
@@ -116,6 +118,7 @@ export class DaemonStream {
       const sub = this.subs.get(key)
       if (!sub || --sub.refs > 0) return
       this.subs.delete(key)
+      this.instead.delete(key)
       this.send({ ...message, type: 'unsubscribe' })
       this.handlers.onUnsubscribe?.(message)
     }
@@ -123,8 +126,17 @@ export class DaemonStream {
 
   /** Asks for a topic again (a screen whose patch did not fit: a whole one comes back). */
   resubscribe(message: StreamSubscribe) {
-    const sub = this.subs.get(keyOf(message))
-    if (sub) this.send(sub.message)
+    const key = keyOf(message)
+    const sub = this.subs.get(key)
+    if (sub) this.send(this.instead.get(key) ?? sub.message)
+  }
+
+  /** Asks for a held topic in another way until this socket closes; the next one asks as it is held. */
+  insteadForNow(message: StreamSubscribe) {
+    const key = keyOf(message)
+    if (!this.subs.has(key) || this.ws?.readyState !== WebSocket.OPEN) return
+    this.instead.set(key, message)
+    this.send(message)
   }
 
   private send(message: StreamSubscribe | StreamPing) {
@@ -211,7 +223,8 @@ export class DaemonStream {
         const frame = JSON.parse(String(event.data)) as ServerFrame
         if (frame.type !== 'pong') this.handlers.onFrame(frame)
       } catch {
-        // A malformed frame is dropped; the next one carries the full state again.
+        // A malformed frame is dropped. A whole one makes up for it; a patch or changes after it no longer fit
+        // what is held, and a whole one is asked for (`screen-patch.ts`, `sessions-base.ts`).
       }
     }
     ws.onclose = () => {
@@ -221,6 +234,7 @@ export class DaemonStream {
       this.handlers.onStatus('offline')
       this.reconnectLater()
     }
+    this.instead.clear()
     for (const { message } of this.subs.values()) ws.send(JSON.stringify(message))
   }
 

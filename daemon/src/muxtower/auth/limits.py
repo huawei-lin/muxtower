@@ -1,27 +1,40 @@
-"""Attempts counted per key in a sliding window (pairing requests: per address, per client, per device)."""
+"""Attempts counted per key in a sliding window (pairing codes and pairing requests: per address, per client, per
+device), in bounded memory: a key whose attempts have all left the window is forgotten, and past `cap` keys the one
+quiet longest goes. An address is keyed by `security.windows.address_key`: one host can rotate through its IPv6 /64."""
 
-from collections import defaultdict, deque
-from dataclasses import dataclass, field
-from datetime import datetime
+import threading
+from collections import OrderedDict, deque
 
 from muxtower.errors import TooManyRequests
 
+KEYS_CAP = 4096
 
-@dataclass
+
 class Windows:
-    """Sliding windows of attempts per key, pruned as they are read."""
+    """Sliding windows of attempts per key. Thread-safe. `now` is in seconds, on a clock of the caller's choice."""
 
-    seconds: float
-    limit: int
-    seen: dict[str, deque[datetime]] = field(default_factory=lambda: defaultdict(deque))
+    def __init__(self, seconds: float, limit: int, cap: int = KEYS_CAP) -> None:
+        self.seconds = seconds
+        self.limit = limit
+        self.cap = cap
+        self.seen: OrderedDict[str, deque[float]] = OrderedDict()  # the key with the oldest last attempt first
+        self._lock = threading.Lock()
 
-    def take(self, key: str, now: datetime, what: str) -> None:
-        window = self.seen[key]
-        while window and (now - window[0]).total_seconds() > self.seconds:
-            window.popleft()
-        if len(window) >= self.limit:
-            wait = int(self.seconds - (now - window[0]).total_seconds()) + 1
-            raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)
-        window.append(now)
-        for stale in [k for k, w in self.seen.items() if not w]:
-            del self.seen[stale]
+    def _left(self, at: float, now: float) -> bool:
+        return now - at > self.seconds
+
+    def take(self, key: str, now: float, what: str) -> None:
+        with self._lock:
+            while self.seen and self._left(next(iter(self.seen.values()))[-1], now):
+                self.seen.popitem(last=False)
+            window = self.seen.get(key) or deque()
+            while window and self._left(window[0], now):
+                window.popleft()
+            if len(window) >= self.limit:
+                wait = int(self.seconds - (now - window[0])) + 1
+                raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)
+            window.append(now)
+            self.seen[key] = window
+            self.seen.move_to_end(key)
+            if len(self.seen) > self.cap:
+                self.seen.popitem(last=False)

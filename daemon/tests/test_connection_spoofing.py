@@ -86,7 +86,7 @@ def test_limits_pairing_and_incidents_do_not_move(app: FastAPI, peer: str) -> No
     seen = []
     for headers in ({}, FORGED):
         client = TestClient(app, client=(peer, 50000), headers={**headers, "Host": NAME})
-        app.state.pairing._attempts.clear()
+        app.state.pairing._attempts.seen.clear()
         app.state.pair_requests._requests.clear()
         client.post("/v1/pair/claim", json={"code": "ABCD-EFGH", "device_name": "laptop"})
         assert client.post("/v1/pair/requests", json={"device_name": "laptop"}).status_code == 201
@@ -94,7 +94,7 @@ def test_limits_pairing_and_incidents_do_not_move(app: FastAPI, peer: str) -> No
             client.get("/v1/me", headers={"Authorization": "Bearer wrong"})
         incident = app.state.incidents.tracker.snapshot(datetime.now(UTC))
         seen.append((
-            list(app.state.pairing._attempts),
+            list(app.state.pairing._attempts.seen),
             [(r.source, r.kind) for r in app.state.pair_requests._requests.values()],
             {(a.address, a.kind, a.via_proxy) for a in incident.addresses},
         ))  # fmt: skip
