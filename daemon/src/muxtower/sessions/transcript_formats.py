@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 from muxtower.agents.agy import AgyTranscript, conversation_id, working_dir
 from muxtower.agents.agy_files import open_public, public_file
 from muxtower.agents.codex.metadata import identify, indexed, rollout_parent
+from muxtower.agents.codex.turns import turn_mark
+from muxtower.sessions.failures import TurnMark
 
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
@@ -68,6 +70,7 @@ class TranscriptKind:
     public: Callable[[str], bool] | None = None
     opener: Callable[[str], BinaryIO] | None = None
     cwd: Callable[[Any], str | None] | None = None
+    turn_mark: Callable[[Any], TurnMark | None] | None = None  # a line that starts or ends a turn (`failures.py`)
     index_by_builder: bool = False
     located_images: bool = False
     identify: Callable[[str, str], tuple[str, bool, bool] | None] | None = None
@@ -169,6 +172,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         located_images=True,
         identify=identify,
         indexed=indexed,
+        turn_mark=turn_mark,
     ),
     "opencode-db": TranscriptKind(
         "opencode-db",

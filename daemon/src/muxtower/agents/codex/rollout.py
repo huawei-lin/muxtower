@@ -21,6 +21,7 @@ from typing import Any
 from muxtower.agent_text import describe_tool_input, truncate
 from muxtower.agents.codex.metadata import child_of
 from muxtower.agents.codex.prompts import Prompts
+from muxtower.agents.codex.turns import ABORTED, TURN_ENDS, failure_of
 from muxtower.matching import DOTALL, BoundedPattern
 from muxtower.sessions.inline import inline_images
 from muxtower.sessions.inline_identity import LocatedImages
@@ -30,8 +31,6 @@ from muxtower.shared.items import as_shared
 MAX_ITEMS = 2000
 TOOL_CALLS = {"function_call", "custom_tool_call", "local_shell_call", "web_search_call"}
 TOOL_OUTPUTS = {"function_call_output", "custom_tool_call_output", "local_shell_call_output"}
-TURN_ENDS = {"task_complete", "turn_complete"}
-ABORTED = {"turn_aborted", "task_aborted"}
 SCRIPT_CALL = BoundedPattern(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', DOTALL)
 PATCHED_FILE = re.compile(r"\*\*\* (?:Add|Update|Delete) File: (\S+)")
 FAILED = re.compile(r'^(Script failed|Process exited with code [1-9])|Exit code: [1-9]|"exit_code":\s*[1-9]', re.M)
@@ -110,16 +109,6 @@ def tool_of(payload: dict[str, Any]) -> tuple[str, str | None]:
     if isinstance(args, dict):
         return name, describe_tool_input(args)
     return name, truncate(str(args)) if args else None
-
-
-def failure_of(payload: dict[str, Any]) -> str | None:
-    """Why a turn that ended failed, as its `error` says (Codex 0.145 on); None for one that did not. One whose
-    `error` cannot be read failed all the same."""
-    error = payload.get("error")
-    if error is None:
-        return None
-    said = error.get("message") if isinstance(error, dict) else error
-    return said.strip() if isinstance(said, str) and said.strip() else "the turn failed"
 
 
 class RolloutBuilder(LocatedImages):

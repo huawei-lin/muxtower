@@ -37,7 +37,7 @@ from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
-from muxtower.sessions.failures import after_event, after_linked, after_screen
+from muxtower.sessions.failures import TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
@@ -827,6 +827,22 @@ class SessionService:
                 live.said(live.hook)
             self._save_hook(session_id, live, event is not None and not resync)
             return self.refresh(record, live, before)
+
+    def turn_marked(self, record: SessionRecord, live: LiveSession, mark: TurnMark) -> tuple[bool, bool]:
+        """The last turn mark of its transcript, taken once: (whether its state changed, whether it now needs the
+        owner). Held off while a hook's report is being written: asked again at the next capture."""
+        if mark == live.mark or live.linked or not live.writing.acquire(blocking=False):
+            return False, False
+        try:
+            before = self.effective(record)
+            runtime = self.runtime_of(record)
+            errors = runtime.errors if runtime else None
+            live.mark = mark
+            live.failure = after_mark(live.failure, mark, live.hook, errors, time.monotonic())
+            entered = self.refresh(record, live, before.state)
+            return live.effective != before, entered
+        finally:
+            live.writing.release()
 
     def refresh(self, record: SessionRecord, live: LiveSession, before: AgentState) -> bool:
         effective = self._merge(record, live)

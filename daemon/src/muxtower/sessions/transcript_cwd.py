@@ -4,7 +4,10 @@ Claude Code writes the folder of that moment into every transcript line (`cwd`),
 Codex rollout writes its thread's folder at each turn (`turn_context`, and `session_meta` first) under
 `payload.cwd`. A transcript only grows, so each is read once per version (its mtime and size): its end
 when first asked (further back, a step at a time, until a line names a folder), then only what was
-appended since. A file that shrank or was replaced is read again from its end."""
+appended since. A file that shrank or was replaced is read again from its end.
+
+The same read finds the last start or end of a turn, for a format that marks them (`TranscriptKind.turn_mark`):
+`turn`. None there is "not known", never "it did not fail"."""
 
 import json
 import os
@@ -13,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from muxtower.sessions.failures import TurnMark
 from muxtower.sessions.transcript_formats import TranscriptKind, kind_of
 
 FIRST_READS = (65_536, 1_048_576, 4_194_304)  # how far back the first look goes, one step at a time
@@ -40,11 +44,25 @@ def last_cwd_in(lines: list[bytes], extract: Callable[[Any], str | None] = cwd_o
     return None
 
 
+def last_mark_in(lines: list[bytes], kind: TranscriptKind) -> TurnMark | None:
+    if kind.turn_mark is None:
+        return None
+    for line in reversed(lines):
+        try:
+            found = kind.turn_mark(json.loads(line))
+        except (ValueError, RecursionError):
+            continue
+        if found:
+            return found
+    return None
+
+
 @dataclass(frozen=True)
 class _Read:
     stamp: tuple[int, int, int]  # (inode, mtime_ns, size) when it was read
     upto: int  # where the last whole line read ends
     cwd: str | None
+    mark: TurnMark | None = None
 
 
 class TranscriptCwds:
@@ -84,6 +102,12 @@ class TranscriptCwds:
             self._read[transcript] = read
         return read.cwd
 
+    def turn(self, transcript: str) -> TurnMark | None:
+        """The last turn mark of a transcript as `latest` read it."""
+        with self._lock:
+            known = self._read.get(transcript)
+        return known.mark if known is not None else None
+
     def forget(self, keep: set[str]) -> None:
         """Drops what was read of transcripts no longer asked about."""
         with self._lock:
@@ -98,12 +122,15 @@ class TranscriptCwds:
         except OSError:
             return known
         whole = data.rfind(b"\n") + 1  # a line still being written is read once it ends
-        cwd = last_cwd_in(data[:whole].splitlines(), kind.cwd or cwd_of) or known.cwd
-        return _Read(stamp, known.upto + whole, cwd)
+        lines = data[:whole].splitlines()
+        cwd = last_cwd_in(lines, kind.cwd or cwd_of) or known.cwd
+        return _Read(stamp, known.upto + whole, cwd, last_mark_in(lines, kind) or known.mark)
 
     def _from_end(self, transcript: str, stamp: tuple[int, int, int], kind: TranscriptKind) -> _Read:
         self.reads += 1
         size, upto = stamp[2], 0
+        cwd: str | None = None
+        mark: TurnMark | None = None
         try:
             with kind.open(transcript) as f:
                 for back in FIRST_READS:
@@ -115,8 +142,10 @@ class TranscriptCwds:
                     lines = data[:whole].splitlines()
                     if start > 0 and lines:
                         lines = lines[1:]  # it starts inside a line
-                    if (cwd := last_cwd_in(lines, kind.cwd or cwd_of)) or start == 0:
-                        return _Read(stamp, upto, cwd)
+                    cwd = cwd or last_cwd_in(lines, kind.cwd or cwd_of)
+                    mark = mark or last_mark_in(lines, kind)
+                    if (cwd and (mark or kind.turn_mark is None)) or start == 0:
+                        break
         except OSError:
             return _Read(stamp, 0, None)
-        return _Read(stamp, upto, None)  # none that far back: only what comes after is read
+        return _Read(stamp, upto, cwd, mark)  # none that far back: only what comes after is read

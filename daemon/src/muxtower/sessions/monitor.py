@@ -440,6 +440,11 @@ class Monitor(Reconciler):
                 svc.know_agent(record, transcript)
             if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
+            if transcript and (mark := self.cwds.turn(transcript)) is not None and not live.shared:
+                changed, entered = svc.turn_marked(record, live, mark)
+                result.sessions_changed |= changed
+                if entered and record.id not in result.attention:
+                    result.attention.append(record.id)
             if remote_id and remote_id != live.remote_id:  # a new bridge (a restart, a resume): the old ones stay its
                 svc.repo.note_remote_ids(record.id, [remote_id, *(lookup.former_remote_ids(pid) if lookup else ())])
             seen = (remote_id, transcript, title, alt_screen, attached, in_background)

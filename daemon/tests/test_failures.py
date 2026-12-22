@@ -1,7 +1,15 @@
 """A turn that failed is the session's state until a later turn, whoever said so and whatever the screen shows since."""
 
+import dataclasses
+import json
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
 import pytest
 
+from muxtower.app import create_app
+from muxtower.config import load_settings
 from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.hooks.linked import LinkedEvent, apply_linked
 from muxtower.hooks.linked import LinkedKind as K
@@ -9,9 +17,13 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.failures import after_event, after_linked, after_screen
+from muxtower.sessions.failures import TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.live import LiveSession, ScreenState, merge
+from muxtower.sessions.monitor import Monitor
+from muxtower.sessions.transcript_cwd import TranscriptCwds
 from tests import screens
+from tests.fakes import FakeTmux
+from tests.test_linking import FakeProcesses
 
 RUNTIMES = load_runtimes(None)
 CODEX_ERROR = "› say hi\n\n■ Your access token could not be refreshed. Please sign in again.\n\n"
@@ -166,3 +178,114 @@ def test_a_hooks_prompt_stands_over_every_dialog_the_tests_know(
         pane.live.hook.state = state
         for later in (1, 9, 30, 300):
             assert pane.screen(text, later) in APPROVABLE_STATES, (name, later)
+
+
+# --- a transcript's own record of it ----------------------------------------------------------
+
+
+def rollout(sub: str, at: float, **payload: object) -> str:
+    stamp = datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z")
+    return json.dumps({"timestamp": stamp, "type": "event_msg", "payload": {"type": sub, **payload}}) + "\n"
+
+
+SPENT = {"message": "You've hit your usage limit.", "codex_error_info": "usage_limit_exceeded"}
+DROPPED = {"message": "stream lost", "codex_error_info": {"response_stream_disconnected": {"http_status_code": None}}}
+
+
+def test_a_rollouts_last_turn_mark_is_read_with_its_folder(tmp_path: Path) -> None:
+    t = tmp_path / "rollout-x.jsonl"
+    meta = json.dumps({"type": "session_meta", "payload": {"cwd": "/w"}}) + "\n"
+    filler = json.dumps({"type": "response_item", "payload": {"type": "message", "pad": "y" * 1000}}) + "\n"
+    t.write_text(
+        meta + rollout("task_started", 1, turn_id="t1") + rollout("task_complete", 2, turn_id="t1", error=SPENT)
+    )
+    read = TranscriptCwds()
+    assert read.latest(str(t), "codex-rollout") == "/w"
+    mark = read.turn(str(t))
+    assert mark == TurnMark(2.0, "t1", True, "You've hit your usage limit.", "usage_limit_exceeded")
+    with t.open("a") as f:
+        f.write(filler * 3)
+    read.latest(str(t), "codex-rollout")
+    assert read.turn(str(t)) == mark and read.reads == 2
+    with t.open("a") as f:
+        f.write(rollout("task_started", 3, turn_id="t2") + filler * 200)
+    read.latest(str(t), "codex-rollout")
+    assert read.turn(str(t)) == TurnMark(3.0, "t2")
+    again = TranscriptCwds()  # after a restart: looked for further back
+    again.latest(str(t), "codex-rollout")
+    assert again.turn(str(t)) == TurnMark(3.0, "t2")
+    with t.open("a") as f:
+        f.write(rollout("task_complete", 4, turn_id="t2", error=DROPPED))
+    read.latest(str(t), "codex-rollout")
+    assert (found := read.turn(str(t))) and found.code == "response_stream_disconnected"
+
+
+def test_a_transcript_whose_format_marks_no_turns_is_read_no_further_for_one(tmp_path: Path) -> None:
+    t = tmp_path / "a.jsonl"
+    t.write_text((json.dumps({"type": "user", "cwd": "/w", "pad": "y" * 1000}) + "\n") * 200)
+    read = TranscriptCwds()
+    assert read.latest(str(t), "claude-jsonl") == "/w" and read.turn(str(t)) is None
+
+
+def test_a_failure_only_its_transcript_tells_of(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The error itself is off the screen: a small pane, or a tall draft."""
+    pane = Pane("codex", monkeypatch)
+    monkeypatch.setattr("time.time", lambda: 9000.0 + pane.now)
+    errors = pane.runtime.errors
+
+    def mark(found: TurnMark) -> S:
+        pane.live.failure = after_mark(pane.live.failure, found, pane.live.hook, errors, pane.now)
+        return pane.state()
+
+    pane.hook("UserPromptSubmit")
+    tall = "  more\n" * 60 + "\n  status"
+    assert pane.screen(tall, later=5) == S.BUSY
+    assert (
+        mark(TurnMark(9000.0 + pane.now - 1, "t1", True, "You've hit your usage limit.", "usage_limit_exceeded"))
+        == S.ERROR
+    )
+    assert pane.live.failure and pane.live.failure.kind == ErrorKind.USAGE_LIMIT
+    pane.now += 5
+    assert pane.hook("UserPromptSubmit") == S.BUSY
+    # The failure before that prompt, read late: not of the turn that runs.
+    assert mark(TurnMark(9000.0 + pane.now - 3, "t1", True, "x", "unauthorized")) == S.BUSY
+    pane.now += 5
+    assert mark(TurnMark(9000.0 + pane.now, "t2", True, "x", "unauthorized")) == S.ERROR
+    pane.now += 5
+    assert mark(TurnMark(9000.0 + pane.now, "t3")) != S.ERROR  # a later turn started
+
+
+def test_the_agents_own_code_replaces_what_the_screen_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    pane = Pane("codex", monkeypatch)
+    monkeypatch.setattr("time.time", lambda: 9000.0 + pane.now)
+    pane.hook("UserPromptSubmit")
+    pane.screen("› hi\n\n■ Something odd.\n\n" + CODEX_BOX, later=5)
+    assert pane.live.failure and pane.live.failure.kind == ErrorKind.UNKNOWN
+    mark = TurnMark(9000.0 + pane.now, "t1", True, "Something odd.", "unauthorized")
+    pane.live.failure = after_mark(pane.live.failure, mark, pane.live.hook, pane.runtime.errors, pane.now)
+    assert pane.state() == S.ERROR and pane.live.failure and pane.live.failure.kind == ErrorKind.LOGIN_REQUIRED
+
+
+def test_the_daemon_takes_a_rollouts_failure_and_the_turn_after_it(tmp_path: Path) -> None:
+    tmux = FakeTmux()
+    pane = tmux.add_pane("default", "work", "codex", cwd="/w")
+    pane.info = dataclasses.replace(pane.info, pid=4242)
+    pane.screen = "› draft\n\n  status"
+    t = tmp_path / "rollout-x.jsonl"
+    now = time.time()
+    t.write_text(rollout("task_started", now - 9, turn_id="t1") + rollout("task_complete", now - 5, error=SPENT))
+    settings = load_settings(
+        config_file=tmp_path / "none.toml", env={},
+        overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
+    )  # fmt: skip
+    app = create_app(settings, tmux=tmux, run_loops=False)
+    monitor = Monitor(app.state.sessions, FakeProcesses({}, {4242: str(t)}))
+    first = monitor.tick()
+    [listed] = app.state.sessions.list()
+    assert listed.state == S.ERROR and listed.pending and listed.pending.detail == SPENT["message"]
+    assert first.attention == [listed.id]
+    assert monitor.tick().attention == []
+    with t.open("a") as f:
+        f.write(rollout("task_started", time.time(), turn_id="t2"))
+    monitor.tick()
+    assert app.state.sessions.list()[0].state == S.IDLE

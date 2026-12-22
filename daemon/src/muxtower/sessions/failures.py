@@ -1,7 +1,9 @@
 """The turn that failed last in a session, while nothing came after it: one record, whoever said so (its hook, its
-linked server, its screen), that stands until evidence of a later turn ends it. Never because time passed, the input
-box is back, the agent says it waits for input, or the error left the screen (pure; `live.py` merges it)."""
+linked server, its transcript, its screen), that stands until evidence of a later turn ends it. Never because time
+passed, the input box is back, the agent says it waits for input, or the error left the screen (pure; `live.py`
+merges it)."""
 
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -29,7 +31,18 @@ class FailedTurn:
     text: str | None = None  # what the agent said of it
     code: str | None = None  # its own code for it
     resets_at: datetime | None = None
-    source: str = "hook"  # hook | link | screen
+    source: str = "hook"  # hook | link | transcript | screen
+
+
+@dataclass(frozen=True)
+class TurnMark:
+    """The last start or end of a turn a transcript records."""
+
+    at: float | None = None  # epoch seconds, as written; None: not said
+    turn_id: str | None = None
+    failed: bool = False  # it ended in an error
+    text: str | None = None
+    code: str | None = None
 
 
 def failed(errors: Errors | None, at: float, text: str | None, code: str | None, source: str) -> FailedTurn:
@@ -62,6 +75,21 @@ def after_linked(
     if event.kind == "turn_ended" and not event.last_message and not event.interrupted:
         return failure
     return None
+
+
+def after_mark(
+    failure: FailedTurn | None, mark: TurnMark, hook: "HookState | None", errors: Errors | None, now: float
+) -> FailedTurn | None:
+    """A mark just read, asked once for each. Times compare, as one machine wrote both: what a hook told of since the
+    mark is a later turn, or a later conversation."""
+    at = now - max(0.0, time.time() - mark.at) if mark.at is not None else now
+    if not mark.failed:
+        return None if failure is not None and at > failure.at else failure
+    if hook is not None and hook.at > at and hook.state != AgentState.ERROR:
+        return failure
+    if failure is not None and failure.source not in ("screen", "transcript"):
+        return failure  # the agent said so itself, with what it knows
+    return failed(errors, at, mark.text, mark.code, "transcript")
 
 
 def after_screen(

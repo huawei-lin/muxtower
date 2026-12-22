@@ -35,7 +35,7 @@ from muxtower.runtimes.models import (
     Queue,
 )
 from muxtower.runtimes.spec import Classification
-from muxtower.sessions.failures import FailedTurn, after_screen
+from muxtower.sessions.failures import FailedTurn, TurnMark, after_screen
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
 
@@ -130,6 +130,7 @@ class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
+    mark: TurnMark | None = None  # its transcript's last turn mark, taken into account
     last_message: str | None = None
     replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one
     effective: Effective | None = None
