@@ -146,6 +146,29 @@ def test_stream_sockets(app: FastAPI, client: TestClient, kinds: list[FailureKin
     assert kinds == [FailureKind.DEVICE_TOKEN] * 2
 
 
+def test_a_credential_that_is_not_ascii_is_a_wrong_one_like_any_other(
+    client: TestClient, kinds: list[FailureKind]
+) -> None:
+    res = client.get("/v1/me", headers={"Authorization": "Bearer café".encode("latin-1")})
+    assert res.status_code == 401 and res.headers["x-muxtower-auth"] == "invalid-credentials"
+    mcp = client.post("/v1/mcp", json={}, headers={"Authorization": "Bearer session.s1.café".encode("latin-1")})
+    assert mcp.status_code == 401
+    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/v1/stream?access_token=caf%C3%A9"):
+        pass
+    assert refused.value.code == 4401
+    cookie = "muxtower_stream=cGhvbmU.9999999999.café".encode("latin-1")
+    with (
+        pytest.raises(WebSocketDisconnect) as forged,
+        client.websocket_connect(
+            "/v1/stream",
+            headers={"origin": "http://testserver", "cookie": cookie},  # type: ignore[dict-item]
+        ),
+    ):
+        pass
+    assert forged.value.code == 4401
+    assert kinds == [FailureKind.DEVICE_TOKEN, FailureKind.SESSION_TOKEN] + [FailureKind.DEVICE_TOKEN] * 2
+
+
 def test_a_wrong_node_token_counts(client: TestClient, kinds: list[FailureKind]) -> None:
     with client.websocket_connect("/v1/nodes/link", subprotocols=["muxtower", f"bearer.{CANARY}"]) as ws:
         with pytest.raises(WebSocketDisconnect) as closed:

@@ -25,6 +25,10 @@ class StreamCookieSigner:
     def _sig(self, payload: str) -> str:
         return hmac.new(self.secret, payload.encode(), hashlib.sha256).hexdigest()
 
+    def _signed(self, name: str, expires: str, sig: str) -> bool:
+        # As bytes: comparing text raises on a non-ASCII character, and a cookie holds what a client sent.
+        return hmac.compare_digest(sig.encode(), self._sig(f"{name}.{expires}").encode())
+
     def issue(self, device_name: str) -> str:
         name = base64.urlsafe_b64encode(device_name.encode()).decode().rstrip("=")
         payload = f"{name}.{int(time.time()) + MAX_AGE_SECONDS}"
@@ -36,7 +40,7 @@ class StreamCookieSigner:
             name, expires, sig = value.split(".")
         except ValueError:
             return None
-        if not hmac.compare_digest(sig, self._sig(f"{name}.{expires}")) or int(expires) < time.time():
+        if not self._signed(name, expires, sig) or int(expires) < time.time():
             return None
         return base64.urlsafe_b64decode(name + "=" * (-len(name) % 4)).decode()
 
@@ -47,4 +51,4 @@ class StreamCookieSigner:
             name, expires, sig = value.split(".")
         except ValueError:
             return False
-        return hmac.compare_digest(sig, self._sig(f"{name}.{expires}"))
+        return self._signed(name, expires, sig)

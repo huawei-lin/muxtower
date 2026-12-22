@@ -49,8 +49,8 @@ class TokenService:
     def verify(self, presented: str) -> DeviceToken | None:
         if not presented:
             return None
-        for name, token in self.extra.items():
-            if secrets.compare_digest(presented, token):
+        for name, token in self.extra.items():  # as bytes: comparing text raises on a non-ASCII character
+            if secrets.compare_digest(presented.encode(), token.encode()):
                 return DeviceToken(id=0, name=name, created_at=datetime.now(UTC), last_used_at=None)
         # Lookup is by hash, so comparing against stored values never touches the plaintext.
         found = self.repo.find_by_hash(hash_token(presented))
