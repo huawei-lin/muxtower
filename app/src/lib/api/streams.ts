@@ -11,13 +11,17 @@ import { mergeItems, otherThread, startedOver, threads } from './conversation'
 import type { ServerFrame, ConversationItem, Session, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
-const streams = new Map<string, { stream: DaemonStream; signature: string }>()
+const streams = new Map<string, { stream: DaemonStream; signature: string; stop: () => void }>()
 const opened = new Set<string>() // daemons whose stream was open before
 
 /** A conversation subscription the daemon refused (an error frame naming it: it could not read it yet) is
  *  sent again after these waits, the last repeating, until its items come. The daemon keeps trying too;
  *  this also covers one that stopped. */
 export const RESUBSCRIBE_MS = [2_000, 5_000, 15_000, 60_000]
+/** A whole list asked for, as changes did not fit, is asked for again when it has not come after these waits: it may have
+ *  come unreadable, and no changes are taken until one is read. After the last, whole lists are asked for, once: the next
+ *  one then makes up for it. A slow connection brings it late, which is no fault of the changes and not counted as one. */
+export const WHOLE_LATE_MS = [15_000, 30_000, 60_000]
 /** The session list: whole once, then what changed (a daemon older than that sends whole lists). */
 const SESSIONS = { type: 'subscribe', topic: 'sessions', history: 0, changes: true } as const
 const refused = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>() // daemon/session
@@ -32,7 +36,7 @@ export function useDaemonStreams() {
     for (const [id, entry] of streams) {
       const daemon = wanted.get(id)
       if (!daemon || entry.signature !== `${daemon.url} ${daemon.token}`) {
-        entry.stream.stop()
+        entry.stop()
         streams.delete(id)
       }
     }
@@ -40,9 +44,21 @@ export function useDaemonStreams() {
       if (streams.has(daemon.id)) continue
       const bases = new ScreenBases() // what screen patches build on (`screen-patch.ts`)
       const listed = new SessionsBase() // what session changes build on
+      let late: ReturnType<typeof setTimeout> | undefined // the one wait for a whole list
+      const awaitWhole = (tries = 0) => {
+        clearTimeout(late)
+        if (tries === WHOLE_LATE_MS.length) return
+        late = setTimeout(() => {
+          if (tries < WHOLE_LATE_MS.length - 1)
+            stream.resubscribe(SESSIONS) // as it is asked for now
+          else stream.insteadForNow({ ...SESSIONS, changes: false })
+          awaitWhole(tries + 1)
+        }, WHOLE_LATE_MS[tries])
+      }
       const show = (sessions: Session[]) => void queryClient.setQueryData(daemonKey(daemon.id, 'sessions'), sessions)
       const stream = new DaemonStream(daemon, {
         onStatus: (status) => {
+          clearTimeout(late) // another connection starts with a whole list
           // Open again: every conversation shown is read again, as what came meanwhile was never sent.
           if (status === 'open' && opened.has(daemon.id))
             void queryClient.refetchQueries({ queryKey: daemonKey(daemon.id, 'conversation'), type: 'active' })
@@ -62,6 +78,7 @@ export function useDaemonStreams() {
         },
         onFrame: (frame) => {
           if (frame.type === 'sessions') {
+            clearTimeout(late)
             listed.whole(frame)
             show(frame.sessions)
           } else if (frame.type === 'sessions_changes') {
@@ -70,6 +87,7 @@ export function useDaemonStreams() {
             countResync()
             if (listed.again()) stream.resubscribe(SESSIONS)
             else stream.insteadForNow({ ...SESSIONS, changes: false })
+            awaitWhole()
           } else if (frame.type === 'screen') {
             bases.whole(frame.session_id, frame.ansi, frame.seq)
             queryClient.setQueryData(daemonKey(daemon.id, 'screen', frame.session_id), frame.ansi)
@@ -101,7 +119,11 @@ export function useDaemonStreams() {
       })
       stream.subscribe(SESSIONS)
       stream.start()
-      streams.set(daemon.id, { stream, signature: `${daemon.url} ${daemon.token}` })
+      const stop = () => {
+        clearTimeout(late)
+        stream.stop()
+      }
+      streams.set(daemon.id, { stream, signature: `${daemon.url} ${daemon.token}`, stop })
     }
   }, [daemons])
 }
