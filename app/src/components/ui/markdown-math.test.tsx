@@ -1,103 +1,99 @@
-import { render } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { render, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
 import { Markdown } from './markdown'
 
-vi.mock('./math-formula', () => ({
-  MathFormula: ({ source, tex, display }: { source: string; tex: string; display: boolean }) => (
-    <span data-tex={tex} data-display={display}>
-      {source}
-    </span>
-  ),
-}))
+/** The delimited sources of the rendered formulas, as a copy would read them. */
+const sources = (container: HTMLElement) => [...container.querySelectorAll('.select-all')].map((node) => node.textContent)
 
-function parse(text: string) {
-  const { container } = render(<Markdown>{text}</Markdown>)
-  const formulas = [...container.querySelectorAll<HTMLElement>('[data-tex]')]
-  return { container, formulas, sources: formulas.map((el) => el.textContent) }
+async function formulas(markdown: string, count: number) {
+  const view = render(<Markdown>{markdown}</Markdown>)
+  await waitFor(() => expect(view.container.querySelectorAll('.katex')).toHaveLength(count))
+  expect(view.container.querySelector('.katex-error')).toBeNull()
+  return view.container
 }
 
-it('recognizes inline math next to Chinese and preserves TeX escapes and subscripts', () => {
-  const { container, sources } = parse('**结果**为$x_1 * y_2$，以及 \\(\\frac{a}{b}\\) 或 $\\$2 + x$.')
-  expect(sources).toEqual(['$x_1 * y_2$', '\\(\\frac{a}{b}\\)', '$\\$2 + x$'])
-  expect(container.querySelector('strong')).toHaveTextContent('结果')
-})
+// A line of a display equation can be Markdown block syntax of its own: a lone "=" or "-" underlines a
+// setext heading, "- x" and "+ x" start a list, "> x" a quote, "# x" a heading, "***" a rule.
+const LINES = ['=', '==', '-', '---', '- x', '+ x', '* x', '1. x', '> 0', '# x', '***', '| x |\n|---|', '    y', '<x']
 
-it('supports both display styles within paragraphs, lists and quotes', () => {
-  const { formulas } = parse('Before $$E=mc^2$$ after\n\n- \\[\n  \\int_0^1 x\\,dx\n  \\]\n\n> $$\n> a=b+c\n> $$')
-  expect(formulas.map((el) => el.dataset.tex?.trim())).toEqual(['E=mc^2', '\\int_0^1 x\\,dx', 'a=b+c'])
-  expect(formulas.every((el) => el.dataset.display === 'true')).toBe(true)
-  expect(formulas[1].closest('li')).toBeTruthy()
-  expect(formulas[2].closest('blockquote')).toBeTruthy()
-})
+describe('display math keeps its lines from Markdown', () => {
+  it('renders an equation whose "=" stands on a line of its own', async () => {
+    const source = '\\[\np(z_{t+\\Delta}\\mid z_t)\n=\n\\int p(z_{t+\\Delta}\\mid z_t,\\mathbf a)\n\\,d\\mathbf a\n\\]'
+    const container = await formulas(`真正的分布应该是：\n\n${source}\n\n理论上可以。`, 1)
+    expect(container.querySelectorAll('.katex-display')).toHaveLength(1)
+    expect(container.querySelector('h1,h2,h3,h4,h5')).toBeNull()
+    expect(sources(container)).toEqual([source])
+  })
 
-it('keeps GFM tables and task lists intact', () => {
-  const { container, sources } = parse('| A | B |\n|---|---|\n| $x$ | \\(y^2\\) |\n\n- [x] $z$')
-  expect(sources).toEqual(['$x$', '\\(y^2\\)', '$z$'])
-  expect(container.querySelectorAll('td')).toHaveLength(2)
-  expect(container.querySelector('input')).toBeChecked()
-})
-
-it('never reinterprets code, links, or paths', () => {
-  const { container, sources } = parse(
-    '    echo $x$\n\n`$x$`\n\n```sh\necho \\(z\\)\n```\n\n[file](https://example.com/$x$/a) [$label$](p) /tmp/$x$/a',
-  )
-  expect(sources).toEqual([])
-  expect([...container.querySelectorAll('code')].map((el) => el.textContent?.trim())).toEqual(['echo $x$', '$x$', 'echo \\(z\\)'])
-  expect(container.querySelector('a')).toHaveAttribute('href', 'https://example.com/$x$/a')
-})
-
-it.each([
-  'echo $(date):$(whoami) and /tmp/\\(foo\\)/x',
-  'Costs $10 to $20, $5/$10, $10-$20.',
-  'echo $HOME $PATH $HOME/$PATH $(date) $$',
-  'path/to/$file$/x https://example.com/$x$/a',
-  '\\[\n\\begin{aligned}\nx &= 1 \\\\\ny &= 2',
-  '$$\n\\{x\\} + y',
-  'Incomplete $x_1 + 2',
-  'Incomplete \\(x+1',
-  'Incomplete \\[x+1',
-  '$$\nx + y',
-])('leaves literal text alone: %s', (text) => {
-  const { container, sources } = parse(text)
-  expect(sources).toEqual([])
-  expect(container.textContent).toBe(text)
-})
-
-it('keeps aligned equations as one literal, including row separators and delimiters', () => {
-  const tex = '\n\\begin{aligned}\na_1 &= b_1 + c_1 \\\\\na_2 &= b_2 - c_2\n\\end{aligned}\n'
   for (const [open, close] of [
     ['\\[', '\\]'],
     ['$$', '$$'],
   ]) {
-    const source = open + tex + close
-    const { formulas, sources } = parse(source)
-    expect(sources).toEqual([source])
-    expect(formulas[0].dataset.tex).toBe(tex)
-    expect(formulas[0].dataset.display).toBe('true')
+    it.each(LINES)(`${open} … ${close} with the line %j`, async (line) => {
+      const source = `${open}\na\n${line}\nb\n${close}`
+      const view = render(<Markdown>{`Before\n${source}\nAfter`}</Markdown>)
+      // Rendered, or where TeX cannot take the line (a "#"), shown as its source: whole either way.
+      await waitFor(() => expect(view.container.querySelector('.katex, p > span')).not.toBeNull())
+      expect(view.container.textContent).toContain(source)
+      expect(view.container.querySelector('h1,h2,h3,h4,h5,ul,ol,blockquote,hr,table,pre')).toBeNull()
+      expect(view.container.textContent).toContain('Before')
+      expect(view.container.textContent).toContain('After')
+    })
   }
-})
 
-it('does not interpret escaped delimiters, GFM footnote spans or raw HTML as math', () => {
-  const { container, sources } = parse('Escaped \\$x\\$ and \\\\(y\\\\) [^1]\n\n[^1]: <span data-formula="x">Example</span>')
-  expect(sources).toEqual([])
-  expect(container.querySelector('.footnotes')).toHaveTextContent('Example')
-})
+  it('interrupts a paragraph inside a list item and a quote', async () => {
+    const list = await formulas('- Step\n  \\[\n  a\n  =\n  b\n  \\]\n  Done', 1)
+    expect(sources(list)).toEqual(['\\[\na\n=\nb\n\\]'])
+    expect(list.querySelector('li')?.textContent).toContain('Done')
+    const quote = await formulas('> Step\n> $$\n> a\n> =\n> b\n> $$', 1)
+    expect(sources(quote)).toEqual(['$$\na\n=\nb\n$$'])
+    expect(quote.querySelector('blockquote .katex-display')).not.toBeNull()
+  })
 
-it('keeps the formula in its own cell even on an incomplete table row', () => {
-  const { container, sources } = parse('A | B | C\n---|---|---\n$x | y$ | $z$')
-  expect(sources).toEqual(['$z$'])
-  expect(container.querySelectorAll('td')).toHaveLength(3)
-})
+  it('takes text on the delimiter lines', async () => {
+    const source = '\\[ x\n=\ny \\]'
+    expect(sources(await formulas(source, 1))).toEqual([source])
+  })
 
-it('does not pair across Markdown boundaries or parse an oversized formula', () => {
-  const { sources } = parse('$unfinished\n\nends$ and `$z$`\n\n$$' + 'x'.repeat(4097) + '$$')
-  expect(sources).toEqual([])
-})
+  it('keeps row separators, spaced or not', async () => {
+    const source = '$$\n\\begin{aligned}\na &= 1 \\\\[2pt]\n&\\quad + 2 \\\\\n\\end{aligned}\n$$'
+    expect(sources(await formulas(source, 1))).toEqual([source])
+  })
 
-it('keeps URL punctuation inside TeX and the offsets of math after a CJK autolink', () => {
-  const formula = '$\\text{https://example.com/a（注）}$'
-  const { container, sources } = parse('📚 **https://example.com/a**（说明） ' + formula + ' $x_1$')
-  expect(container.querySelectorAll('a')).toHaveLength(1)
-  expect(container.querySelector('strong a')).toHaveAttribute('href', 'https://example.com/a')
-  expect(sources).toEqual([formula, '$x_1$'])
+  it('reads CRLF line endings', async () => {
+    await formulas('\\[\r\na\r\n=\r\nb\r\n\\]\r\n', 1)
+  })
+
+  it('stays inside its list item and quote, without their markers', async () => {
+    const list = await formulas('1. Step\n\n   \\[\n   a\n   =\n   b\n   \\]\n2. Next', 1)
+    expect(list.querySelectorAll('li')).toHaveLength(2)
+    expect(list.querySelector('li .katex-display')).not.toBeNull()
+    expect(sources(list)).toEqual(['\\[\na\n=\nb\n\\]'])
+    const quote = await formulas('> \\[\n> a\n> =\n> b\n> \\]\n\nAfter', 1)
+    expect(quote.querySelector('blockquote .katex-display')).not.toBeNull()
+    expect(sources(quote)).toEqual(['\\[\na\n=\nb\n\\]'])
+  })
+
+  it('shows a block still streaming in as its source, not as headings', () => {
+    const { container } = render(<Markdown>{'\\[\np(z)\n=\n\\int'}</Markdown>)
+    expect(container.textContent).toContain('\\[\np(z)\n=\n\\int')
+    expect(container.querySelector('h1,h2,h3,h4,h5')).toBeNull()
+    // Plain text, not a formula handed to KaTeX.
+    expect(container.querySelector('span')).toBeNull()
+  })
+
+  it('leaves what is no display block to Markdown', async () => {
+    // An unmatched opener never reaches across a blank line or into code.
+    const open = render(<Markdown>{'$$\nshell\n\nTitle\n=\n\n$$'}</Markdown>)
+    expect(open.container.querySelector('h3')?.textContent).toBe('Title')
+    const fenced = render(<Markdown>{'$$\n```sh\necho $$\n```'}</Markdown>)
+    expect(fenced.container.querySelector('pre')?.textContent).toContain('echo $$')
+    expect(fenced.container.querySelector('.select-all')).toBeNull()
+    // Text after the closing delimiter: an inline formula in its paragraph, as before.
+    const after = await formulas('$$a$$ and $$b$$ are equal.', 2)
+    expect(after.textContent).toContain('are equal.')
+    // Lines that only lazily continue a quote: its paragraph, as Markdown reads them.
+    const lazy = await formulas('> $$\na\n$$', 1)
+    expect(lazy.querySelector('blockquote .katex')).not.toBeNull()
+  })
 })

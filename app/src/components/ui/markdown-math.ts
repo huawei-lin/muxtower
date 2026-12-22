@@ -1,5 +1,5 @@
 import type {} from 'remark-parse'
-import type { State, Tokenizer } from 'micromark-util-types'
+import type { Construct, State, Tokenizer } from 'micromark-util-types'
 import type { Processor } from 'unified'
 
 declare module 'micromark-util-types' {
@@ -7,6 +7,8 @@ declare module 'micromark-util-types' {
     literalFormula?: boolean
   }
   interface TokenTypeMap {
+    displayFormula: 'displayFormula'
+    displayFormulaData: 'displayFormulaData'
     formula: 'formula'
     formulaLine: 'formulaLine'
   }
@@ -52,6 +54,8 @@ function scanFormula(text: string, start: number) {
   if (display && text[from] === '\n' && text.length - from <= LIMIT) return { end: text.length, complete: false }
 }
 
+const rendered = (value: string) => ({ hName: 'span', hProperties: { dataFormula: value } })
+
 function tokenizer(text: string): Tokenizer {
   return function (effects, ok, nok) {
     const start = this.now().offset
@@ -84,28 +88,156 @@ function tokenizer(text: string): Tokenizer {
   }
 }
 
+const isLineEnding = (code: number | null) => code !== null && code < -2
+const isSpace = (code: number | null) => code === 32 || code === -2 || code === -1
+
+/** The next line of the same containers: not one that only lazily continues a quote or list item. */
+const nextLine: Construct = {
+  partial: true,
+  tokenize(effects, ok, nok) {
+    const parser = this.parser
+    const now = () => this.now()
+    const lineStart: State = (code) => (parser.lazy[now().line] ? nok(code) : ok(code))
+    return (code) => {
+      effects.enter('lineEnding')
+      effects.consume(code)
+      effects.exit('lineEnding')
+      return lineStart
+    }
+  },
+}
+
+/** `\[ … \]` or `$$ … $$` that starts a line and ends one, taken whole before Markdown reads its lines:
+ *  a lone "=" or "-" would otherwise underline a heading, and "- x" or "> x" start a list or a quote.
+ *  Like the inline form it stops at code, and it never crosses a blank line. */
+const displayBlock: Construct = {
+  name: 'displayFormula',
+  concrete: true,
+  tokenize(effects, ok, nok) {
+    let dollar = false
+    let length = 0
+    let content = false
+    let openerAlone: boolean | undefined
+    let inData = false
+    const consume = (code: number) => {
+      if (!inData) effects.enter('displayFormulaData')
+      inData = true
+      length++
+      effects.consume(code)
+    }
+    const endData = () => {
+      if (inData) effects.exit('displayFormulaData')
+      inData = false
+    }
+
+    const start: State = (code) => {
+      dollar = code === 36
+      effects.enter('displayFormula')
+      consume(code!)
+      return opener
+    }
+    const opener: State = (code) => {
+      if (code !== (dollar ? 36 : 91)) return nok(code)
+      consume(code!)
+      length = 0
+      return body
+    }
+    const body: State = (code) => {
+      if (code === null) {
+        // Still streaming in: an opener on a line of its own keeps what follows as its source.
+        if (!openerAlone) return nok(code)
+        endData()
+        effects.exit('displayFormula').literalFormula = true
+        return ok(code)
+      }
+      if (length > LIMIT || code === 96) return nok(code)
+      if (isLineEnding(code)) {
+        openerAlone ??= !content
+        endData()
+        return effects.attempt(nextLine, lineStart, nok)(code)
+      }
+      if (dollar && code === 36) {
+        consume(code)
+        return dollarClose
+      }
+      if (code === 92) {
+        content = true
+        consume(code)
+        return escaped
+      }
+      if (!isSpace(code)) content = true
+      consume(code)
+      return body
+    }
+    const lineStart: State = (code) => {
+      if (isSpace(code)) {
+        consume(code!)
+        return lineStart
+      }
+      return isLineEnding(code) ? nok(code) : body(code)
+    }
+    const escaped: State = (code) => {
+      if (!dollar && code === 93) {
+        consume(code)
+        return content ? closed : nok
+      }
+      if (!dollar && code === 91) return nok(code)
+      if (code === null || isLineEnding(code)) return body(code)
+      consume(code)
+      return body
+    }
+    const dollarClose: State = (code) => {
+      if (code !== 36) {
+        content = true
+        return body(code)
+      }
+      consume(code)
+      return content ? closed : nok
+    }
+    // Only spaces may follow the closing delimiter: anything else is an inline formula in a paragraph.
+    const closed: State = (code) => {
+      endData()
+      effects.exit('displayFormula')
+      return trailing(code)
+    }
+    const trailing: State = (code) => {
+      if (isSpace(code)) {
+        effects.enter('whitespace')
+        effects.consume(code)
+        effects.exit('whitespace')
+        return trailing
+      }
+      return code === null || isLineEnding(code) ? ok(code) : nok(code)
+    }
+    return start
+  },
+}
+
 /** A literal node keeps TeX punctuation out of Markdown emphasis and escape handling.
  *  Register only on a processor for a message with possible delimiters. */
 export function remarkFormulas(this: Processor, text: string) {
   const data = this.data()
   const formula = { tokenize: tokenizer(text) }
-  ;(data.micromarkExtensions ??= []).push({ text: { 36: formula, 92: formula } })
+  ;(data.micromarkExtensions ??= []).push({ flow: { 36: displayBlock, 92: displayBlock }, text: { 36: formula, 92: formula } })
   ;(data.fromMarkdownExtensions ??= []).push({
     enter: {
+      // A block of its own is a paragraph holding the one formula, as when it is written between blank lines.
+      displayFormula(token) {
+        this.enter({ type: 'paragraph', children: [] }, token)
+        const value = this.sliceSerialize(token)
+        this.enter({ type: 'formula', value, data: token.literalFormula ? undefined : rendered(value) }, token)
+      },
       formula(token) {
         const value = this.sliceSerialize(token)
         const link = this.stack.some((node) => node.type === 'link' || node.type === 'linkReference')
-        this.enter(
-          {
-            type: 'formula',
-            value,
-            data: token.literalFormula || link ? undefined : { hName: 'span', hProperties: { dataFormula: value } },
-          },
-          token,
-        )
+        this.enter({ type: 'formula', value, data: token.literalFormula || link ? undefined : rendered(value) }, token)
       },
     },
     exit: {
+      displayFormula(token) {
+        this.exit(token)
+        this.exit(token)
+      },
       formula(token) {
         this.exit(token)
       },
