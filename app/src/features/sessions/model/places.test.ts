@@ -63,9 +63,9 @@ describe('where a session is listed', () => {
       name: 'teams',
       kind: 'worktree',
     })
-    // The repository's view holds its worktrees; a worktree's, only itself.
+    // The repository's view holds its worktrees and what sits below it, as its row counts; a worktree's, only itself.
     const ids = (folder: string) => filterEntries(all, { view: 'all', group: 'status', folder }).map((e) => e.session.id)
-    expect(ids('~/projects/shop')).toEqual(['main', 'sub', 'inside', 'outside'])
+    expect(ids('~/projects/shop')).toEqual(['main', 'sub', 'inside', 'outside', 'submodule'])
     expect(ids('~/projects/shop-teams')).toEqual(['outside'])
   })
 

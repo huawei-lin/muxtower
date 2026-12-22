@@ -17,8 +17,7 @@ const e = (id: string, over: Partial<Session>): SessionEntry => ({
     cwd: `/home/me/${id}`, updated_at: new Date(Date.UTC(2026, 10, 15, 0, at++)).toISOString(), ...over,
   } as Session,
 }) // prettier-ignore
-/** Alone: no other session to make its folder a workspace. */
-const placeGroupOf = (session: Session) => belongsOf(session, new Set())
+const placeGroupOf = (session: Session) => belongsOf(session)
 const git = (repo: string, remote: string | null = null, worktree = repo) => ({ repo, worktree, remote, branch: 'main' })
 
 it('names one project the same on every device: the team project, else the repository, else none (its folder)', () => {

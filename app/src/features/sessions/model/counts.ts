@@ -16,10 +16,9 @@ import {
   type RuntimeMark,
   type SessionEntry,
 } from './facets'
-import { OTHER_PLACE, belongingsOf } from './belongs'
+import { belongingsOf } from './belongs'
 import { withRepositories } from './folders'
-import { isWorkspace, looseIn, workspacesOf } from './workspaces'
-import { anchorOf, homeKind, worktreeOf, type PlaceKind } from './places'
+import { anchorOf, anchorOfProject, homeKind, worktreeOf, type PlaceKind } from './places'
 import { SOURCE_ORDER, accountLabel, agentLabel, deviceLabel, folderLabel, orderBy, projectLabel, sourceLabel, type View } from './query'
 import { needsYou } from '@/lib/needs-you'
 
@@ -35,8 +34,6 @@ export interface Facet {
   kind?: PlaceKind
   /** A project: the folder it sits in (`anchorOf`). */
   at?: string
-  /** Listed after the others under its parent (a workspace's "Other"). */
-  last?: boolean
   /** An agent: its runtime's mark, from one of its sessions. */
   mark?: RuntimeMark | null
 }
@@ -87,10 +84,37 @@ export function facetsOf(entries: SessionEntry[]): Facets {
  *  dialogs ask for the same counts on every render of each. Read only. */
 const facetsCache = new WeakMap<SessionEntry[], Facets>()
 
+/** The rows of one device's folders (`here`: its sessions), before they are nested (`nestFolders`): the sidebar shows
+ *  them, and choosing one lists by them (`filter.ts`), so that a row lists what it counts. */
+export function folderRows(here: SessionEntry[]): Facet[] {
+  const worktrees = facet(
+    here.filter((e) => worktreeOf(e.session)),
+    (e) => worktreeOf(e.session)!.label,
+    '',
+  ).map((f) => {
+    const worktree = worktreeOf(here.find((e) => worktreeOf(e.session)?.label === f.label)!.session)!
+    return { ...f, under: worktree.under, name: worktree.name, title: worktree.path, kind: 'worktree' as const }
+  })
+  const homes = facet(
+    here.filter((e) => !worktreeOf(e.session)),
+    folderLabel,
+    UNKNOWN_FOLDER,
+  ).map((f) => {
+    const session = here.find((e) => folderLabel(e) === f.label)!.session
+    return { ...f, kind: homeKind(session), at: anchorOf(session) }
+  })
+  return withRepositories<Facet>([...homes, ...worktrees], (label) => ({
+    label,
+    count: 0,
+    needs: 0,
+    kind: 'repository',
+    at: anchorOfProject(here, label),
+  }))
+}
+
 function countFacets(entries: SessionEntry[]): Facets {
   const counted = entries.filter((e) => !isAssistant(e.session) && placeOf(e.session) === 'listed')
   const places = belongingsOf(entries)
-  const workspaces = workspacesOf(entries) // among every known session, as `places`
   return {
     views: {
       all: counted.length,
@@ -108,37 +132,7 @@ function countFacets(entries: SessionEntry[]): Facets {
     ),
     devices: facet(counted, deviceLabel, NO_ENVIRONMENT).map((device) => {
       const here = counted.filter((e) => deviceLabel(e) === device.label)
-      const worktrees = facet(
-        here.filter((e) => worktreeOf(e.session)),
-        (e) => worktreeOf(e.session)!.label,
-        '',
-      ).map((f) => {
-        const worktree = worktreeOf(here.find((e) => worktreeOf(e.session)?.label === f.label)!.session)!
-        return { ...f, under: worktree.under, name: worktree.name, title: worktree.path, kind: 'worktree' as const }
-      })
-      const homes = facet(
-        here.filter((e) => !worktreeOf(e.session)),
-        folderLabel,
-        UNKNOWN_FOLDER,
-      ).map((f) => {
-        const session = here.find((e) => folderLabel(e) === f.label)!.session
-        return { ...f, kind: homeKind(session), at: anchorOf(session) }
-      })
-      // A workspace (a folder holding repositories) only holds: its loose sessions are its "Other".
-      const placed = homes.flatMap((f): Facet[] =>
-        f.kind === 'folder' && isWorkspace(workspaces, device.label, f.label)
-          ? [
-              { ...f, count: 0, needs: 0 },
-              { label: looseIn(f.label), count: f.count, needs: f.needs, under: f.label, name: OTHER_PLACE, kind: 'folder', last: true },
-            ]
-          : [f],
-      )
-      const folders = withRepositories<Facet>([...placed, ...worktrees], (label) => ({
-        label,
-        count: 0,
-        needs: 0,
-        kind: 'repository',
-      }))
+      const folders = folderRows(here)
       // Like the list: a lone "Unknown folder" is no second level.
       const shown = here.map((e) => e.session.machine_label).find(Boolean) ?? device.label
       return { ...device, shown, folders: folders.length === 1 && folders[0].label === UNKNOWN_FOLDER ? [] : folders }

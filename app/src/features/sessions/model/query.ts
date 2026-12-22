@@ -9,7 +9,7 @@ import type { ChipMembers } from './chip-groups'
 import { filterEntries } from './filter'
 import { compareInProject, orderPlaces } from './project-order'
 import { nestFolders, withRepositories } from './folders'
-import { anchorOf, homeKind, homeOf, worktreeOf, type PlaceKind } from './places'
+import { anchorOf, anchorOfProject, homeKind, homeOf, worktreeOf, type PlaceKind } from './places'
 import {
   NO_ENVIRONMENT,
   folderName,
@@ -129,6 +129,10 @@ export const folderLabel = (entry: SessionEntry) => homeOf(entry.session) ?? UNK
 export const agentLabel = (entry: SessionEntry) => agentOf(entry.session)
 export const sourceLabel = (entry: SessionEntry) => sourceOf(entry.session)
 export const accountLabel = (entry: SessionEntry) => accountOf(entry.session)
+/** The folder of an old link to only the sessions right in it with no project (`folder=~/projects/:other`): a row of
+ *  the sidebar once, still listed. Null for any other folder. */
+export const directlyIn = (folder?: string): string | null =>
+  folder?.endsWith('/:other') ? folder.slice(0, -'/:other'.length) || '/' : null
 /** Its project, where it belongs (`belongs.ts`: `places`, every known session's); null for a folder or Other. */
 export const projectLabel = (entry: SessionEntry, places: Belongings) => {
   const place = places(entry)
@@ -276,7 +280,7 @@ function folderSections(entries: SessionEntry[]): Section[] | undefined {
       const at = worktree ? undefined : anchorOf(entries[0].session)
       return { label, count: entries.length, entries, under: worktree?.under, name: worktree?.name, title: worktree?.path, kind, at }
     }),
-    (label) => ({ label, count: 0, entries: [], kind: 'repository' }),
+    (label) => ({ label, count: 0, entries: [], kind: 'repository', at: anchorOfProject(entries, label) }),
   )
   return nestFolders(folders, UNKNOWN_FOLDER).map(({ item, depth, parent, name, total }) => ({
     key: item.label,
@@ -383,8 +387,10 @@ export function groupEntries(
 }
 
 /** A title for what the list shows, and where that is when the title is a folder. */
-export function queryTitle(query: SessionQuery): { title: string; within?: string } {
-  if (query.folder) return { title: query.folder, within: query.device }
+export function queryTitle(query: SessionQuery): { title: string; short?: string; within?: string } {
+  const direct = directlyIn(query.folder)
+  if (direct) return { title: `Directly in ${direct}`, short: `Directly in ${folderName(direct)}`, within: query.device }
+  if (query.folder) return { title: query.folder, short: folderName(query.folder), within: query.device }
   return { title: query.project ?? query.device ?? query.agent ?? query.source ?? query.account ?? VIEW_LABEL[query.view] }
 }
 

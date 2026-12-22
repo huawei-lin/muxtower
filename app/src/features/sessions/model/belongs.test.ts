@@ -9,7 +9,6 @@ import type { SessionEntry } from './facets'
 import { nestFolders } from './folders'
 import { rank } from './match'
 import { filterEntries, groupEntries } from './query'
-import { looseIn } from './workspaces'
 
 const hub = { id: 'hub', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 let at = 0
@@ -25,14 +24,14 @@ const git = (repo: string, remote: string | null = null) => ({ repo, worktree: r
 
 /** Made-up sessions of every shape a place comes from. */
 const entries = [
-  // A repository in ~/projects: makes ~/projects a workspace.
+  // A repository in ~/projects.
   e('web', {
     cwd: '/home/me/projects/web',
     git: git('/home/me/projects/web', 'acme/web'),
     project: 'acme/web',
     project_source: 'git remote',
   }),
-  // Started in the workspace, but the hub gives it a project (from git, where its agent went): that project.
+  // Started right in ~/projects, but the hub gives it a project (from git, where its agent went): that project.
   e('lyra-pm', {
     cwd: '/home/me/projects', working_dir: '/home/me/projects/lyra/app/src', project: 'acme/lyra', project_source: 'git remote',
     project_anchor: '/home/me/projects/lyra',
@@ -41,13 +40,13 @@ const entries = [
     cwd: '/home/me/projects', working_dir: '/home/me/projects/radio', project: 'acme/radio', project_source: 'git remote',
     project_anchor: '/home/me/projects/old-radio',
   }), // prettier-ignore
-  // Right in the workspace, its project only the folder's name: Other.
+  // Right in ~/projects, its project only the folder's name: that folder, beside the projects in it.
   e('scripts', { cwd: '/home/me/projects', working_dir: '/home/me/projects/dots', project: 'projects', project_source: 'folder' }),
   // A plain folder holding no project: its folder.
   e('notes', { cwd: '/home/me/notes', project: 'notes', project_source: 'folder' }),
   // No folder at all.
   e('cloud', { cwd: undefined, source: 'remote_control', on_host: false, machine: undefined }),
-  // On a node: a repository, and its own workspace (a folder holding a repository, a loose session in it).
+  // On a node: a repository, and a folder holding one with a session right in it.
   e('mac-web', {
     node: 'mac',
     machine: 'mac',
@@ -65,12 +64,12 @@ const EXPECTED: Record<string, string> = {
   web: 'project acme/web',
   'lyra-pm': 'project acme/lyra',
   radio: 'project acme/radio',
-  scripts: 'other',
+  scripts: 'folder projects',
   notes: 'folder notes',
   cloud: 'other',
   'mac-web': 'project acme/web',
   'mac-site': 'project site',
-  'mac-docs': 'other',
+  'mac-docs': 'folder Documents',
 }
 const ids = (list: SessionEntry[]) => list.map((x) => x.session.id).sort()
 const expectedIn = (chipKey: string) =>
@@ -91,12 +90,12 @@ describe('one place per session, the same in every view', () => {
     expect(placed).toEqual(EXPECTED)
   })
 
-  it('the list grouped by project, shown in part, still places each among all of them', () => {
+  it('the list grouped by project, shown in part, places each the same', () => {
     const shown = entries.filter((x) => x.session.id === 'scripts' || x.session.id === 'lyra-pm') // no repository among them
-    const groups = groupEntries(shown, 'project', [], belongingsOf(entries))
+    const groups = groupEntries(shown, 'project')
     expect(groups.map((g) => [g.label, ids(g.entries)])).toEqual([
       ['acme/lyra', ['lyra-pm']],
-      ['Other', ['scripts']],
+      ['projects', ['scripts']],
     ])
   })
 
@@ -116,16 +115,16 @@ describe('one place per session, the same in every view', () => {
     }
   })
 
-  it('the sidebar: its projects, and each workspace’s Other row', () => {
+  it('the sidebar: its projects, and each folder’s own sessions on its own row', () => {
     const facets = facetsOf(entries)
     const projects = Object.fromEntries(facets.projects.map((p) => [p.label, p.count]))
     expect(projects).toEqual({ 'acme/web': 2, 'acme/lyra': 1, 'acme/radio': 1, site: 1 })
-    const loose = (device: string, folder: string) => {
+    const own = (device: string, folder: string) => {
       const tree = nestFolders(facets.devices.find((d) => d.label === device)!.folders)
-      return tree.find((n) => n.item.label === looseIn(folder))?.item.count ?? 0
+      return tree.find((n) => n.item.label === folder)?.item.count
     }
-    expect(loose('nas', '~/projects')).toBe(1) // scripts alone, not the projects started there
-    expect(loose('mac', '~/Documents')).toBe(1)
+    expect(own('nas', '~/projects')).toBe(1) // scripts alone, not the projects started there
+    expect(own('mac', '~/Documents')).toBe(1)
   })
 
   it('⌘K’s project term', () => {
@@ -143,11 +142,11 @@ describe('one place per session, the same in every view', () => {
 })
 
 describe('the dialog’s Other', () => {
-  it('no longer lists a project started in a workspace folder', () => {
+  it('lists only what has no place: not a session right in a folder that holds projects', () => {
     const other = groupPicks(entries)
       .shown('', [])
       .find((p) => p.project === OTHER)!
-    expect(ids(other.sessions)).toEqual(['cloud', 'mac-docs', 'scripts'])
+    expect(ids(other.sessions)).toEqual(['cloud'])
     expect(ids(other.sessions)).not.toContain('lyra-pm')
     expect(ids(other.sessions)).not.toContain('radio')
   })

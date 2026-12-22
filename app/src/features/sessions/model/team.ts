@@ -5,7 +5,7 @@ import { OTHER, chipProjectOf, type ChipGroup } from './chip-groups'
 import { folderPath, placeOf, type SessionEntry } from './facets'
 import { compareEntries } from './query'
 
-/** The team project of the sessions a row lists, when they all have the same one (not a workspace, whose
+/** The team project of the sessions a row lists, when they all have the same one (not a folder of projects, whose
  *  row holds several). */
 export function projectOfRow(rowEntries: SessionEntry[]): string | null {
   const projects = new Set(rowEntries.map((e) => e.session.project ?? null))

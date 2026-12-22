@@ -18,8 +18,7 @@ function entry(id: string, over: Partial<Session> = {}): SessionEntry {
   return { key: `d1/${id}`, daemon, session }
 }
 
-/** Alone: no other session to make its folder a workspace. */
-const chipProject = (session: Session) => chipKeyOf(belongsOf(session, new Set()))
+const chipProject = (session: Session) => chipKeyOf(belongsOf(session))
 const git = (repo: string) => ({ repo, worktree: repo, branch: 'main', remote: null }) as Session['git']
 
 describe('a session’s project', () => {

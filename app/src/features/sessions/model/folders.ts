@@ -34,9 +34,10 @@ const holderOf = (at: string, folders: string[]): string | undefined => (folders
 
 /** Folders in tree order: each followed by the ones inside it, the most sessions first at every level;
  *  `last` (the unknown folder) at the end, at the top level. */
-export function nestFolders<
-  T extends { label: string; count: number; needs?: number; under?: string; name?: string; at?: string; last?: boolean },
->(items: T[], last?: string): Nested<T>[] {
+export function nestFolders<T extends { label: string; count: number; needs?: number; under?: string; name?: string; at?: string }>(
+  items: T[],
+  last?: string,
+): Nested<T>[] {
   const known = items.filter((i) => i.label !== last)
   const labels = known.map((i) => i.label)
   const listed = new Set(labels)
@@ -56,8 +57,7 @@ export function nestFolders<
   const sum = (item: T, of: (i: T) => number): number => of(item) + (children.get(item.label) ?? []).reduce((n, c) => n + sum(c, of), 0)
   const total = (item: T) => sum(item, (i) => i.count)
   const needsTotal = (item: T) => sum(item, (i) => i.needs ?? 0)
-  const order = (list: T[]) =>
-    [...list].sort((a, b) => Number(Boolean(a.last)) - Number(Boolean(b.last)) || total(b) - total(a) || a.label.localeCompare(b.label))
+  const order = (list: T[]) => [...list].sort((a, b) => total(b) - total(a) || a.label.localeCompare(b.label))
 
   const out: Nested<T>[] = []
   const walk = (item: T, depth: number) => {

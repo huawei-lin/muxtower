@@ -58,3 +58,7 @@ export function workingIn(session: Session): string | null {
  *  folder), when it is listed by its project: the project is nested there like a repository. */
 export const anchorOf = (session: Session): string | undefined =>
   projectOf(session) && session.project_anchor ? (folderLabelForPath(session.project_anchor) ?? undefined) : undefined
+
+/** The same of a project's row that no session of its own made: all of them run in its worktrees. */
+export const anchorOfProject = (entries: { session: Session }[], project: string): string | undefined =>
+  entries.map(({ session }) => (projectOf(session) === project ? anchorOf(session) : undefined)).find(Boolean)

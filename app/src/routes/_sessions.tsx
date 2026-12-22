@@ -26,7 +26,7 @@ import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
-import { entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
+import { entryKey, isAssistant } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
@@ -127,7 +127,7 @@ function SessionsLayout() {
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
   const groups = [...groupEntries(shown, query.group, projectOrder, places), ...keptGroups(kept)]
   const count = visible.filter((e) => !isAssistant(e.session)).length
-  const { title, within } = queryTitle(query)
+  const { title, short, within } = queryTitle(query)
   const counted = `${count} session${count === 1 ? '' : 's'}`
 
   return (
@@ -154,7 +154,7 @@ function SessionsLayout() {
               leading={panes.sidebarAlone ? <ShowPanes list={false} daemons={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
               title={
                 <h1 className="truncate" title={title}>
-                  {query.folder ? folderName(title) : title}
+                  {short ?? title}
                 </h1>
               }
               subtitle={loading ? <Skeleton className="w-20" /> : within ? `${within} · ${counted}` : counted}
