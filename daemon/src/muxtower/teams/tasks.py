@@ -119,7 +119,7 @@ def corrected_text(task: Task) -> tuple[str, str]:
 
 def stuck_text(session_id: str) -> tuple[str, str]:
     """The owner's push about a message in an input box that no Enter sends (`SubmitChecks.stuck`)."""
-    said = "A message muxtower typed there cannot be sent: send or clear it in its terminal. Its tasks wait."
+    said = "A message muxtower typed may still be in it, not sent: send or clear it in its terminal. Its tasks wait."
     return f"{session_id}'s input box is stuck", said
 
 

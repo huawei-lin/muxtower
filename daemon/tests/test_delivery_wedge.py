@@ -547,8 +547,147 @@ def test_a_paste_that_failed_leaves_nothing_behind(
     with pytest.raises(RuntimeError):
         app.state.terminal.send(sid, SendInput(text=REPORT, enter=True))
     assert sid not in submits._typed and submits.store.load() == []
-    drawn[0] = TOKEN  # it failed, yet went in
-    with pytest.raises(RuntimeError):
-        app.state.terminal.send(sid, SendInput(text=REPORT, enter=True))
+    drawn[0] = TOKEN  # it failed, yet went in: no failure to its sender
+    app.state.terminal.send(sid, SendInput(text=REPORT, enter=True))
     after(app, clock, 1.6)
     assert pane.sent == [ENTER]
+
+
+# --- what a restart must not forget ---------------------------------------------------------------------------------
+
+
+def restarted(make_app: Callable[..., FastAPI]) -> tuple[FastAPI, TestClient, Clock]:
+    app = make_app()
+    clock = clocked(app)
+    for typed in app.state.terminal.submits._typed.values():
+        typed.since = clock.now
+    return app, TestClient(app), clock
+
+
+def rounds(app: FastAPI, clock: Clock) -> None:
+    for _ in range(4):
+        after(app, clock, 5.0)
+
+
+ONE_LINE = "Check the build once more and report. " * 6 + "Thanks."
+
+
+@pytest.mark.parametrize("seen", [True, False], ids=["seen-as-words", "never-seen"])
+def test_after_a_restart_the_owners_paste_is_still_theirs(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, auth: dict[str, str], tmp_path: Path, seen: bool
+) -> None:
+    app, client, clock = restarted(make_app)
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, ONE_LINE)
+    if seen:
+        pane.screen = box(ONE_LINE)
+        after(app, clock, 1.6)
+    pane.sent.clear()
+    app, client, clock = restarted(make_app)
+    pane.screen = box("[Pasted text #7]")  # one long line, uncounted: the owner's
+    rounds(app, clock)
+    app.state.team_tasks.send(None, "phone", sid, "And its docs.", wait=False)
+    app.state.team_tasks.deliver()
+    assert pane.sent == [] and status(client, auth, sid) == [("held", "input_box")]
+
+
+def test_one_left_to_the_owner_is_so_after_every_restart(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, auth: dict[str, str], tmp_path: Path
+) -> None:
+    app, client, clock = restarted(make_app)
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    send(client, auth, sid, REPORT)
+    pane.screen = box(TOKEN)
+    given_up(app, clock)
+    said = unsent(client, auth, sid)
+    pane.sent.clear()
+    for _ in range(3):
+        app, client, clock = restarted(make_app)
+        rounds(app, clock)
+        again = unsent(client, auth, sid)
+        assert pane.sent == [] and said and again and again["at"] == said["at"]
+    app.state.team_tasks.send(None, "phone", sid, "And its docs.", wait=False)
+    for _ in range(PUSH_ROUNDS + 2):
+        app.state.team_tasks.deliver()  # a task may still press it, within the rounds
+    assert pane.sent == [ENTER] * PUSH_ROUNDS * len(PUSH_WAITS)
+    pane.sent.clear()
+    app, client, clock = restarted(make_app)
+    rounds(app, clock)
+    app.state.team_tasks.deliver()
+    assert pane.sent == []
+
+
+# --- a paste that failed and went in --------------------------------------------------------------------------------
+
+
+def test_a_task_whose_paste_failed_yet_went_in_is_delivered_once(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    took = agent(tmux, pane, monkeypatch, TOKEN, loses=0)
+    landed = tmux.paste
+
+    def fails(ref: Any, text: str) -> None:
+        landed(ref, text)
+        raise RuntimeError("tmux paste-buffer: no answer in 5 s")
+
+    tasks = app.state.team_tasks
+    tasks.send(None, "phone", sid, REPORT, wait=False)
+    with monkeypatch.context() as broken:
+        broken.setattr(tmux, "paste", fails)
+        tasks.deliver()
+    after(app, clock, 1.6)
+    for _ in range(3):
+        tasks.deliver()
+        after(app, clock, 2.0)
+    assert len(took) == 1 and status(client, auth, sid) == [("delivered", None)]
+
+
+# --- what is proof, and who is told ---------------------------------------------------------------------------------
+
+
+def test_a_hook_with_no_prompt_proves_nothing_once_given_up(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = stuck_task(app, client, auth, tmux, tmp_path, clock)
+    submits = app.state.terminal.submits
+    submits.submitted(sid)
+    assert unsent(client, auth, sid) is not None
+    pane.screen = box("")
+    after(app, clock, 1.0)
+    submits.submitted(sid)
+    app.state.team_tasks.deliver()
+    assert status(client, auth, sid) == [("undeliverable", None)]
+
+
+def test_its_hook_is_waited_for_while_the_agent_works(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = stuck_task(app, client, auth, tmux, tmp_path, clock)
+    head = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": sid}
+    working = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "make"}}
+    assert client.post("/v1/hooks/claude-code", json=working, headers=head).is_success
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["state"] == "busy"
+    pane.screen = box("", footer="  esc to interrupt")  # into its queue
+    for _ in range(4):
+        after(app, clock, 4.0)
+    app.state.terminal.submits.submitted(sid, f"[muxtower task from phone (a device, not a session)] {REPORT}")
+    app.state.team_tasks.deliver()
+    assert status(client, auth, sid) == [("delivered", None)]
+
+
+def test_the_owner_is_told_once_of_one_that_cannot_be_told(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path, "codex")
+    stuck: list[str] = []
+    app.state.terminal.submits.stuck = stuck.append
+    send(client, auth, sid, "请检查 👩\u200d💻 然后回复")
+    pane.screen = CODEX_BOX.format(shown="请检查 x    然后回复")
+    after(app, clock, 2.6)
+    sent = pane.sent.copy()
+    app.state.team_tasks.send(None, "phone", sid, "And its docs.", wait=False)
+    for _ in range(3):
+        app.state.team_tasks.deliver()
+    assert stuck == [sid] and pane.sent == sent and status(client, auth, sid) == [("held", "input_box")]

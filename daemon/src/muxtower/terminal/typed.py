@@ -57,6 +57,7 @@ class Typed:
     presses: int = 0  # Enters pressed again
     pushes: int = 0  # rounds of Enter before a later message (`SubmitChecks.push`)
     left: float | None = None  # given up on, then gone from the box unseen: when (a hook may yet prove it sent)
+    stuck: bool = False  # the owner was told that it holds back what follows it (`SubmitChecks.stuck`)
     blind: str | None = None  # the screen on which nothing could be told: looked at again once it changes
     unsent: UnsentInput | None = None
     seen: ScreenState | None = None  # the capture it was found unsent on: a later one may show it went
@@ -117,7 +118,9 @@ class Typed:
             # Neither said: a paste of one line, for an agent that counts lines.
             counts = "chars" not in said and int(said.get("lines") or 0) == self.lines
             counts = counts or ("chars" in said and int(said["chars"] or 0) == self.chars)
-            if counts and self.token in (None, token):
+            # Read back and never seen in the box: a token that counts nothing could be any long line, the owner's too.
+            told_apart = self.expected is not None or self.token is not None or "chars" in said or self.lines > 0
+            if counts and told_apart and self.token in (None, token):
                 return token, box[:start] + box[end:]
             at = end
         return None
@@ -136,13 +139,29 @@ class Typed:
         return (shown, pasted) if shown != pasted else None
 
     def stored(self, session_id: str) -> StoredTyped:
-        socket, pane_id = self.pane.socket, self.pane.pane_id
-        return StoredTyped(session_id, socket, pane_id, self.digest, self.lines, self.chars, self.images, self.token,
-                           self.id, self.pushes)  # fmt: skip
+        return StoredTyped(
+            session_id=session_id,
+            socket=self.pane.socket,
+            pane_id=self.pane.pane_id,
+            digest=self.digest,
+            lines=self.lines,
+            chars=self.chars,
+            images=self.images,
+            token=self.token,
+            id=self.id,
+            pushes=self.pushes,
+            known=self.known,
+            unsent_at=self.unsent.at if self.unsent else None,
+        )
 
     @classmethod
     def read_back(cls, row: StoredTyped, pane: PaneRef, now: float, key: bytes) -> "Typed":
-        return cls(
+        """As it was kept: one given up on is still so, no key pressed for it on its own."""
+        typed = cls(
             pane, None, row.images, now, key, row.digest, lines=row.lines, chars=row.chars, token=row.token,
-            known=row.token is not None, id=row.id, pushes=row.pushes,
+            known=row.known, id=row.id, pushes=row.pushes,
         )  # fmt: skip
+        if row.unsent_at is not None:
+            typed.unsent, typed.went = UnsentInput(id=uuid4().hex, at=row.unsent_at), False
+            typed.told.set()
+        return typed

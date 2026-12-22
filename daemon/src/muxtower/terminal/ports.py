@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -160,6 +161,8 @@ class StoredTyped:
     token: str | None
     id: str
     pushes: int
+    known: bool
+    unsent_at: datetime | None
 
 
 class TypedStore(Protocol):

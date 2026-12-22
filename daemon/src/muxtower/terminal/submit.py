@@ -31,6 +31,7 @@ from uuid import uuid4
 
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import Conflict, NotFound
+from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.models import UnsentInput
 from muxtower.sessions.monitor import Monitor
@@ -47,7 +48,8 @@ COVERED = "its input box does not show now (a dialog may cover it): try again on
 PUSH_WAITS = (0.25, 0.5, 1.0)  # seconds after each Enter of `push` for the box to show it empty
 PUSH_SECONDS = sum(PUSH_WAITS)
 PUSH_ROUNDS = 3  # of `push` for one message: past them it waits for the owner, who is told once
-LEFT_SECONDS = 5.0  # how long a hook may still say that one given up on, now gone from the box, was sent
+# How long, past its agent's work, a hook may still say that one given up on, now gone from the box, was sent.
+LEFT_SECONDS = 5.0
 
 
 class SubmitChecks:
@@ -106,10 +108,10 @@ class SubmitChecks:
                     typed.lines, typed.chars = text.count("\n") + text.count("\r"), len(text)
                 self._typed[session_id] = typed
         self._mine.last = (self._seq, session_id, typed)
-        if typed is not None and not prefix:  # with files its token needs their paths, which are not kept
-            self._keep(session_id, typed)
-        elif before is not None:
+        if before is not None:
             self._forget(session_id)
+        if typed is not None:
+            self._keep(session_id, typed)
         if before is not None:
             self._tell(before, None if before.unsent is None else before.went)  # let go: no longer known
             if before.unsent is not None:
@@ -135,28 +137,29 @@ class SubmitChecks:
         except Exception:  # noqa: BLE001 - its Enter goes in all the same: `check` reads the box later
             logger.warning("session %s: its input box could not be read after a paste", session_id)
             return
-        typed.look(runtime, box)
+        self._look(session_id, typed, runtime, box)
         if counts := typed.miscounted(runtime, box):
             logger.warning("session %s: its input box counts a paste as %d, muxtower as %d: it cannot be recognised "
                            "there", session_id, *counts)  # fmt: skip
-        if typed.token is not None and not typed.prefix:
-            self._keep(session_id, typed)
 
-    def failed(self, session_id: str, runtime: Runtime | None) -> None:
-        """Blocking. Typing it raised: with nothing in the box it is let go, unproved; else it is still muxtower's own,
-        and looked at like any."""
+    def failed(self, session_id: str, runtime: Runtime | None) -> bool:
+        """Blocking. Typing it raised. True: it is in the box all the same, and is seen to like any (its Enter
+        pressed, or said not sent), so its sender must not hear of a failure and type it again. With nothing in the
+        box it is let go, unproved. Else (the box cannot be read, or not told) the failure stands, though it may be
+        there: its sender may type it twice, chosen over never; it stays muxtower's own, so it holds nothing back."""
         with self._lock:
             typed = self._typed.get(session_id)
-        if typed is None:
-            return
+        if typed is None or runtime is None:
+            return False
         try:
-            box = self._box(runtime, typed.pane) if runtime else None
+            box = self._box(runtime, typed.pane)
         except Exception:  # noqa: BLE001 - the first failure is raised, not this one
-            box = None  # not known: kept
+            box = None
         if box is not None and not box.strip():
             self._drop(session_id, typed, verdict=None)
-        else:
-            self.pressed(session_id)
+            return False
+        self.pressed(session_id)
+        return self._look(session_id, typed, runtime, box) in (Look.HELD, Look.JOINED)
 
     def typed_id(self, session_id: str) -> str | None:
         """The id of the message this thread typed last, there (`proved`)."""
@@ -188,10 +191,14 @@ class SubmitChecks:
 
     def submitted(self, session_id: str, prompt: str | None = None) -> None:
         """Its agent said a prompt went in (a `hook_events` hook): proof enough, unless it says another prompt (one
-        queued before, the owner's own): then the box is looked at when due."""
+        queued before, the owner's own): then the box is looked at when due. One given up on takes no hook that does
+        not say its prompt: that may be any prompt since."""
         with self._lock:
             typed = self._typed.get(session_id)
-        if typed is not None and (prompt is None or typed.is_prompt(prompt)):
+        if typed is None:
+            return
+        given_up = typed.unsent is not None or typed.left is not None
+        if typed.is_prompt(prompt) if prompt is not None else not given_up:
             self._drop(session_id, typed)
 
     # --- after each capture ----------------------------------------------------------------------------------
@@ -223,12 +230,14 @@ class SubmitChecks:
             return
         screen = live.screen if live else None
         if typed.left is not None:
-            if self.clock() - typed.left >= LEFT_SECONDS:
+            if self.sessions.effective(record).state == AgentState.BUSY:
+                typed.left = self.clock()  # it may wait in its agent's queue: its hook comes as it is taken in
+            elif self.clock() - typed.left >= LEFT_SECONDS:
                 self._drop(session_id, typed, verdict=None)
             return
         if typed.unsent is not None:
             if screen is not None and screen is not typed.seen:
-                look = typed.look(runtime, runtime.typed_in(screen.text))
+                look = self._look(session_id, typed, runtime, runtime.typed_in(screen.text))
                 if look is Look.JOINED:
                     self._drop(session_id, typed, verdict=None)  # changed in the terminal: no longer ours to say
                 elif look is Look.GONE:  # sent from the terminal, or cleared there: only a hook tells which
@@ -246,8 +255,7 @@ class SubmitChecks:
             with self._lock:
                 if self._typed.get(session_id) is not typed:
                     return  # sent again, proved or let go meanwhile
-            token = typed.token
-            look = typed.look(runtime, self._box(runtime, record.pane))
+            look = self._look(session_id, typed, runtime, self._box(runtime, record.pane))
             if self.monitor.guarded(record):
                 # Never pressed in a pane that may show another composer; settled unproved, as above.
                 if self.clock() - typed.since >= config.give_up_after:
@@ -269,8 +277,6 @@ class SubmitChecks:
                 # One a daemon before typed: gone before an Enter of ours, it may as well have been cleared.
                 self._drop(session_id, typed, verdict=None if typed.expected is None and not typed.presses else True)
                 return
-            if typed.token != token and not typed.prefix:
-                self._keep(session_id, typed)
             if typed.presses < config.retries:
                 logger.warning("session %s: its message is still in the input box: %s once more", session_id,
                                config.retry_key)  # fmt: skip
@@ -288,6 +294,7 @@ class SubmitChecks:
         live = self.sessions.live.get(session_id)
         typed.seen = live.screen if live else None
         typed.unsent = UnsentInput(id=uuid4().hex, at=datetime.now(UTC))
+        self._keep(session_id, typed)
         self._tell(typed, False)
         self.monitor.sessions_changed()
 
@@ -301,30 +308,40 @@ class SubmitChecks:
         config = runtime.config.submit
         with self._lock:
             typed = self._typed.get(record.id)
-        if config is None or typed is None or typed.unsent is None or typed.pane != record.pane:
+        if config is None or typed is None or typed.pane != record.pane:
+            return False
+        if typed.unsent is None:
+            if typed.blind is not None and (
+                self._look(record.id, typed, runtime, self._box(runtime, record.pane)) is Look.UNKNOWN
+            ):  # never recognised there (drawn as other words): no key is safe, and what follows waits on it
+                self._tell_stuck(record.id, typed)
             return False
         if typed.pushes >= PUSH_ROUNDS:
             return False
         pressed = False
         for wait in PUSH_WAITS:
-            if typed.look(runtime, self._box(runtime, record.pane)) is not Look.HELD:
+            if self._look(record.id, typed, runtime, self._box(runtime, record.pane)) is not Look.HELD:
                 break
             if self.monitor.guarded(record):
                 return False
             if not pressed:
                 pressed, typed.pushes = True, typed.pushes + 1
-                if not typed.prefix:
-                    self._keep(record.id, typed)
+                self._keep(record.id, typed)
             self.sessions.tmux.send_key(record.pane, config.retry_key)
             self.sleep(wait)
-        if typed.look(runtime, self._box(runtime, record.pane)) is not Look.GONE:
+        if self._look(record.id, typed, runtime, self._box(runtime, record.pane)) is not Look.GONE:
             if typed.pushes >= PUSH_ROUNDS:
-                logger.warning("session %s: its message in the input box cannot be sent: left to the owner", record.id)
-                self.stuck(record.id)
+                self._tell_stuck(record.id, typed)
             return False
         logger.info("session %s: its message given up on left the input box before the next one", record.id)
         self._drop(record.id, typed, verdict=True if pressed else None)  # not pressed: cleared by someone
         return True
+
+    def _tell_stuck(self, session_id: str, typed: Typed) -> None:
+        if not typed.stuck:
+            typed.stuck = True
+            logger.warning("session %s: its message in the input box cannot be sent: left to the owner", session_id)
+            self.stuck(session_id)
 
     # --- the owner's Send ------------------------------------------------------------------------------------
 
@@ -345,7 +362,7 @@ class SubmitChecks:
         if self.monitor.guarded(record):
             self._drop(session_id, typed, verdict=None)
             raise Conflict(note_of(self.sessions.live_of(session_id)))
-        look = typed.look(runtime, box) if runtime is not None else Look.GONE
+        look = self._look(session_id, typed, runtime, box) if runtime is not None else Look.GONE
         if look is Look.NO_BOX:
             raise Conflict(COVERED)
         if config is None or look is not Look.HELD:
@@ -381,8 +398,16 @@ class SubmitChecks:
         captured = self.sessions.tmux.capture_box(pane)
         return runtime.typed_text(*captured) if captured is not None else None
 
+    def _look(self, session_id: str, typed: Typed, runtime: Runtime, box: str | None) -> Look:
+        """Blocking. What the box shows of it (`Typed.look`); what that taught of it is kept at once."""
+        before = typed.token, typed.known
+        look = typed.look(runtime, box)
+        if (typed.token, typed.known) != before:
+            self._keep(session_id, typed)
+        return look
+
     def _keep(self, session_id: str, typed: Typed) -> None:
-        if self.store is not None:
+        if self.store is not None and not typed.prefix:  # with files its token needs their paths, which are not kept
             self.store.save(typed.stored(session_id))
 
     def _forget(self, session_id: str) -> None:

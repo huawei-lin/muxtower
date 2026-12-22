@@ -53,28 +53,34 @@ class TerminalService:
         """`push`: a message muxtower typed there before and gave up on is sent first (`SubmitChecks.push`): for what
         agents and muxtower type. Never for the owner's own, who sees it waiting and decides."""
         record = self.sessions.record(session_id)
-        checked = False
+        checked = pasted = False
+        text = ""
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None and body.dialog_rule is None:
             self._box_empty(record, push)
+        if body.text is not None:
             text = self._words(record, body, bool(files))
-            if body.enter:  # known as muxtower's own before a key of it goes in, whatever fails on the way
-                pasted = _is_pasted(text)
+            pasted = _is_pasted(text)
+            if body.enter and body.dialog_rule is None:
+                # Known as muxtower's own before a key of it goes in, whatever fails on the way.
                 checked = self.submits.expect(
                     session_id, record.pane, self.sessions.runtime_of(record), text, len(body.images), files, pasted
                 )
         try:
-            self._type(record, body, files, checked)
+            self._type(record, body, files, text, pasted, checked)
         except Exception:
-            if checked:
-                self.submits.failed(session_id, self.sessions.runtime_of(record))
-            raise
+            if not checked or not self.submits.failed(session_id, self.sessions.runtime_of(record)):
+                raise
+            # In the box though tmux failed: raising would have it typed again, once this one went.
+            logger.warning("session %s: typing failed, yet its message is in the input box", session_id)
         if checked:
             self.submits.pressed(session_id)
         self.monitor.wake()  # what was typed shows at once, not at the next tick
 
-    def _type(self, record: SessionRecord, body: SendInput, files: list[Path], checked: bool) -> None:
-        """The keys and pastes of one send. `checked`: it is looked after (`SubmitChecks`)."""
+    def _type(self, record: SessionRecord, body: SendInput, files: list[Path], text: str, pasted: bool,
+              checked: bool) -> None:  # fmt: skip
+        """The keys and pastes of one send. `text`: its words, `pasted` or typed. `checked`: it is looked after
+        (`SubmitChecks`)."""
         tmux = self.sessions.tmux
         for image in body.images:  # each becomes [Image #n] in the prompt, ahead of the words
             tmux.paste(record.pane, str(self.images.save(image)))
@@ -84,8 +90,6 @@ class TerminalService:
             time.sleep(PASTE_SECONDS)
         if body.text is not None:
             runtime = self.sessions.runtime_of(record)
-            text = self._words(record, body, bool(files))
-            pasted = _is_pasted(text)
             if pasted:
                 tmux.paste(record.pane, text)
             elif text:
