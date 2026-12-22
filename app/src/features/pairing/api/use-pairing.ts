@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
-import { issuedCode } from '@/lib/api/pair-code'
+import { codesLimited, issuedCode } from '@/lib/api/pair-code'
 import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { PairTarget } from '../pair-link'
 import { pairAddress } from '@/lib/reach'
@@ -46,20 +46,25 @@ export function useClaim() {
   })
 }
 
-/** Fresh one-time codes for every paired daemon, to hand to another device. */
+/** Fresh one-time codes for every paired daemon, to hand to another device; `limited`: those that give none for now
+ *  (too many asked for), each with its wait. */
 export function useShareCodes() {
   const daemons = usePairedDaemons()
   return useMutation({
     mutationFn: async () => {
+      const own = daemons.filter((d) => !d.via)
       const results = await Promise.allSettled(
-        daemons
-          .filter((d) => !d.via)
-          .map(async (d) => {
-            const code = issuedCode(unwrap(await createDaemonClient(d).POST('/v1/pair/codes')))
-            return { url: d.url, code: code.code, name: d.name, expiresAt: code.expires_at }
-          }),
+        own.map(async (d) => {
+          const code = issuedCode(unwrap(await createDaemonClient(d).POST('/v1/pair/codes')))
+          return { url: d.url, code: code.code, name: d.name, expiresAt: code.expires_at }
+        }),
       )
-      return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+      const codes = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+      const limited = results.flatMap((r, i) => {
+        const why = r.status === 'rejected' ? codesLimited(r.reason) : null
+        return why ? [`${own[i]!.name}: ${why}`] : []
+      })
+      return { codes, limited }
     },
   })
 }

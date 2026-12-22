@@ -1,6 +1,6 @@
 import { hashKey, queryOptions, useMutation, useQueries, type QueryClient } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
-import { issuedCode } from '@/lib/api/pair-code'
+import { codesLimited, issuedCode } from '@/lib/api/pair-code'
 import type { PairRequestTarget, PairRequestView } from '@/lib/api/types'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
@@ -84,7 +84,8 @@ export interface Allowed {
   view: PairRequestView
   /** Every daemon the new device was given a code for (the host first). */
   paired: string[]
-  /** Own daemons that gave no code (unreachable, refused): the new device is not paired with them. */
+  /** Own daemons that gave no code (unreachable, refused; with the wait where too many were asked for): the new
+   *  device is not paired with them. */
   missed: string[]
 }
 
@@ -102,7 +103,12 @@ export function useAllowRequest() {
         }),
       )
       const targets = codes.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []))
-      const missed = others.filter((_, i) => codes[i]!.status === 'rejected').map((d) => d.name)
+      const missed = others.flatMap((d, i) => {
+        const code = codes[i]!
+        if (code.status === 'fulfilled') return []
+        const why = codesLimited(code.reason)
+        return [why ? `${d.name} (${why})` : d.name]
+      })
       const view = unwrap(await createDaemonClient(host).POST('/v1/pair/requests/allow', { body: { id, targets } }))
       return { view, paired: [host.name, ...targets.map((t) => t.name ?? t.url ?? '')], missed }
     },

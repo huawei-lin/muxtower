@@ -99,6 +99,17 @@ it('a scanned QR: asks each own daemon with its own token (never the QR address)
   expect(done).toHaveBeenCalled()
 })
 
+it('a daemon that gives no code for now is left out and named with its wait; the others are still allowed', async () => {
+  daemons()
+  server.use(
+    http.post(`${BUILD}/v1/pair/codes`, () => HttpResponse.json({ detail: 'too many' }, { status: 429, headers: { 'Retry-After': '43' } })),
+  )
+  render(<ApprovePage ticket={ticket} onDone={vi.fn()} />, { wrapper: wrapper() })
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+  expect(await screen.findByRole('heading', { name: 'Allowed' })).toBeVisible()
+  expect(screen.getByText(/build-box \(too many pairing codes asked for; try again in 43 s\) gave no code/)).toBeVisible()
+})
+
 it('Deny tells the host and nothing is paired', async () => {
   const calls = daemons()
   render(<ApprovePage ticket={ticket} onDone={vi.fn()} />, { wrapper: wrapper() })

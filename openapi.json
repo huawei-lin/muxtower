@@ -12030,7 +12030,7 @@
     },
     "/v1/pair/codes": {
       "post": {
-        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a\ndevice's confirmation (202): the code it shows works once allowed.",
+        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a\ndevice's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429).",
         "operationId": "create_pair_code_v1_pair_codes_post",
         "responses": {
           "200": {

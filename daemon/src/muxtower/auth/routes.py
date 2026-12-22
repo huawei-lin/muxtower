@@ -63,7 +63,8 @@ def waits(request: Request, device: DeviceToken, action: CliAction, what: str, d
 @router.post("/pair/codes", response_model=PairCode, responses=ASKS)
 def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, audit: Audit) -> Any:
     """A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
-    device's confirmation (202): the code it shows works once allowed."""
+    device's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429)."""
+    pairing.take_code(device.name)  # before `waits`: the command's ask makes a Todo item and a push
     code = new_code()
 
     def make() -> None:

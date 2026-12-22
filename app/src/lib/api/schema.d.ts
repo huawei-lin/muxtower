@@ -670,7 +670,7 @@ export interface paths {
         /**
          * Create Pair Code
          * @description A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
-         *     device's confirmation (202): the code it shows works once allowed.
+         *     device's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429).
          */
         post: operations["create_pair_code_v1_pair_codes_post"];
         delete?: never;

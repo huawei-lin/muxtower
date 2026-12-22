@@ -1,7 +1,14 @@
 from collections.abc import Callable
+from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
+
+from muxtower.auth import pairing
+from muxtower.auth.pairing import CODES_PER_HOUR, CODES_PER_MINUTE
+from muxtower.auth.ports import CLI_TOKEN_NAME
 
 
 def test_code_is_single_use_and_mints_own_token(client: TestClient, auth: dict[str, str]) -> None:
@@ -38,6 +45,91 @@ def test_claims_are_rate_limited(client: TestClient) -> None:
         client.post("/v1/pair/claim", json={"code": "WRONG-CODE", "device_name": "x"}).status_code for _ in range(12)
     ]
     assert codes[:10] == [401] * 10 and codes[-1] == 429
+
+
+def _rows(app: FastAPI) -> tuple[int, int]:
+    with app.state.pairing.db.connect() as conn:
+        codes = conn.execute("SELECT COUNT(*) FROM pair_codes").fetchone()[0]
+        return codes, conn.execute("SELECT COUNT(*) FROM audit_log WHERE action LIKE '%pair%code%'").fetchone()[0]
+
+
+def _refused(client: TestClient, headers: dict[str, str]) -> Response:
+    """Asks until the limit refuses: a set number of times, so a missing limit fails and never loops."""
+    answers = [client.post("/v1/pair/codes", headers=headers) for _ in range(CODES_PER_MINUTE + 1)]
+    assert answers[-1].status_code == 429
+    return answers[-1]
+
+
+def test_codes_are_rate_limited_per_token(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(pairing, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    ask = lambda headers=auth: client.post("/v1/pair/codes", headers=headers)  # noqa: E731
+    made = [ask() for _ in range(CODES_PER_MINUTE)]
+    assert [r.status_code for r in made] == [200] * CODES_PER_MINUTE
+    before = _rows(app)
+    refused = ask()
+    assert refused.status_code == 429 and 0 < int(refused.headers["Retry-After"]) <= 61
+    assert _rows(app) == before  # nothing made, nothing written
+    hour, minute = app.state.pairing._codes
+    assert len(hour.seen["phone"]) == CODES_PER_MINUTE  # what the minute refused is not counted in the hour
+    # What it was given still works, and another device has a limit of its own.
+    claimed = client.post("/v1/pair/claim", json={"code": made[0].json()["code"], "device_name": "laptop"})
+    assert ask({"Authorization": f"Bearer {claimed.json()['token']}"}).status_code == 200
+    now[0] += int(refused.headers["Retry-After"])
+    assert ask().status_code == 200
+    # A minute at a time, it still ends at the hour's limit.
+    answers = []
+    for _ in range(CODES_PER_HOUR):
+        now[0] += 61
+        answers.append(ask())
+    assert [r.status_code for r in answers].count(200) == CODES_PER_HOUR - CODES_PER_MINUTE - 1
+    assert answers[-1].status_code == 429 and int(answers[-1].headers["Retry-After"]) > 60
+    # Nor is what the hour refused counted in the minute: its last is the last one given.
+    assert minute.seen["phone"][-1] == hour.seen["phone"][-1] < now[0]
+    now[0] += int(answers[-1].headers["Retry-After"])
+    assert ask().status_code == 200
+
+
+def test_the_command_and_the_shared_token_do_not_share_a_limit(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": "shared-secret"})
+    client = TestClient(app)
+    shared = {"Authorization": "Bearer shared-secret"}
+    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
+    asked = [client.post("/v1/pair/codes", headers=cli).status_code for _ in range(CODES_PER_MINUTE + 1)]
+    assert 429 not in asked[:-1] and asked[-1] == 429
+    assert client.post("/v1/pair/codes", headers=shared).status_code == 200
+
+
+def test_the_code_an_allow_makes_is_never_refused(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
+    waiting = client.post("/v1/pair/requests", json={"device_name": "car"})
+    assert waiting.status_code in (200, 201), waiting.text
+    _refused(client, auth)
+    body = {"id": waiting.json()["id"], "targets": []}
+    allowed = client.post("/v1/pair/requests/allow", headers=auth, json=body)
+    assert allowed.status_code == 200 and allowed.json()["state"] == "allowed", allowed.text
+
+
+def test_a_refusal_says_how_long_to_wait(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
+    refused = _refused(client, auth)
+    # What `muxtower pair` prints is the answer's own words (`cli/client.py`).
+    wait = refused.headers["Retry-After"]
+    assert refused.json()["detail"] == f"too many pairing codes asked for; try again in {wait} s"
+
+
+def test_the_command_s_asks_for_a_code_are_limited_too(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
+    code = client.post("/v1/pair/codes", headers=auth).json()["code"]
+    client.post("/v1/pair/claim", json={"code": code, "device_name": "laptop"})  # from now on it waits for a device
+    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
+    answers = [client.post("/v1/pair/codes", headers=cli) for _ in range(CODES_PER_MINUTE)]
+    assert {r.status_code for r in answers} == {202}
+    before, waiting = _rows(app), len(app.state.cli_confirmations.pending())
+    assert client.post("/v1/pair/codes", headers=cli).status_code == 429
+    assert (_rows(app), len(app.state.cli_confirmations.pending())) == (before, waiting)
+    # One it asked for before is made once allowed: allowing is no ask.
+    allowed = client.post(f"/v1/confirmations/{answers[0].json()['id']}/allow", headers=auth)
+    assert allowed.json()["state"] == "allowed"
 
 
 def test_shared_mode_hands_out_the_shared_token(make_app: Callable[..., FastAPI]) -> None:

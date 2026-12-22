@@ -23,16 +23,27 @@ class Windows:
     def _left(self, at: float, now: float) -> bool:
         return now - at > self.seconds
 
+    def _open(self, key: str, now: float, what: str) -> deque[float]:
+        """The key's attempts still in the window; TooManyRequests when it is full. Under the lock."""
+        # Whole keys first: a window kept in `seen` is never left empty, and its last attempt can always be read.
+        while self.seen and self._left(next(iter(self.seen.values()))[-1], now):
+            self.seen.popitem(last=False)
+        window = self.seen.get(key) or deque()
+        while window and self._left(window[0], now):
+            window.popleft()
+        if len(window) >= self.limit:
+            wait = int(self.seconds - (now - window[0])) + 1
+            raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)
+        return window
+
+    def check(self, key: str, now: float, what: str) -> None:
+        """As `take`, but counts nothing."""
+        with self._lock:
+            self._open(key, now, what)
+
     def take(self, key: str, now: float, what: str) -> None:
         with self._lock:
-            while self.seen and self._left(next(iter(self.seen.values()))[-1], now):
-                self.seen.popitem(last=False)
-            window = self.seen.get(key) or deque()
-            while window and self._left(window[0], now):
-                window.popleft()
-            if len(window) >= self.limit:
-                wait = int(self.seconds - (now - window[0])) + 1
-                raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)
+            window = self._open(key, now, what)
             window.append(now)
             self.seen[key] = window
             self.seen.move_to_end(key)

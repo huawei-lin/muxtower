@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/client'
 import type { Daemon } from '@/lib/daemons/types'
 import { JoinPanel, MachinesPanel } from './machines'
 
-const join = vi.hoisted(() => ({ mutate: vi.fn(), data: undefined as { code: string; expires_at: string } | undefined }))
+const join = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  data: undefined as { code: string; expires_at: string } | undefined,
+  error: null as Error | null,
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ params, children, ...props }: { params: { daemonId: string; machine: string }; children?: ReactNode }) => (
     <a href={`/settings/machines/${params.daemonId}/${params.machine}`} {...props}>
@@ -43,7 +48,7 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
   }),
 }))
 vi.mock('@/features/daemons/api/use-nodes', () => ({
-  useJoinCode: () => ({ mutate: join.mutate, isPending: false, data: join.data }),
+  useJoinCode: () => ({ mutate: join.mutate, isPending: false, data: join.data, error: join.error }),
 }))
 
 const hub = { id: 'h1', name: 'nas', url: 'https://hub.example', token: 't' } as Daemon
@@ -85,4 +90,12 @@ it('makes a join code, then shows the command with it and copies it', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Copy the command' }))
   expect(writeText).toHaveBeenCalledWith(command)
   await waitFor(() => expect(screen.queryByRole('button', { name: /Make a join code/ })).toBeNull())
+})
+
+it('says why there is no join code, and how long to wait where too many were asked for', () => {
+  join.data = undefined
+  join.error = new ApiError(429, 'too many pairing codes asked for; try again in 1790 s', true, undefined, 1790)
+  render(<JoinPanel hubs={[hub]} />)
+  expect(screen.getByText('No join code: too many pairing codes asked for; try again in 30 min')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Make a join code/ })).toBeEnabled()
 })

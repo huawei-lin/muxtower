@@ -16,7 +16,8 @@ const appBase = () => new URL(import.meta.env.BASE_URL, location.origin).toStrin
 export function ShareDevicesDialog() {
   const share = useShareCodes()
   const [copied, setCopied] = useState(false)
-  const codes = share.data
+  const codes = share.data?.codes
+  const limited = share.data?.limited ?? []
   const link = codes?.length ? buildPairLink(appBase(), codes) : null
 
   return (
@@ -37,7 +38,12 @@ export function ShareDevicesDialog() {
       <DialogContent title="Add another device" description="Scan this with the other device's camera, or with Add a daemon › Scan.">
         {share.isPending ? <div className={`${look.panel} mx-auto aspect-square w-full max-w-72`} /> : null}
         {share.isError ? <Banner tone="error">{share.error.message}</Banner> : null}
-        {codes && !codes.length ? <Banner tone="warning">No paired daemon answered.</Banner> : null}
+        {codes && !codes.length && !limited.length ? <Banner tone="warning">No paired daemon answered.</Banner> : null}
+        {limited.map((why) => (
+          <Banner key={why} tone="warning">
+            {why}
+          </Banner>
+        ))}
         {link ? (
           <>
             <QrImage text={link} label="Pairing QR code" />

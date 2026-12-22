@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Check, Copy, MonitorSmartphone } from 'lucide-react'
 import { useState } from 'react'
+import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { SettingGroup } from '@/components/ui/setting-group'
@@ -9,6 +10,7 @@ import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { useJoinCode } from '@/features/daemons/api/use-nodes'
 import { countsOf, machineSessions } from '@/features/daemons/model/machine-sessions'
 import { useDaemonSessions } from '@/features/sessions/api/use-sessions'
+import { codesLimited } from '@/lib/api/pair-code'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import type { Daemon } from '@/lib/daemons/types'
 import { SETTINGS_SLIDE } from '../model/slide'
@@ -82,6 +84,7 @@ function Join({ daemon, titled }: { daemon: Daemon; titled: boolean }) {
   return (
     <section className="flex flex-col gap-2" aria-label={titled ? `Join ${daemon.name}` : undefined}>
       {titled ? <h2 className={ink.eyebrow}>{daemon.name}</h2> : null}
+      {join.error ? <Banner tone="error">No join code: {codesLimited(join.error) ?? join.error.message}</Banner> : null}
       {command ? (
         <div className={`${ink.body} ${look.panel} flex flex-col gap-1.5 p-3`}>
           <p>On that computer, with muxtower installed, run:</p>
