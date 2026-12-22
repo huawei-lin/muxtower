@@ -6,48 +6,17 @@ Linux: `ip -o addr show`, /proc/net/route, /proc/net/arp and /sys/class/net/<if>
 run it in a thread."""
 
 import ipaddress
-import logging
-import os
 import re
-import socket
-import subprocess
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Interface
-from pathlib import Path
 
 from muxtower.lan import VIRTUAL
-from muxtower.lan.networks import Network, mac_address, rfc1918
+from muxtower.lan.commands import Read, Run, ScanError, read_file, run_command
+from muxtower.lan.networks import Network, rfc1918
+from muxtower.lan.router import Lookup, Unknown, find, linux_router, mac_router
 
-logger = logging.getLogger("muxtower.lan")
-TIMEOUT = 3.0
 ARPHRD_ETHER = "1"  # /sys/class/net/<if>/type of Ethernet and Wi-Fi
-
-
-class ScanError(Exception):
-    """The interfaces could not be read: the caller fails closed."""
-
-
-Run = Callable[[list[str]], str]
-Read = Callable[[str], str]
-
-
-def run_command(argv: list[str]) -> str:
-    env = {**os.environ, "LC_ALL": "C", "LANG": "C"}
-    try:
-        return subprocess.run(  # noqa: S603 - fixed argv, never a shell
-            argv, capture_output=True, text=True, check=True, timeout=TIMEOUT, env=env
-        ).stdout
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ScanError(f"cannot run {argv[0]}: {type(exc).__name__}") from exc
-
-
-def read_file(path: str) -> str:
-    try:
-        return Path(path).read_text()
-    except OSError as exc:
-        raise ScanError(f"cannot read {path}") from exc
 
 
 @dataclass(frozen=True)
@@ -57,6 +26,7 @@ class Interface:
     addresses: tuple[IPv4Interface, ...]  # private (RFC 1918) only
     gateway: IPv4Address | None = None
     mac: str | None = None  # the gateway's
+    why: Unknown | None = None  # why the gateway's MAC address is not known
 
     @property
     def usable(self) -> bool:
@@ -122,29 +92,10 @@ def linux_gateways(route: str) -> dict[str, IPv4Address]:
     return {name: gateway for name, (_, gateway) in found.items()}
 
 
-def linux_arp(table: str) -> dict[tuple[str, str], str]:
-    """/proc/net/arp: (address, interface) → MAC address, complete entries only (flags 0x0 is incomplete)."""
-    found = {}
-    for line in table.splitlines()[1:]:
-        fields = line.split()
-        if len(fields) < 6:
-            continue
-        try:
-            complete = int(fields[2], 16) & 0x2
-        except ValueError:
-            continue
-        if complete and (mac := mac_address(fields[3])):
-            found[(fields[0], fields[5])] = mac
-    return found
-
-
 def scan_linux(run: Run = run_command, read: Read = read_file) -> Scan:
     addresses = linux_addresses(run(["ip", "-o", "addr", "show"]))
     gateways = linux_gateways(read("/proc/net/route"))
-    try:
-        arp = linux_arp(read("/proc/net/arp"))
-    except ScanError:
-        arp = {}  # no router identified: nothing opens, nothing bound closes for it
+    arp = linux_router(read)
     interfaces = []
     for name, found in addresses.items():
         try:
@@ -152,8 +103,10 @@ def scan_linux(run: Run = run_command, read: Read = read_file) -> Scan:
         except ScanError:
             ethernet = False
         gateway = gateways.get(name)
-        mac = arp.get((str(gateway), name)) if gateway else None
-        interfaces.append(Interface(name, ethernet, tuple(found), gateway, mac))
+        router = Lookup()
+        if gateway is not None:
+            router = Lookup(why=arp) if isinstance(arp, Unknown) else find(arp, gateway, name)
+        interfaces.append(Interface(name, ethernet, tuple(found), gateway, router.mac, router.why))
     return Scan(tuple(interfaces))
 
 
@@ -197,16 +150,6 @@ def mac_gateways(output: str) -> dict[str, IPv4Address]:
     return found
 
 
-def mac_arp(output: str) -> str | None:
-    """`arp -n <address>`: "? (192.168.77.1) at 2:0:5e:0:53:1 on en0 ifscope [ethernet]"; "(incomplete)" or
-    "no entry" is none."""
-    fields = output.split()
-    if "at" not in fields:
-        return None
-    index = fields.index("at")
-    return mac_address(fields[index + 1]) if index + 1 < len(fields) else None
-
-
 def scan_macos(run: Run = run_command) -> Scan:
     found = mac_interfaces(run(["/sbin/ifconfig", "-a"]))
     gateways = mac_gateways(run(["/usr/sbin/netstat", "-rn", "-f", "inet"]))
@@ -215,26 +158,10 @@ def scan_macos(run: Run = run_command) -> Scan:
         if not addresses:
             continue
         gateway = gateways.get(name)
-        mac = None
-        if gateway is not None and ethernet:
-            try:
-                mac = mac_arp(run(["/usr/sbin/arp", "-n", str(gateway)]))
-            except ScanError:
-                mac = None
-        interfaces.append(Interface(name, ethernet, tuple(addresses), gateway, mac))
+        router = mac_router(gateway, name, run) if gateway is not None and ethernet else Lookup()
+        interfaces.append(Interface(name, ethernet, tuple(addresses), gateway, router.mac, router.why))
     return Scan(tuple(interfaces))
 
 
 def scan(platform: str = sys.platform, run: Run = run_command, read: Read = read_file) -> Scan:
     return scan_macos(run) if platform == "darwin" else scan_linux(run, read)
-
-
-def probe_router(gateway: IPv4Address, source: IPv4Address) -> None:
-    """One UDP datagram to the router's discard port (9), sent from the interface's own address: the kernel
-    resolves the router's MAC address to send it, so the ARP table has it to read. Nothing answers it."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.bind((str(source), 0))
-            sock.sendto(b"", (str(gateway), 9))
-    except OSError as exc:  # the ARP table then still lacks it: the caller says the router is not identified
-        logger.debug("router probe from %s failed: %s", source, exc.strerror or exc)

@@ -13,15 +13,20 @@ import pytest
 from muxtower.cli import expose_lan, lan_view, pair
 from muxtower.cli.client import LocalDaemon
 from muxtower.config import load_settings
-from muxtower.lan.scan import Interface, Scan
+from muxtower.lan.config import read
+from muxtower.lan.identify import Ports
+from muxtower.lan.networks import Network
+from muxtower.lan.plan import plan
+from muxtower.lan.router import Unknown
+from muxtower.lan.scan import Interface, Scan, scan
 
 MAC = "02:00:5e:00:53:01"
 HOME = f"192.168.77.0/24 via 192.168.77.1 at {MAC}"
 OFFICE = "10.20.30.0/24 via 10.20.30.1 at 02:00:5e:00:53:02"
 
 
-def home(mac: str | None = MAC) -> Interface:
-    return Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.1"), mac)
+def home(mac: str | None = MAC, why: Unknown | None = None) -> Interface:
+    return Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.1"), mac, why)
 
 
 def office() -> Interface:
@@ -36,6 +41,16 @@ def tunnel() -> Interface:
     return Interface("wg0", False, (IPv4Interface("10.66.0.2/32"),), None, None)
 
 
+def scan_darwin(arp: str) -> Scan:
+    answers = {
+        "/sbin/ifconfig": "en0: flags=8863<UP> mtu 1500\n\tether 02:00:5e:00:53:20\n"
+        "\tinet 192.168.77.21 netmask 0xffffff00 broadcast 192.168.77.255\n",
+        "/usr/sbin/netstat": "default            192.168.77.168     UGScg                 en0\n",
+        "/usr/sbin/arp": arp,
+    }
+    return scan("darwin", run=lambda argv: answers[argv[0]])
+
+
 class Machine:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.tmp = tmp
@@ -46,10 +61,20 @@ class Machine:
         for module in (expose_lan, lan_view):
             monkeypatch.setattr(module, "scan", self.scan)
             monkeypatch.setattr(module, "local_name", lambda: self.name)
-        monkeypatch.setattr(expose_lan, "probe_router", lambda gw, src: self.probes.append((str(gw), str(src))))
-        monkeypatch.setattr(expose_lan.time, "sleep", lambda _: None)
+        self.now = 0.0
+        self.sent = True  # what the system says of a probe
+        monkeypatch.setattr(
+            lan_view, "router_ports", lambda: Ports(self.scan, self.probe, self.sleep, lambda: self.now)
+        )
         monkeypatch.setattr(lan_view, "_listening", lambda address, port: False)
         monkeypatch.setattr(LocalDaemon, "running", lambda _: True)
+
+    def probe(self, gateway: IPv4Address, source: IPv4Address) -> bool:
+        self.probes.append((str(gateway), str(source)))
+        return self.sent
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
 
     def scan(self) -> Scan:
         return self.scans[0] if len(self.scans) == 1 else self.scans.pop(0)
@@ -114,16 +139,79 @@ def test_a_new_network_is_approved_on_rerun_without_asking(machine: Machine, cap
     assert f"Already approved: {OFFICE}" in capsys.readouterr().out
 
 
-def test_an_unknown_router_is_probed_then_approved_or_not(machine: Machine, capsys: Any) -> None:
-    machine.scans = [Scan((home(mac=None),)), Scan((home(mac=None),)), Scan((home(),))]
+def test_an_unknown_router_is_asked_for_then_approved_and_served(machine: Machine, capsys: Any) -> None:
+    machine.file.write_text('extra_hosts = ["192.168.77.20"]\n')
+    machine.scans = [Scan((home(None, Unknown.NO_ENTRY),)), Scan((home(None, Unknown.INCOMPLETE),)), Scan((home(),))]
     assert machine.lan() == 0
     assert machine.probes == [("192.168.77.1", "192.168.77.20")] and HOME in machine.config()
-    machine.file.unlink()
-    machine.scans = [Scan((home(mac=None),))]
+    out = capsys.readouterr().out  # what is said comes from the scan that found it, not the one before
+    assert f"Approved {HOME}" in out and "192.168.77.20 is no fixed listener any more" in out
+    assert "LAN: http://build-box.local:8731" in out and "Next: muxtower pair" in out
+    assert "extra_hosts" not in machine.config()
+
+
+def test_a_router_that_never_answers_says_why_and_what_to_do(machine: Machine, capsys: Any) -> None:
+    machine.file.write_text('extra_hosts = ["192.168.77.20"]\n')
+    machine.scans = [Scan((home(None, Unknown.INCOMPLETE),))]
+    assert machine.lan() == 1
+    out = capsys.readouterr().out
+    assert (
+        "192.168.77.0/24 via 192.168.77.1: not approved, couldn't read the router's hardware address: "
+        "the router did not answer. Check that `ping 192.168.77.1` gets an answer, then run `muxtower expose lan`."
+    ) in out
+    assert "192.168.77.20 kept as a fixed listener, served as before: its network is not approved." in out
+    assert "Still served as before by a fixed listener: http://192.168.77.20:8731" in out
+    assert "nothing to serve on" not in out and "in a moment" not in out and "muxtower pair" not in out
+    assert "lan_networks" not in machine.config() and "192.168.77.20" in machine.config()
+
+
+def test_with_no_listener_at_all_a_failure_says_nothing_is_served(machine: Machine, capsys: Any) -> None:
+    machine.scans = [Scan((home(None, Unknown.TIMEOUT),))]
+    assert machine.lan() == 1
+    out = capsys.readouterr().out
+    assert "lookup timed out" in out and "nothing to serve on this network now" in out
+    assert "muxtower pair" not in out and "Plain HTTP" not in out
+
+
+def test_two_interfaces_on_one_network_need_the_router_on_one(machine: Machine, capsys: Any) -> None:
+    router = IPv4Address("192.168.77.1")
+    wired = Interface("en1", True, (IPv4Interface("192.168.77.21/24"),), router, None, Unknown.INCOMPLETE)
+    machine.scans = [Scan((wired, home()))]
     assert machine.lan() == 0
     out = capsys.readouterr().out
-    assert "Router not identified on 192.168.77.0/24 via 192.168.77.1: not approved" in out
-    assert "lan_networks" not in machine.config()
+    assert f"Approved {HOME}" in out and "not approved" not in out
+
+
+def test_a_router_outside_the_network_is_not_said_to_be_approved(machine: Machine, capsys: Any) -> None:
+    both = (IPv4Interface("192.168.77.20/24"), IPv4Interface("10.20.30.40/24"))  # two addresses, one router
+    machine.scans = [Scan((Interface("eth0", True, both, IPv4Address("192.168.77.1"), MAC),))]
+    assert machine.lan() == 0
+    out = capsys.readouterr().out
+    assert f"Approved {HOME}" in out
+    assert "10.20.30.0/24 via 192.168.77.1: not approved, its router is outside that private network." in out
+    assert read(machine.file).networks == (Network(both[0].network, IPv4Address("192.168.77.1"), MAC),)
+
+
+def test_what_expose_writes_is_what_the_daemon_matches(machine: Machine) -> None:
+    """A phone hotspot's router: not at .1, with a locally administered MAC address macOS prints short."""
+    found = scan_darwin("? (192.168.77.168) at 7a:0:5e:0:53:a on en0 ifscope [ethernet]\n")
+    machine.scans = [found]
+    assert machine.lan() == 0
+    assert "192.168.77.0/24 via 192.168.77.168 at 7a:00:5e:00:53:0a" in machine.config()
+    assert list(plan(found, read(machine.file), {"127.0.0.1"}, set()).open) == ["192.168.77.21"]
+
+
+def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machine, capsys: Any) -> None:
+    machine.scans = [Scan((home(None, Unknown.REFUSED),))]
+    machine.file.write_text('lan = "approved"\n')
+    lines = lan_view.lan_status(machine.daemon().settings)
+    assert (
+        "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not approved "
+        "(couldn't read the router's hardware address: the system refused to send to the router)"
+    ) in lines
+    machine.file.write_text(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    machine.scans = [Scan((home(None, Unknown.NO_ENTRY),)), Scan((home(),))]
+    assert any(line.endswith("(192.168.77.20): served") for line in lan_view.lan_status(machine.daemon().settings))
 
 
 def test_another_router_at_the_same_address_is_added_beside(machine: Machine, capsys: Any) -> None:
@@ -168,7 +256,7 @@ def test_fixed_listeners_move_over_only_where_lan_mode_serves_them(machine: Mach
     assert machine.lan() == 0
     out = capsys.readouterr().out
     assert "192.168.77.20 is no fixed listener any more" in out
-    assert "10.66.0.2 kept as a fixed listener: on wg0" in out
+    assert "10.66.0.2 kept as a fixed listener, served as before: on wg0" in out
     assert "10.1.1.1 kept as a fixed listener: not on this machine now" in out
     assert "fd00::1 kept as a fixed listener: IPv6 stays a fixed listener" in out
     assert "Removed the 0.0.0.0 listener" in out
@@ -235,3 +323,10 @@ def test_pair_on_an_unapproved_network(machine: Machine, capsys: Any, monkeypatc
     out = pair_out(machine, capsys, monkeypatch)
     assert "LAN is off here: 10.20.30.0/24 via 10.20.30.1 is not approved. `muxtower expose lan` approves it." in out
     assert "/pair#" not in out
+
+
+def test_pair_says_why_an_approved_network_is_off(machine: Machine, capsys: Any, monkeypatch: Any) -> None:
+    machine.lan()
+    machine.scans = [Scan((home(None, Unknown.NO_ENTRY),))]
+    out = pair_out(machine, capsys, monkeypatch)
+    assert "LAN is off here, on 192.168.77.0/24 via 192.168.77.1: couldn't read the router's hardware address" in out

@@ -12,6 +12,7 @@ from ipaddress import IPv4Address
 from muxtower.lan import ALL_IPV4
 from muxtower.lan.config import LanConfig, Mode
 from muxtower.lan.networks import Network, rfc1918
+from muxtower.lan.router import Unknown
 from muxtower.lan.scan import Scan
 
 ROUTER_CHANGED = "router changed or not identified on {network}: run `muxtower expose lan` to approve it"
@@ -25,6 +26,7 @@ class Place:
     address: str
     interface: str
     network: Network
+    why: Unknown | None = None  # why its router's MAC address is not known
 
 
 @dataclass
@@ -40,7 +42,7 @@ def places(scan: Scan) -> list[Place]:
     for interface in scan.usable():
         for address, network in interface.networks():
             if rfc1918(address) is not None:
-                found.append(Place(address, interface.name, network))
+                found.append(Place(address, interface.name, network, interface.why))
     return found
 
 

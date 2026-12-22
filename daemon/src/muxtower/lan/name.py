@@ -11,8 +11,8 @@ import re
 import socket
 import sys
 
+from muxtower.lan.commands import Run, ScanError, run_command
 from muxtower.lan.config import host_name
-from muxtower.lan.scan import Run, ScanError, run_command
 
 AVAHI = [
     "busctl", "call", "--system", "org.freedesktop.Avahi", "/", "org.freedesktop.Avahi.Server", "GetHostNameFqdn",

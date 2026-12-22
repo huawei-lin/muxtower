@@ -7,10 +7,13 @@ from pathlib import Path
 
 from muxtower.config import Settings, config_path
 from muxtower.lan import http_url
+from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
+from muxtower.lan.identify import Ports, identify
 from muxtower.lan.name import local_name
 from muxtower.lan.plan import Place, Plan, places, plan
-from muxtower.lan.scan import ScanError, scan
+from muxtower.lan.router import couldnt_read
+from muxtower.lan.scan import Scan, scan
 
 CAVEAT = (
     "Plain HTTP: no installable app or push. Tokens travel unencrypted. "
@@ -54,6 +57,15 @@ def covered(settings: Settings, extra_hosts: tuple[str, ...] | list[str]) -> set
     return {settings.host, *extra_hosts}
 
 
+def router_ports() -> Ports:
+    return Ports()
+
+
+def identified(found: Scan) -> Scan:
+    """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (a few seconds at most)."""
+    return identify(found, router_ports())
+
+
 def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
     """Raises ConfigUnreadable, ScanError."""
     config = config if config is not None else read(config_file(settings))
@@ -61,6 +73,8 @@ def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
     if config.mode is None:
         return view
     found = scan()
+    if config.mode is Mode.APPROVED:
+        found = identified(found)
     view.here = places(found)
     view.plan = plan(found, config, covered(settings, config.extra_hosts), set())
     view.name = config.name or local_name()
@@ -94,10 +108,12 @@ def lan_status(settings: Settings) -> list[str]:
     for place in view.here:
         state = (
             "served" if place.address in view.plan.open
-            else "router not identified" if place.address in unidentified
+            else "not served" if place.address in unidentified
             else "not approved" if place.address in unapproved
             else "not served"
         )  # fmt: skip
+        if place.why and state != "served":
+            state += f" ({couldnt_read(place.why)})"
         lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
     for address in sorted(view.plan.open):
         listening = "listening" if _listening(address, settings.port) else "not listening yet"

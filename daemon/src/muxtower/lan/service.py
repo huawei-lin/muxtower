@@ -18,12 +18,14 @@ from ipaddress import IPv4Address
 from pathlib import Path
 
 from muxtower.lan import ALL_IPV4
+from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, Signature, host_name, read, signature
 from muxtower.lan.live import LanServer, LiveUnavailable
 from muxtower.lan.name import local_name
 from muxtower.lan.notices import NOTIFIED_FILE, WideningNotices
 from muxtower.lan.plan import Plan, plan
-from muxtower.lan.scan import Scan, ScanError, probe_router, scan
+from muxtower.lan.router import probe_router
+from muxtower.lan.scan import Scan, scan
 
 logger = logging.getLogger("muxtower.lan")
 
@@ -38,7 +40,7 @@ class LanPorts:
 
     scan: Callable[[], Scan] = scan
     name: Callable[[], str | None] = local_name
-    probe: Callable[[IPv4Address, IPv4Address], None] = probe_router
+    probe: Callable[[IPv4Address, IPv4Address], object] = probe_router
     clock: Callable[[], float] = time.monotonic
 
 

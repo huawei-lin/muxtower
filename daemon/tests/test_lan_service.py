@@ -9,8 +9,9 @@ from typing import Any, cast
 
 import pytest
 
+from muxtower.lan.commands import ScanError
 from muxtower.lan.live import LanServer, LiveUnavailable
-from muxtower.lan.scan import Interface, Scan, ScanError
+from muxtower.lan.scan import Interface, Scan
 from muxtower.lan.service import NOTIFIED_FILE, LanPorts, LanService
 
 MAC = "02:00:5e:00:53:01"

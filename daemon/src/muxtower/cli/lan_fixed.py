@@ -45,7 +45,8 @@ def takeover(extra: tuple[str, ...], mode: Mode, found: Scan, approved: list[Net
                 reason = "its network is not approved"
         if reason:
             kept.append(entry)
-            said.append(f"{entry} kept as a fixed listener: {reason}.")
+            served = ", served as before" if interface else ""
+            said.append(f"{entry} kept as a fixed listener{served}: {reason}.")
         else:
             said.append(f"{entry} is no fixed listener any more: LAN mode serves it and follows the network.")
     return kept, said

@@ -4,15 +4,13 @@ from ipaddress import IPv4Address, IPv4Interface
 
 import pytest
 
+from muxtower.lan.commands import ScanError
 from muxtower.lan.name import avahi_name, local_name, resolved_responds
 from muxtower.lan.networks import Network, mac_address, parse_network
 from muxtower.lan.scan import (
     Interface,
-    ScanError,
     linux_addresses,
-    linux_arp,
     linux_gateways,
-    mac_arp,
     mac_gateways,
     mac_interfaces,
     scan,
@@ -75,10 +73,6 @@ def test_linux_gateways_per_interface_lowest_metric() -> None:
     assert linux_gateways(ROUTE) == {"eth0": IPv4Address("192.168.77.1"), "wlan0": IPv4Address("10.20.30.2")}
 
 
-def test_linux_arp_reads_complete_entries_only() -> None:
-    assert linux_arp(ARP) == {("192.168.77.1", "eth0"): "02:00:5e:00:53:01"}
-
-
 def test_a_linux_scan_from_its_parts() -> None:
     files = {
         "/proc/net/route": ROUTE,
@@ -104,14 +98,11 @@ def test_a_linux_scan_from_its_parts() -> None:
     assert usable["wlan0"].mac is None  # an incomplete ARP entry: not identified
 
 
-def test_mac_interfaces_routes_and_arp() -> None:
+def test_mac_interfaces_and_routes() -> None:
     found = mac_interfaces(IFCONFIG)
     assert found["en0"] == (True, [IPv4Interface("192.168.77.21/24")])
     assert found["utun3"] == (False, [IPv4Interface("10.66.0.3/32")])
     assert mac_gateways(NETSTAT) == {"en0": IPv4Address("192.168.77.1")}  # a VPN's link#22 is no router
-    assert mac_arp("? (192.168.77.1) at 2:0:5e:0:53:1 on en0 ifscope [ethernet]\n") == "02:00:5e:00:53:01"
-    assert mac_arp("? (192.168.77.1) at (incomplete) on en0 ifscope [ethernet]\n") is None
-    assert mac_arp("192.168.77.1 (192.168.77.1) -- no entry\n") is None
 
 
 def test_a_macos_scan_asks_arp_for_its_router() -> None:

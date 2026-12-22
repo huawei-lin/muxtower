@@ -7,17 +7,17 @@ no new power: nothing here goes through the API."""
 
 import argparse
 import sys
-import time
 from collections.abc import Callable
-from ipaddress import IPv4Address
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.cli.config_file import Value, write_keys
 from muxtower.cli.lan_fixed import takeover
-from muxtower.cli.lan_view import CAVEAT, NO_NAME, LanView, config_file, covered
+from muxtower.cli.lan_view import CAVEAT, NO_NAME, LanView, config_file, covered, identified
 from muxtower.config import Settings
-from muxtower.lan import ALL_IPV4
+from muxtower.lan import ALL_IPV4, http_url
+from muxtower.lan.commands import ScanError
 from muxtower.lan.config import (
     MODE_KEY,
     NAME_KEY,
@@ -28,13 +28,12 @@ from muxtower.lan.config import (
     host_name,
     read,
 )
+from muxtower.lan.identify import missing
 from muxtower.lan.name import local_name
-from muxtower.lan.networks import Network, parse_network
+from muxtower.lan.networks import Network, parse_network, rfc1918
 from muxtower.lan.plan import Place, places, plan
-from muxtower.lan.scan import ScanError, probe_router, scan
-
-PROBE_WAIT = (0.25, 0.25, 0.25, 0.25)  # up to a second for the router's MAC address to come in
-
+from muxtower.lan.router import Unknown, couldnt_read, next_step
+from muxtower.lan.scan import scan
 
 # --- expose lan ----------------------------------------------------------------------------------------------
 
@@ -53,24 +52,6 @@ def _ask_mode(here: list[Place], ask: Callable[[str], str]) -> Mode:
     print(f"  1. Only networks I approve (recommended). Approved now: {', '.join(routed) or 'none here yet'}")
     print("  2. Any private network, cafés and hotels too: anyone on them can reach muxtower")
     return Mode.PRIVATE if _ask("Choice [1]: ", ask) == "2" else Mode.APPROVED
-
-
-def _identified(place: Place) -> Network:
-    """The place's network with its router's MAC address, asking the kernel for it once if the ARP table lacks
-    it (one datagram to the router's discard port, from this interface's address)."""
-    network = place.network
-    if network.gateway is None or network.mac is not None:
-        return network
-    probe_router(network.gateway, IPv4Address(place.address))
-    for pause in PROBE_WAIT:
-        time.sleep(pause)
-        try:
-            again = next((p for p in places(scan()) if p.address == place.address), None)
-        except ScanError:
-            return network
-        if again is not None and again.network.same_place(network) and again.network.mac:
-            return again.network
-    return network
 
 
 def _off(file: Path, settings: Settings) -> int:
@@ -98,49 +79,66 @@ def _forget(file: Path, current: LanConfig, here: list[Place], changes: dict[str
     return 0
 
 
+def _no_router(network: Network, extra_cidrs: list[str], ask: Callable[[str], str] | None) -> tuple[bool, str]:
+    cidr = str(network.subnet)
+    warning = f"{cidr} has no router: it would be identified only by its address range"
+    yes = cidr in extra_cidrs or (ask is not None and _ask(f"{warning}. Approve it? [y/N] ", ask) == "y")
+    return yes, f"{warning}: not approved. `muxtower expose lan --no-router-network {cidr}` approves it."
+
+
+@dataclass
+class Approval:
+    networks: list[Network]
+    said: list[str] = field(default_factory=list)
+    unread: bool = False  # a router's MAC address could not be read: its network is not approved
+
+
 def _approve(
-    here: list[Place], approved: list[Network], extra_cidrs: list[str], interactive: bool, ask: Callable[[str], str]
-) -> tuple[list[Network], list[str]] | None:
-    said: list[str] = []
-    seen: set[tuple[object, object]] = set()
+    here: list[Place], approved: list[Network], extra_cidrs: list[str], ask: Callable[[str], str] | None
+) -> Approval | None:
+    """`ask` is None when there is nobody to ask."""
+    result = Approval(approved)
+    said = result.said
+    by_router: dict[tuple[object, object], list[Place]] = {}  # two interfaces may be on one network
     for place in here:
-        network = place.network
-        if (network.subnet, network.gateway) in seen:
-            continue
-        seen.add((network.subnet, network.gateway))
+        by_router.setdefault((place.network.subnet, place.network.gateway), []).append(place)
+    for on_it in by_router.values():
+        network = on_it[0].network
+        at = f"{network.subnet} via {network.gateway}"
         if network.gateway is None:
-            cidr = str(network.subnet)
-            warning = f"{cidr} has no router: it would be identified only by its address range"
-            yes = cidr in extra_cidrs or (interactive and _ask(f"{warning}. Approve it? [y/N] ", ask) == "y")
+            yes, refusal = _no_router(network, extra_cidrs, ask)
             if not yes:
-                said.append(f"{warning}: not approved. `muxtower expose lan --no-router-network {cidr}` approves it.")
+                said.append(refusal)
                 continue
-            entry = Network(network.subnet, None)
-        else:
-            entry = _identified(place)
-            if entry.mac is None:
-                said.append(
-                    f"Router not identified on {network.subnet} via {network.gateway}: not approved. "
-                    "Run `muxtower expose lan` again in a moment."
-                )
-                continue
-        if entry in approved:
-            said.append(f"Already approved: {entry}")
+            entries = [Network(network.subnet, None)]
+        elif rfc1918(network.gateway) is None or network.gateway not in network.subnet:
+            said.append(f"{at}: not approved, its router is outside that private network.")  # as parse_network
             continue
-        # Added beside any approval at the same address: with factory-default subnets, approving a café there
-        # must not un-approve home. `--forget` removes what is no longer wanted.
-        others = [n for n in approved if n.same_place(entry)]
-        approved = [*approved, entry]
-        said.append(f"Approved {entry}" + (f" (another router at the same address as {others[0]})" if others else ""))
+        else:
+            entries = list(dict.fromkeys(p.network for p in on_it if p.network.mac))
+        if not entries:
+            why = on_it[0].why or Unknown.NO_ENTRY
+            said.append(f"{at}: not approved, {couldnt_read(why)}. {next_step(why, network.gateway)}")
+            result.unread = True
+        for entry in entries:
+            if entry in result.networks:
+                said.append(f"Already approved: {entry}")
+                continue
+            # Added beside any approval at the same address: with factory-default subnets, approving a café there
+            # must not un-approve home. `--forget` removes what is no longer wanted.
+            others = [n for n in result.networks if n.same_place(entry)]
+            result.networks = [*result.networks, entry]
+            beside = f" (another router at the same address as {others[0]})" if others else ""
+            said.append(f"Approved {entry}{beside}")
     for cidr in extra_cidrs:
         entry_or_none = parse_network(f"{cidr} via none")
         if entry_or_none is None:
             print(f"{cidr}: not a private IPv4 network (e.g. 10.9.0.0/24)", file=sys.stderr)
             return None
-        if entry_or_none not in approved:
-            approved.append(entry_or_none)
+        if entry_or_none not in result.networks:
+            result.networks = [*result.networks, entry_or_none]
             said.append(f"Approved {entry_or_none} (no router: known only by its address range)")
-    return approved, said
+    return result
 
 
 def cmd_lan(
@@ -193,14 +191,19 @@ def cmd_lan(
         return 1
     approved = list(current.networks)
     said: list[str] = []
+    unread = False
     if mode is Mode.APPROVED:
         if not here and not args.no_router_network:
             print("No private network here (is Wi-Fi on?)", file=sys.stderr)
             return 1
-        result = _approve(here, approved, list(args.no_router_network), interactive, ask)
+        if missing(found):
+            print("Asking the router for its hardware address…", flush=True)
+            found = identified(found)  # everything below reads this scan, never the one before
+            here = places(found)
+        result = _approve(here, approved, list(args.no_router_network), ask if interactive else None)
         if result is None:
             return 1
-        approved, said = result
+        approved, said, unread = result.networks, result.said, result.unread
     kept, migrated = takeover(current.extra_hosts, mode, found, approved)
     changes |= {MODE_KEY: str(mode), NETWORKS_KEY: [str(n) for n in approved] or None}
     if kept != list(current.extra_hosts):
@@ -213,11 +216,14 @@ def cmd_lan(
     new = LanConfig(mode, tuple(approved), new_name if isinstance(new_name, str) else None, tuple(kept))
     view = LanView(new, settings.port, here, plan(found, new, covered(settings, kept), set()))
     view.name = new.name or local_name()
-    _say_served(view, daemon.running())
-    return 0
+    held = covered(settings, kept)
+    fixed = [p.address for p in here if p.address in held or ALL_IPV4 in held]
+    _say_served(view, daemon.running(), fixed, unread)
+    return 1 if unread and not view.plan.open else 0
 
 
-def _say_served(view: LanView, running: bool) -> None:
+def _say_served(view: LanView, running: bool, fixed: list[str], unread: bool) -> None:
+    """`fixed`: this machine's addresses that listeners outside LAN mode hold. `unread`: a router was not read."""
     if view.plan.open:
         urls = view.ip_urls()
         if view.name_url:
@@ -225,11 +231,16 @@ def _say_served(view: LanView, running: bool) -> None:
         else:
             print(f"LAN: {', '.join(urls)}")
             print(NO_NAME)
+    elif fixed:
+        urls = [http_url(address, view.port) for address in fixed]
+        print(f"LAN: nothing more to serve here now. Still served as before by a fixed listener: {', '.join(urls)}")
     else:
         print("LAN: nothing to serve on this network now.")
     for note in view.plan.notes:
         print(f"note: {note}")
     print("The running daemon picks this up within 5 s; no restart." if running else "It applies when muxtower runs.")
     print("Your paired devices get a notice when this widens what LAN mode serves.")
-    print(CAVEAT)
-    print("Next: muxtower pair")
+    if view.plan.open or fixed:
+        print(CAVEAT)
+    if view.plan.open or (fixed and not unread):
+        print("Next: muxtower pair")

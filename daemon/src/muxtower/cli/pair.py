@@ -21,8 +21,9 @@ from muxtower.cli.lan_view import CAVEAT, NO_NAME, LanView, lan_view
 from muxtower.config import Settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.lan import ALL_IPV4, http_url, lan_addresses, menu_addresses
+from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable
-from muxtower.lan.scan import ScanError
+from muxtower.lan.router import Unknown, couldnt_read, next_step
 
 
 def _lan_ip() -> str | None:
@@ -132,8 +133,10 @@ def _lan_off_here(view: LanView) -> list[str]:
     said = [f"note: {note}" for note in view.plan.notes]
     networks = {f"{p.network.subnet} via {p.network.gateway or 'none'}" for p in view.plan.unapproved}
     said += [f"LAN is off here: {n} is not approved. `muxtower expose lan` approves it." for n in sorted(networks)]
-    unidentified = {f"{p.network.subnet} via {p.network.gateway}" for p in view.plan.unidentified}
-    said += [f"LAN is off here: router not identified on {n}: run `muxtower expose lan`." for n in sorted(unidentified)]
+    for place in view.plan.unidentified:
+        why, gateway = place.why or Unknown.NO_ENTRY, place.network.gateway
+        at = f"{place.network.subnet} via {gateway}"
+        said.append(f"LAN is off here, on {at}: {couldnt_read(why)}. {next_step(why, gateway)}")
     return said
 
 

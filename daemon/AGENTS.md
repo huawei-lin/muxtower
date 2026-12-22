@@ -48,7 +48,8 @@ src/muxtower/
               client.py (join, reconnect), session.py (one open link), api.py (what the hub may do
               here), update.py (installing the hub's version from PyPI), store.py; protocol.py: the
               frames between them; routes.py
-  lan/        LAN mode (`muxtower expose lan`): scan.py reads this machine's networks (no new dependency), plan.py
+  lan/        LAN mode (`muxtower expose lan`): scan.py reads this machine's networks (no new dependency), router.py the router's MAC
+              address or why it is unknown, identify.py asks for one again (commands only), commands.py runs what they read, plan.py
               (pure) says which private addresses to serve, live.py adds and removes listeners on the running
               uvicorn (`LanServer`), service.py is the loop (config file read again, fails closed, widening told),
               hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only
