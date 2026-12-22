@@ -15,6 +15,11 @@ vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: (
 // The page's own chunk (~240 modules, seconds under load), loaded before the tests time it (`preloadRoute`).
 beforeAll(() => preloadRoute(Route), 60_000)
 
+/** How long the page, drawn whole, or an answer of its hub's may take to show. Each wait ends as soon as it is there;
+ *  the 1 s Testing Library gives by default is not enough on a loaded machine. Below the test's own 15 s, so what never
+ *  comes is named. */
+const SHOWN = { timeout: 10_000 }
+
 // The real page, under the ids the app's route tree gives it.
 function openSession(daemonId: string, sessionId: string) {
   const root = createRootRoute()
@@ -35,7 +40,7 @@ function openSession(daemonId: string, sessionId: string) {
 it('a session its hub no longer lists: says so and where to look, and nothing else', async () => {
   server.use(http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])))
   const { container } = openSession(addDaemon().id, 'gone')
-  expect(await screen.findByText('This session is not here any more', {}, { timeout: 10_000 })).toBeVisible()
+  expect(await screen.findByText('This session is not here any more', {}, SHOWN)).toBeVisible()
   expect(screen.getByText('It ended, or was archived.')).toBeVisible()
   expect(container.textContent).not.toContain('//')
 })
@@ -75,10 +80,10 @@ it.each([
     }),
   )
   openSession(daemonId, id)
-  await screen.findByText('Previous reply')
+  await screen.findByText('Previous reply', {}, SHOWN)
   fireEvent.change(screen.getByRole('textbox', { name: 'Message the agent' }), { target: { value: 'Try this' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  expect(await screen.findByText(/Input failed/)).toBeVisible()
+  expect(await screen.findByText(/Input failed/, {}, SHOWN)).toBeVisible()
   expect(requests).toEqual([expect.objectContaining({ text: 'Try this' })])
   if (takesText) {
     expect(requests[0]).toMatchObject({ dialog_rule: 'example-dialog' })
@@ -120,10 +125,10 @@ it('the agent’s own panel open (/config): one line with Close (Esc), no prompt
     }),
   )
   openSession(daemonId, id)
-  const strip = await screen.findByRole('button', { name: /^Settings open in the terminal.*Close \(Esc\)/ }, { timeout: 10_000 })
+  const strip = await screen.findByRole('button', { name: /^Settings open in the terminal.*Close \(Esc\)/ }, SHOWN)
   expect(screen.queryByRole('button', { name: /Deny/ })).toBeNull() // nothing asked: no prompt card
   fireEvent.click(strip)
-  await waitFor(() => expect(screen.queryByRole('button', { name: /Settings open in the terminal/ })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Settings open in the terminal/ })).toBeNull(), SHOWN)
 })
 
 it('Alt+V switches to the other view, even while typing, and back', async () => {
@@ -142,7 +147,7 @@ it('Alt+V switches to the other view, even while typing, and back', async () => 
     http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () => HttpResponse.json({ session_id: id, latest_seq: 0, items: [] })),
   )
   openSession(daemonId, id)
-  const terminal = await screen.findByRole('radio', { name: 'Terminal' }, { timeout: 10_000 })
+  const terminal = await screen.findByRole('radio', { name: 'Terminal' }, SHOWN)
   const conversation = screen.getByRole('radio', { name: 'Conversation' })
   expect(terminal).toHaveAttribute('aria-checked', 'true')
   const box = screen.getByRole('textbox', { name: 'Message the agent' })
