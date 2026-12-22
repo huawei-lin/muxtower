@@ -718,6 +718,12 @@ class Conversation(BaseModel):
         description="which of the agent's conversations the items are of, where it starts new ones (Claude Code: on "
         "/clear, a new transcript): items of another one replace all shown (their seqs are their own, from its start)",
     )
+    numbering: str | None = Field(
+        default=None,
+        description="which run of numbers the items' seqs are of, where one conversation can be numbered again (kept "
+        "in memory and rebuilt after a restart, or a long transcript read from its end): a seq means another item "
+        "under another numbering; null: its numbers never change",
+    )
 
 
 @dataclass(frozen=True)

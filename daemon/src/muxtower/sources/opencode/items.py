@@ -20,6 +20,7 @@ Permission requests and questions are the server's, not parts: the tracker adds 
 import base64
 import binascii
 from typing import Any
+from uuid import uuid4
 
 from muxtower.agent_text import truncate
 from muxtower.sessions.models import (
@@ -68,6 +69,7 @@ class OpenCodeItems:
     def __init__(self, thread: str) -> None:
         self.thread = thread  # the OpenCode session these are of (`Conversation.thread`)
         self.items: dict[int, ConversationItem] = {}
+        self.numbering = uuid4().hex[:12]  # as they come, prompts too: rebuilt, they are numbered otherwise
         self.roles: dict[str, str] = {}  # message id → user | assistant
         self.parts: dict[str, dict[str, Any]] = {}  # part id → the part, as last heard (deltas applied)
         self.inline: dict[int, list[str]] = {}  # seq → its images' base64

@@ -97,6 +97,11 @@ class Tracker(Protocol):
         """(its thread, the items after `after`, the latest seq)."""
         ...
 
+    @property
+    def numbering(self) -> str | None:
+        """Which run of numbers those seqs are of (`Conversation.numbering`)."""
+        ...
+
     def image(self, seq: int, index: int) -> str | None:
         """The base64 of an image an item shows inline."""
         ...

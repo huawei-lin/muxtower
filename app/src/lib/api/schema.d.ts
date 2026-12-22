@@ -3279,6 +3279,11 @@ export interface components {
             items: components["schemas"]["ConversationItem"][];
             /** Latest Seq */
             latest_seq: number;
+            /**
+             * Numbering
+             * @description which run of numbers the items' seqs are of, where one conversation can be numbered again (kept in memory and rebuilt after a restart, or a long transcript read from its end): a seq means another item under another numbering; null: its numbers never change
+             */
+            numbering?: string | null;
             /** Session Id */
             session_id: string;
             /**

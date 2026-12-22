@@ -373,9 +373,10 @@ class Linker:
             return None
         with linked.lock:
             thread, items, latest = linked.tracker.conversation(after, limit)
+            numbering = linked.tracker.numbering
         if thread is None:
             return None
-        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread)
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread, numbering=numbering)
 
     def image(self, session_id: str, seq: int, index: int) -> str | None:
         with self._lock:

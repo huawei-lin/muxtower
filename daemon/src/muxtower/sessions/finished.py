@@ -8,7 +8,9 @@ Only a session with neither a log nor a turn end goes by its text alone. With no
 is marked told: it is looked at again.
 
 An item's seq counts in one log only (a transcript, a Remote Control session), so what is kept names its log; in
-another one it starts again, silently unless that log holds a reply written since."""
+another one it starts again, silently unless that log holds a reply written since. One log can also be numbered again
+(`Conversation.numbering`): the place told up to is then found by when its replies were written, or, where they carry no
+time, by the replies themselves."""
 
 import hashlib
 from collections.abc import Callable
@@ -23,6 +25,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationItemKind, Session
 
 PAGE = 50  # items read at once
+ALL = 2000  # as many as any source keeps: to find the place told up to in a log numbered again
 UNFINISHED = (AgentState.BUSY, *APPROVABLE_STATES)  # at work, or its turn waits on a dialog
 
 
@@ -42,6 +45,8 @@ class Told:
     log: str | None = None  # the log `seq` and `checked` count in
     seq: int = 0  # its replies up to here are told
     checked: int = 0  # its replies up to here were looked at, told or not (an interrupted turn's are not)
+    checked_at: float | None = None  # when the last of those was written
+    last: str | None = None  # the digest of the reply at `seq`: the told one's place, while that one is awaited
     awaited: bool = False  # the log did not hold the told reply yet: it is not news when it comes
     cursor_log: str | None = None  # the log the watcher's cursor counts in
 
@@ -57,6 +62,7 @@ class Told:
             return cls(
                 reply=_text(data["reply"]), ended=_number(data["ended"]), at=_number(data["at"]),
                 log=_text(data["log"]), seq=int(data["seq"]), checked=int(data["checked"]),
+                checked_at=_number(data["checked_at"]), last=_text(data["last"]),
                 awaited=bool(data["awaited"]), cursor_log=_text(data["cursor_log"]),
             )  # fmt: skip
         except (KeyError, TypeError, ValueError, OverflowError):
@@ -112,7 +118,13 @@ def _written(at: datetime | None) -> float | None:
 
 
 def _log_id(session: Session, read: Conversation) -> str:
-    return f"thread:{read.thread}" if read.thread else f"source:{session.remote_id or session.id}"
+    base = f"thread:{read.thread}" if read.thread else f"source:{session.remote_id or session.id}"
+    return f"{base}#{read.numbering or ''}"
+
+
+def _renumbered(told: Told, log: str) -> bool:
+    """The log told from, its items numbered again since."""
+    return told.log is not None and told.log != log and told.log.rpartition("#")[0] == log.rpartition("#")[0]
 
 
 class Turns:
@@ -136,7 +148,13 @@ class Turns:
         read = self._read(session, 0, PAGE)
         if read is None:
             return None
+        if len(read.items) == PAGE and _renumbered(told, _log_id(session, read)):
+            read = self._read(session, 0, ALL)
+            if read is None:
+                return None
         log, items = _log_id(session, read), {i.seq: i for i in read.items}
+        if not read.items and _renumbered(told, log):
+            return None  # not read back yet after the restart
         after = told.seq
         while log == told.log and len(read.items) == PAGE and after < min(items) - 1:
             more = self._read(session, after, PAGE)
@@ -189,7 +207,9 @@ class Turns:
             self._tell(mark, log, text, ended)
             mark.looked = going_by
             return self._moved(mark, "finished", (log.id, log.latest) if log else None, text)
-        mark.held = reply != mark.told.reply or (log is None and mark.told.log is not None)
+        # A reply whose turn end was told is waited for no more: the log told of a later one.
+        waited = reply != mark.told.reply and (ended is None or ended != mark.told.ended)
+        mark.held = waited or (log is None and mark.told.log is not None)
         mark.looked = None if mark.held else going_by
         return None
 
@@ -201,27 +221,42 @@ class Turns:
             return text
         if log is None:
             return text if ended is None and told.log is None and reply != told.reply else None
-        if log.id != told.log:
+        same = log.id == told.log or _renumbered(told, log.id)
+        if not same:
             # The reply told is in both logs, written at about the same time.
             new = [r for r in new if r.digest != told.reply]
-        if new and (reply != told.reply or any(r.digest == reply for r in new)):
+        if any(r.digest == reply for r in new):
             return text
-        if log.id == told.log and new and new[-1].seq > told.checked and (new[-1].at or self.started) < self.started:
+        # Another text can be a new reply the log words otherwise; not one whose turn end was told, or the log's own
+        # from before.
+        if new and reply != told.reply and ended is None and all(r.digest != reply for r in log.replies):
+            return text
+        if same and new and self._missed(told, log, new[-1]):
             return new[-1].text  # a turn that ended with the daemon down: no hook told of its reply
         self._settle(told, log, reply)
         return None
 
+    def _missed(self, told: Told, log: _Log, newest: _Reply) -> bool:
+        """Written before the daemon started, and never looked at."""
+        if newest.at is None or newest.at >= self.started:
+            return False
+        if log.id == told.log:
+            return newest.seq > told.checked
+        return told.checked_at is None or newest.at > told.checked_at
+
     def _settle(self, told: Told, log: _Log, reply: str) -> None:
         """Nothing new in it: what is known of the log, kept."""
-        newest = log.replies[-1].seq if log.replies else 0
+        newest = log.replies[-1] if log.replies else None
         if log.id != told.log:
-            told.awaited = told.reply is not None and all(r.digest != told.reply for r in log.replies)
+            absent = told.reply is not None and all(r.digest != told.reply for r in log.replies)
+            # Numbered again, the log can start after the reply told: that one does not come any more.
+            told.awaited = absent and (told.awaited or not _renumbered(told, log.id))
             if told.at is None:  # told by a version that kept no log: from here on
                 told.at, told.reply, told.awaited = self.clock().timestamp(), reply, False
-            told.log, told.seq = log.id, newest
+            told.log, told.seq, told.last = log.id, *_end(newest)
         elif told.awaited and (came := _awaited(told, log)) is not None:
-            told.seq, told.awaited = came, False
-        told.checked = newest
+            told.seq, told.last, told.awaited = came, told.reply, False
+        told.checked, told.checked_at = _end(newest)[0], newest.at if newest else None
 
     def _tell(self, mark: Mark, log: _Log | None, said: str | None, ended: float | None) -> None:
         told, reply = mark.told, digest(said)
@@ -232,10 +267,13 @@ class Turns:
             told.at = ended
         else:
             told.at = found.at if found and found.at else now
-        told.reply, told.ended, told.awaited = reply, ended, reply is not None and found is None
+        told.reply, told.awaited = reply, reply is not None and found is None
+        told.ended = told.ended if ended is None else ended
         if log is not None:
             told.log = log.id
-            told.seq = told.checked = log.replies[-1].seq if log.replies else 0
+            newest = log.replies[-1] if log.replies else None
+            told.seq, told.last = _end(newest)
+            told.checked, told.checked_at = told.seq, newest.at if newest else None
 
     def _moved(self, mark: Mark, kind: str, to: tuple[str, int] | None, said: str | None = None) -> News:
         """The news, and its cursor moved: never back in a log, and from another one's end in that one."""
@@ -261,12 +299,18 @@ def _reply(item: ConversationItem) -> _Reply:
     return _Reply(item.seq, _written(item.at), digest(item.text), item.text)
 
 
+def _end(newest: _Reply | None) -> tuple[int, str | None]:
+    return (newest.seq, newest.digest) if newest else (0, None)
+
+
 def _awaited(told: Told, log: _Log) -> int | None:
     return next((r.seq for r in log.replies if r.seq > told.seq and r.digest == told.reply), None)
 
 
 def _new(told: Told, log: _Log) -> list[_Reply]:
     """The log's replies that are not of a turn told, by their place in the log told from, else by their time."""
+    if _renumbered(told, log.id) and any(r.at is None for r in log.replies):
+        return _after_told(told, log.replies)
     since = [r for r in log.replies if told.at is not None and r.at is not None and r.at > told.at]
     if log.id != told.log:
         return since
@@ -276,3 +320,14 @@ def _new(told: Told, log: _Log) -> list[_Reply]:
     if (came := _awaited(told, log)) is not None:
         return [r for r in past if r.seq > came]
     return [r for r in past if r in since]
+
+
+def _after_told(told: Told, replies: list[_Reply]) -> list[_Reply]:
+    """Those after the last that reads as the one told; none when it cannot be found: never one told twice."""
+    if told.reply is None and told.last is None:
+        return replies  # it had said nothing
+    for known in (told.reply, told.last):
+        places = [n for n, r in enumerate(replies) if known is not None and r.digest == known]
+        if places:
+            return replies[places[-1] + 1 :]
+    return []

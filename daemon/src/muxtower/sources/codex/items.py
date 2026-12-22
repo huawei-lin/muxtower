@@ -7,6 +7,7 @@ the source adds them (`prompt`, `resolve`).
 """
 
 from typing import Any
+from uuid import uuid4
 
 from muxtower.agent_text import truncate
 from muxtower.agents.codex.prompts import Prompts
@@ -43,6 +44,7 @@ class ThreadItems:
 
     def __init__(self) -> None:
         self.items: dict[int, ConversationItem] = {}
+        self.numbering = uuid4().hex[:12]  # as they come, prompts too: rebuilt, they are numbered otherwise
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
         self._prompts = Prompts()

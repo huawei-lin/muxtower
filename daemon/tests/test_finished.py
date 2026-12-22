@@ -40,6 +40,8 @@ class World:
         self.log: str | None = "t1"  # the one read; None: it cannot be read
         self.reads = 0
         self.capable = True
+        self.numbering: str | None = None
+        self.timed = True  # whether its items say when they were written
 
     def clock(self) -> datetime:
         return self.now
@@ -77,8 +79,23 @@ class World:
         items = newer[-limit:] if after == 0 else newer[:limit]
         latest = max((i.seq for i in self.logs[self.log]), default=0)
         return Conversation(
-            session_id="w", items=items, latest_seq=latest, thread=None if self.log == "rc" else self.log
-        )
+            session_id="w", items=items, latest_seq=latest, thread=None if self.log == "rc" else self.log,
+            numbering=self.numbering,
+        )  # fmt: skip
+
+    def renumber(self, by: int, timed: bool = True) -> None:
+        """Its log as it is rebuilt after a restart: the same items, other numbers."""
+        self.numbering = f"{self.numbering}+"
+        kept = [i for i in self.logs["t1"] if i.kind != Kind.APPROVAL]
+        self.logs["t1"] = [
+            i.model_copy(update={"seq": n + by, "at": i.at if timed else None}) for n, i in enumerate(kept, 1)
+        ]
+
+    def add(self, kind: Kind, text: str, timed: bool = True) -> None:
+        """One more item, numbered on from the last."""
+        items = self.logs["t1"]
+        seq = max((i.seq for i in items), default=0) + 1
+        items.append(ConversationItem(seq=seq, at=self.now if timed else None, kind=kind, text=text))
 
 
 class Caller:
@@ -424,6 +441,113 @@ def test_a_turn_interrupted_before_the_restart_is_not_told_after_it(
     assert service.updates() == []
     world.later()
     assert concierge().updates() == []
+
+
+@pytest.mark.parametrize("timed", [True, False])
+@pytest.mark.parametrize("by", [0, 40])  # its numbers come back lower (no approvals), or higher
+@pytest.mark.parametrize("when", ["after", "during"])
+def test_a_log_numbered_again_by_a_restart_is_told_from_its_own_place(
+    concierge: Callable[[], ConciergeService], world: World, by: int, timed: bool, when: str
+) -> None:
+    world.numbering = "a"
+    for text in ("zero", "one"):
+        world.add(Kind.PROMPT, "x", timed)
+        for _ in range(4):
+            world.add(Kind.APPROVAL, "ls", timed)
+        world.add(Kind.REPLY, text, timed)
+        world.text = text
+        if text == "zero":
+            service = concierge()
+            service.watch("w")
+            world.later()
+    assert len(service.updates()) == 1 and service.state.cursors["w"] == 12
+
+    def turn(text: str) -> None:
+        world.later()
+        world.add(Kind.PROMPT, "x", timed)
+        world.add(Kind.REPLY, text, timed)
+        world.text = text
+
+    world.later()
+    if when == "during":
+        turn("two")
+        world.later()
+    world.renumber(by, timed)
+    service = concierge()
+    if when == "after":
+        assert service.updates() == [] and service.updates() == []
+        turn("two")
+    [line] = service.updates()
+    latest = world.logs["t1"][-1].seq
+    assert '"two"' in line and service.state.cursors["w"] == latest
+    assert service.updates() == [] and concierge().updates() == []
+    turn("three")
+    [line] = service.updates()
+    assert '"three"' in line and f"after={latest})" in line
+
+
+def test_a_log_not_read_back_yet_is_waited_for(concierge: Callable[[], ConciergeService], world: World) -> None:
+    world.numbering = "a"
+    world.add(Kind.REPLY, "one", False)
+    world.text = "one"
+    concierge().watch("w")
+    kept, world.logs["t1"], world.numbering = world.logs["t1"], [], "b"
+    service = concierge()
+    assert service.updates() == []
+    world.logs["t1"] = kept
+    assert service.updates() == []
+    world.add(Kind.REPLY, "two", False)
+    world.text = "two"
+    assert len(service.updates()) == 1
+
+
+def test_the_place_is_found_far_back_in_a_log_numbered_again(
+    concierge: Callable[[], ConciergeService], world: World
+) -> None:
+    world.numbering = "a"
+    world.add(Kind.REPLY, "one", False)
+    world.text = "one"
+    concierge().watch("w")
+    world.add(Kind.REPLY, "two", False)
+    for _ in range(PAGE * 3):
+        world.add(Kind.TOOL, "ls", False)
+    world.text = "two"
+    world.renumber(7, False)
+    service = concierge()
+    assert len(service.updates()) == 1 and service.updates() == []
+
+
+@pytest.mark.parametrize("kept_end", [True, False])
+def test_an_old_reply_is_not_told_again_by_a_later_turn_s_words(
+    concierge: Callable[[], ConciergeService], world: World, kept_end: bool
+) -> None:
+    world.item(Kind.REPLY, "zero")
+    world.stop("zero")
+    service = concierge()
+    service.watch("w")
+    world.later()
+    world.item(Kind.REPLY, "one")
+    world.stop("one")
+    assert len(service.updates()) == 1
+    world.later()
+    world.item(Kind.REPLY, "two")  # ended with the daemon down
+    world.later()
+    service = concierge()
+    if not kept_end:
+        world.turn = None
+    [line] = service.updates()
+    assert '"two"' in line
+    world.later()
+    world.item(Kind.REPLY, "Reading the files first")  # then interrupted: no Stop
+    assert service.updates() == [] and service.updates() == []
+    if kept_end:
+        reads = world.reads
+        assert service.updates() == [] and world.reads == reads  # nor looked at again and again
+    world.later()
+    world.item(Kind.REPLY, "three")
+    world.stop("three")
+    [line] = service.updates()
+    assert '"three"' in line
 
 
 def test_a_store_of_the_version_before_tells_nothing_by_itself(

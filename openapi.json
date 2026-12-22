@@ -1314,6 +1314,18 @@
             "title": "Latest Seq",
             "type": "integer"
           },
+          "numbering": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which run of numbers the items' seqs are of, where one conversation can be numbered again (kept in memory and rebuilt after a restart, or a long transcript read from its end): a seq means another item under another numbering; null: its numbers never change",
+            "title": "Numbering"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
