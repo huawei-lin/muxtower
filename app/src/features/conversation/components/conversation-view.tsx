@@ -133,7 +133,10 @@ export function ConversationView({
   }, [openKeys, forced, groupPrefix])
   const entries = useMemo(() => conversationEntries(shown, marks, pending, !!earlier, isOpen), [shown, marks, pending, earlier, isOpen])
   // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
-  const { release, holding } = useHoldSelection(scroller)
+  const { release, holding } = useHoldSelection(
+    scroller,
+    useCallback(() => list.current?.stay(), []),
+  )
   // What the reader opened (tool runs, long prompts), by row: a row drawn again opens as it was left.
   const opened = useRef(new Set<string>())
   const toggle = useCallback((key: string, open: boolean) => void (open ? opened.current.add(key) : opened.current.delete(key)), [])

@@ -47,6 +47,38 @@ function select(log: Locator, from: number) {
   }, from)
 }
 
+/** Selects the first word of the first, middle or last paragraph wholly in view, as `select` does the last. */
+function selectAt(log: Locator, which: 'first' | 'middle' | 'last') {
+  return log.evaluate((el, which) => {
+    const box = el.getBoundingClientRect()
+    const shown = [...el.querySelectorAll('p')].filter((p) => {
+      const r = p.getBoundingClientRect()
+      return r.top >= box.top && r.bottom <= box.bottom - 4 && (p.textContent ?? '').trim().length > 12
+    })
+    const p = shown[{ first: 0, middle: Math.floor(shown.length / 2), last: shown.length - 1 }[which]]!
+    p.dataset.picked = ''
+    const text = [...p.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim().length > 4)!
+    document.getSelection()!.setBaseAndExtent(text, 0, text, 4)
+    return document.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom - p.getBoundingClientRect().top
+  }, which)
+}
+
+/** Once the log has not moved for 20 frames: what follows a resize (the hold, then the rows' own layout) is done. */
+const settled = (log: Locator) =>
+  log.evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        let [top, height, still] = [el.scrollTop, el.clientHeight, 0]
+        const look = () => {
+          still = el.scrollTop === top && el.clientHeight === height ? still + 1 : 0
+          ;[top, height] = [el.scrollTop, el.clientHeight]
+          if (still >= 20) done()
+          else requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+  )
+
 /** Whether the selected word (`word`: its bottom below its paragraph's top) is inside the log's box. */
 async function inView(log: Locator, word: number) {
   const [p, l] = [(await log.page().locator('[data-picked]').boundingBox())!, (await log.boundingBox())!]
@@ -88,10 +120,69 @@ for (const played of SCENES)
       await expect.poll(() => inView(log, word)).toBe(true)
       await page.context().close()
     })
+
+    for (const which of ['first', 'middle', 'last'] as const)
+      test(`phone: the ${which} text on the screen is in view though the keyboard comes up 2.5 s after Reply`, async ({ browser }) => {
+        const { page, log } = await conversation(browser, KEYBOARD_DOWN)
+        const word = await selectAt(log, which)
+        await expect(page.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+
+        await page.getByRole('button', { name: 'Reply', exact: true }).tap()
+        await page.waitForTimeout(2500) // the slow phone played: past the 1.5 s the place is held for (`HOLD_AFTER_MS`)
+        await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+        await expect.poll(() => log.evaluate((el) => el.clientHeight)).toBeLessThan(KEYBOARD_UP)
+        await settled(log)
+        expect(await inView(log, word)).toBe(true)
+        await page.context().close()
+      })
   })
 
 // The list from the keyboard: a row is one stop (its link; nothing inside it takes the focus, its marks open
 // with it), and the ⋯ that shows beside it with a mouse the only other.
+test('desktop: a draft of more lines after Reply leaves the conversation following its end', async ({ browser }) => {
+  const page = await openDemo(browser, '?clip&long=400#/d/demo/s/plan-launch', { viewport: { width: 1280, height: 900 } })
+  const log = page.getByRole('log', { name: 'Conversation' })
+  await messageBox(page, { prompt: false }) // its page is drawn
+  await expect(log.locator('[data-seq="400"]')).toBeVisible()
+  const fromEnd = () => log.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await settled(log)
+  await selectAt(log, 'middle')
+  await page.getByRole('button', { name: 'Reply', exact: true }).click()
+  const box = page.getByRole('textbox', { name: 'Reply to this quote' })
+  await expect(box).toBeFocused()
+  await page.waitForTimeout(2500) // past the 1.5 s the place is held for (`HOLD_AFTER_MS`)
+
+  const height = await log.evaluate((el) => el.clientHeight)
+  await box.pressSequentially('One')
+  for (const line of ['Two', 'Three']) {
+    await box.press('Shift+Enter')
+    await box.pressSequentially(line)
+  }
+  await expect.poll(() => log.evaluate((el) => el.clientHeight)).toBeLessThan(height)
+  await settled(log)
+  expect(await fromEnd()).toBeLessThanOrEqual(1)
+
+  await page.evaluate(() => {
+    type Clip = { play(id: string, steps: object[]): void }
+    const item = {
+      seq: 401,
+      kind: 'reply',
+      text: 'The launch page is up.',
+      at: new Date().toISOString(),
+      actions: [],
+      images: [],
+      media: [],
+    }
+    ;(window as unknown as { muxtowerClip: Clip }).muxtowerClip.play('plan-launch', [{ after: 0, items: [item] }])
+  })
+  await expect(log.locator('[data-seq="401"]')).toBeInViewport()
+  await settled(log)
+  expect(await fromEnd()).toBeLessThanOrEqual(1)
+  await expect(page.getByRole('button', { name: 'New messages' })).toHaveCount(0)
+  await page.context().close()
+})
+
 test('desktop: Tab stops once on each row link, never inside it', async ({ browser }) => {
   const page = await openDemo(browser, '', { viewport: { width: 1280, height: 900 } })
   await expect(page.locator('a[data-row-link]').first()).toBeVisible()

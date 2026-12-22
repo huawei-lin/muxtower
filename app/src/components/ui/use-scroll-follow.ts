@@ -68,6 +68,12 @@ export function useScrollFollow(
   const stopFollowing = useCallback(() => {
     distanceFromEnd.current = Infinity
   }, [])
+  /** The reader is where the scroller is now, though it did not move: a box that got smaller leaves its end below. */
+  const stay = useCallback((el: HTMLElement) => {
+    const now = placeOf(el)
+    seen.current = now
+    distanceFromEnd.current = now.end - now.top
+  }, [])
   const nearEnd = useCallback((gap: number) => gap <= PINNED_SLACK || gap < endSlack, [endSlack])
   const followEnd = useCallback(
     (el: HTMLElement, reason: 'layout' | 'content', beforeScroll?: () => void) => {
@@ -95,5 +101,5 @@ export function useScrollFollow(
     return () => el.removeEventListener('scroll', scrolled, { capture: true })
   }, [scroller, onReachEnd, look, nearEnd])
 
-  return { pinned, stopFollowing, followEnd, scrollToEnd, unreported, acknowledge }
+  return { pinned, stopFollowing, stay, followEnd, scrollToEnd, unreported, acknowledge }
 }

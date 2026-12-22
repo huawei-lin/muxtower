@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_AFTER_MS, useHoldSelection } from './use-hold-selection'
@@ -25,9 +25,11 @@ class FakeResizeObserver {
   }
 }
 
+const late = vi.fn()
+
 function Scroller() {
   const ref = useRef<HTMLDivElement>(null)
-  useHoldSelection(ref)
+  useHoldSelection(ref, late)
   return (
     <div ref={ref} data-testid="scroller">
       <p>The usage endpoint already returns daily totals.</p>
@@ -83,9 +85,10 @@ function setup() {
 }
 
 beforeEach(() => {
-  Object.assign(g, { height: 300, scrollTop: 0 })
+  Object.assign(g, { height: 300, text: 900, scrollTop: 0 })
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
   now = 0
+  late.mockClear()
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   viewport = Object.assign(new EventTarget(), { height: 600, offsetTop: 0 })
   Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
@@ -135,6 +138,148 @@ describe('useHoldSelection', () => {
 
     expect(s.at() + 20).toBeLessThanOrEqual(g.top + g.height) // its bottom inside the smaller box
     expect(s.at()).toBe(g.top + g.height - 20)
+  })
+
+  it('brings it into view however late the keyboard comes up', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(360)
+    s.select()
+    s.unselect()
+    now += 10 * HOLD_AFTER_MS
+    document.dispatchEvent(new Event('selectionchange')) // the message box's own, as it takes the focus
+
+    s.keyboard(true)
+
+    expect(s.at()).toBe(g.top + g.height - 20)
+  })
+
+  it('leaves a late keyboard alone once the reader has scrolled', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(360)
+    s.select()
+    s.unselect()
+    now += HOLD_AFTER_MS + 1
+    s.scrollTo(300)
+
+    s.keyboard(true)
+
+    expect(g.scrollTop).toBe(300)
+  })
+
+  it('leaves a late keyboard alone once the reader has pressed elsewhere, but not in the field they write in', () => {
+    const field = document.body.appendChild(document.createElement('textarea'))
+    for (const [target, brought] of [
+      [field, true],
+      [document.body, false],
+    ] as const) {
+      Object.assign(g, { height: 300 + KEYBOARD, scrollTop: 0 })
+      const s = setup()
+      s.scrollTo(360)
+      s.select()
+      s.unselect()
+      field.focus()
+      target.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      now += HOLD_AFTER_MS + 1
+
+      s.keyboard(true)
+
+      expect(s.at()).toBe(brought ? g.top + g.height - 20 : 590)
+      cleanup()
+    }
+    field.remove()
+  })
+
+  it('leaves a late keyboard alone when the reader scrolled by wheel while the place was still held', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(360)
+    s.select()
+    s.unselect()
+    s.el.dispatchEvent(new Event('wheel', { bubbles: true }))
+    s.scrollTo(300)
+    now += HOLD_AFTER_MS + 1
+
+    s.keyboard(true)
+
+    expect(g.scrollTop).toBe(300)
+  })
+
+  it('says so when it held the place late, even where that needed no scroll; not within the time it holds', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(360)
+    g.text = 380 // high on the screen: in view with the keyboard up too
+    s.select()
+    s.unselect()
+    now += HOLD_AFTER_MS + 1
+    s.keyboard(true)
+    expect(g.scrollTop).toBe(360)
+    expect(late).toHaveBeenCalled()
+
+    late.mockClear()
+    s.keyboard(false)
+    s.select()
+    s.unselect()
+    s.keyboard(true)
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it('still knows the place when the view went back to its end by itself; not when the reader took it there', () => {
+    g.height += KEYBOARD
+    g.text = 500
+    const s = setup()
+    const late = (scroll: () => void) => {
+      s.scrollTo(300)
+      s.select()
+      s.unselect()
+      now += HOLD_AFTER_MS + 1
+      scroll()
+      s.keyboard(true)
+      const at = g.scrollTop
+      s.keyboard(false)
+      return at
+    }
+    expect(late(() => s.scrollTo(360))).toBe(300) // the end: followed
+    expect(
+      late(() => {
+        s.el.dispatchEvent(new Event('wheel', { bubbles: true }))
+        s.scrollTo(360)
+      }),
+    ).toBe(360)
+  })
+
+  it('takes the box alone getting smaller late (a draft of more lines) for no keyboard', () => {
+    const s = setup()
+    s.scrollTo(700) // the end
+    s.select()
+    s.unselect()
+    now += HOLD_AFTER_MS + 1
+
+    g.height -= 40
+    act(() => {
+      for (const cb of observers) cb()
+    })
+
+    expect(g.scrollTop).toBe(700)
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it('forgets the place once the box has grown again', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(300)
+    s.select()
+    s.unselect()
+    now += HOLD_AFTER_MS + 1
+    g.height -= KEYBOARD // no keyboard: a smaller box, which then grows, and shrinks again
+    g.height += KEYBOARD + 10
+    act(() => observers.forEach((cb) => cb()))
+
+    s.keyboard(true)
+
+    expect(g.scrollTop).toBe(300)
   })
 
   it('leaves a resize alone when nothing is selected', () => {

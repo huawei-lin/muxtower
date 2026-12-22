@@ -45,6 +45,8 @@ export interface VirtualRowsHandle {
   scrollToIndex: (index: number, align?: Align) => void
   followEnd: (beforeScroll?: () => void) => boolean
   scrollToEnd: () => void
+  /** The view stays where it is after its box got smaller, though it was at the end. */
+  stay: () => void
 }
 
 /**
@@ -88,7 +90,7 @@ export function VirtualRows({
   handle?: Ref<VirtualRowsHandle>
 }) {
   const selected = useSelectedRows(scroller)
-  const { pinned, stopFollowing, followEnd, scrollToEnd, unreported, acknowledge } = useScrollFollow(scroller, {
+  const { pinned, stopFollowing, stay, followEnd, scrollToEnd, unreported, acknowledge } = useScrollFollow(scroller, {
     atEnd,
     endSlack,
     follow,
@@ -300,8 +302,11 @@ export function VirtualRows({
         setJump(null)
         if (scroller.current) scrollToEnd(scroller.current)
       },
+      stay: () => {
+        if (scroller.current) stay(scroller.current)
+      },
     }),
-    [scroller, stopFollowing, followEnd, scrollToEnd, count, keyOf, jumpRows, measured, land, settled],
+    [scroller, stopFollowing, stay, followEnd, scrollToEnd, count, keyOf, jumpRows, measured, land, settled],
   )
 
   return (
