@@ -59,37 +59,16 @@ last_lines = 12
 
 [usage]
 reader = "agy-jsonl"
-context_window = 1000000
+# The window and auto-compact point its /context shows (1.6.1), for every model `agy models` lists.
+[[usage.models]]
+match = "gemini-"
+context_window = 512000
+auto_compact = 512000
 
 [[usage.models]]
-match = "gemini-4-neon"
-context_window = 1000000
-
-[[usage.models]]
-match = "gemini-4-carbon"
-context_window = 1000000
-
-[[usage.models]]
-match = "gemini-helium"
-context_window = 1000000
-
-[[usage.models]]
-match = "gemini-4-hydrogen"
-context_window = 1000000
-
-[[usage.models]]
-match = "gemini-pro-orchestrator"
-context_window = 1000000
-
-[[usage.models]]
-match = "claude-opus-5-5"
-context_window = 1000000
-auto_compact = 400000
-
-[[usage.models]]
-match = "claude-sonnet-5-5"
-context_window = 1000000
-auto_compact = 400000
+match = "claude-"
+context_window = 840000
+auto_compact = 840000
 
 [menu]
 cursor = ">"

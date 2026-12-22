@@ -974,12 +974,15 @@ def test_agy_checkpoint_compaction_and_model_window(
     watched = [watch(log, spec)]
     tokens = usage_of(store, watched)
     assert tokens.poll()
+    for model, window in (("gemini-helium-xhigh", 512_000), ("claude-sonnet-5-5-high", 840_000)):
+        assert (entry := spec.model(model)) and (entry.context_window, entry.auto_compact) == (window, window)
+    assert spec.model("some-other-model") is None
     # Checkpoint does not double-count tokens.
     assert len(store.responses("s1")) == 2
     context = tokens.context("s1")
     assert context is not None
     assert context.tokens == 30_000
-    assert context.window == 1_000_000
+    assert context.window == 512_000
     assert context.threshold == 300_000
     assert context.threshold_source == "observed"
     assert context.fresh_start_tokens == 30_000
