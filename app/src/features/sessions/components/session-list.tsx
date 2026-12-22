@@ -138,9 +138,8 @@ type Toggle = (key: string, header: HTMLButtonElement) => void
 
 const LONE = 'The only project shown here: show more (another chip, All) to move it past others'
 
-/** Whether a header's "+" and team go by the same sessions (one without them goes by none). */
-function sameStart(a: GroupNode, b: GroupNode): boolean {
-  if (!a.placeKind && !a.implies.device) return true
+/** Whether two headers hold the same sessions, which their "+" and team go by. */
+function sameSessions(a: GroupNode | SectionNode, b: GroupNode | SectionNode): boolean {
   const [x, y] = [entriesOf(a), entriesOf(b)]
   return x.length === y.length && x.every((e, i) => e.session === y[i]!.session && e.daemon.id === y[i]!.daemon.id)
 }
@@ -205,11 +204,13 @@ const GroupHeader = memo(
     a.node.implies.project === b.node.implies.project &&
     a.node.placeKind === b.node.placeKind &&
     a.node.title === b.node.title &&
-    sameStart(a.node, b.node),
+    // One without a "+" or a team goes by none.
+    ((!a.node.placeKind && !a.node.implies.device) || sameSessions(a.node, b.node)),
 )
 
 /** A device's folder: a quieter, non-sticky second level under the device's sticky header, indented when it
- *  lies inside another listed folder. Folded, it counts what it holds with the folders inside. */
+ *  lies inside another listed folder. Folded, it counts what it holds with the folders inside. Drawn again only when
+ *  what it says or offers changed, as a group's header is. */
 const SectionHeader = memo(
   function SectionHeader({ node, toggle }: { node: SectionNode; toggle: Toggle }) {
     return (
@@ -232,7 +233,8 @@ const SectionHeader = memo(
     a.toggle === b.toggle &&
     (['key', 'label', 'title', 'placeKind', 'depth', 'folded', 'foldable', 'count', 'needs'] as const).every(
       (k) => a.node[k] === b.node[k],
-    ),
+    ) &&
+    sameSessions(a.node, b.node),
 )
 
 interface Drawn {

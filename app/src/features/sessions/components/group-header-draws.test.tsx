@@ -25,6 +25,19 @@ vi.mock('./project-sort', async (original) => {
   }
 })
 
+// And a device's folder's icon each time that folder's header is.
+const folders = vi.hoisted(() => ({ drawn: 0 }))
+vi.mock('./place-icon', async (original) => {
+  const real = await original<typeof import('./place-icon')>()
+  return {
+    ...real,
+    PlaceIcon: (props: Parameters<typeof real.PlaceIcon>[0]) => {
+      folders.drawn++
+      return <real.PlaceIcon {...props} />
+    },
+  }
+})
+
 const daemon = { id: 'd1', name: 'hub', url: DAEMON_URL, token: 't' }
 const entry = (id: string, project: string, over: Partial<Session> = {}): SessionEntry => ({
   key: `d1/${id}`,
@@ -89,4 +102,39 @@ it('a header not drawn again still moves its project by the order as it is now',
   fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Move up' }))
   expect(save).toHaveBeenCalledTimes(1)
   expect(save.mock.calls[0]![0]).toEqual(['acme/api', 'acme/hidden', 'acme/web', 'acme/shop'])
+})
+
+it('a device’s folder whose session is another, as many as before, draws its header alone, and offers its + by it', async () => {
+  // A cloud session: no computer to start another on, so no "+".
+  const cloud = entry('notes-1', 'notes', { source: 'remote_control', on_host: false, machine: null })
+  const here = entry('notes-2', 'notes')
+  const other = entry('recipes-1', 'recipes')
+  const device = (notes: SessionEntry, selectedKey: string) => (
+    <SessionList
+      groups={[
+        {
+          key: 'hub',
+          label: 'hub',
+          implies: { device: true, folder: true },
+          entries: [notes, other],
+          sections: [
+            { key: '~/notes', label: '~/notes', entries: [notes] },
+            { key: '~/recipes', label: '~/recipes', entries: [other] },
+          ],
+        },
+      ]}
+      selectedKey={selectedKey}
+      foldScope="device"
+    />
+  )
+  const { rerender } = render(device(cloud, 'd1/notes-1'), { wrapper: wrapper() })
+  await screen.findByRole('button', { name: 'New session in recipes' })
+  expect(screen.queryByRole('button', { name: 'New session in notes' })).toBeNull()
+  folders.drawn = 0
+  rerender(device(cloud, 'd1/recipes-1')) // another session opened
+  expect(folders.drawn).toBe(0)
+  rerender(device(here, 'd1/recipes-1'))
+  expect(folders.drawn).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: 'New session in notes' }))
+  expect(useNewSessionRequest.getState().preset).toMatchObject({ daemonId: 'd1', node: null, cwd: '/home/me/notes' })
 })
