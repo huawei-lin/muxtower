@@ -1318,7 +1318,8 @@ class Runtime:
         return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
 
     def input_disabled(self, ansi: str) -> bool:
-        """Its input box shows, and takes no message now (`SubmitConfig.disabled`), read on a capture with colours."""
+        """Its input box shows, and takes no message now (`SubmitConfig.disabled`), read on a capture with colours. Says
+        nothing of what is in it: a draft can be drawn faint with the whole box (`typed_text`)."""
         raw = ansi.rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
         box = self._typed_of(*self._box_match(lines)) if self.submit_disabled else None
@@ -1364,8 +1365,6 @@ class Runtime:
         typed, at = matched
         if not typed.strip():
             return self._typed_below(plain, at, cursor)
-        if self._takes_none(raw[at], plain[at]):
-            return ""  # its own words: nobody typed them
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""

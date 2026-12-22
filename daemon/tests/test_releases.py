@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.sign_ins import SignIns
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.errors import InputDisabled
+from muxtower.errors import BoxTaken, InputDisabled
 from muxtower.infra.db import Database
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState as S
@@ -242,6 +242,19 @@ def test_a_command_and_the_owners_own_words_go_into_any_box(team: Team) -> None:
     with pytest.raises(InputDisabled):
         send(team.worker.id, SendInput(text="hello again", enter=True), push=True)
     assert typed(team.pane) == ["/agents", "hello"]
+
+
+def test_nothing_is_typed_onto_a_draft_dimmed_with_its_box(team: Team, auth: dict[str, str]) -> None:
+    """Another panel has the focus: the whole box is drawn faint, the owner's draft too."""
+    team.pane.screen = "• Done.\n\n\x1b[2m› half a draft\x1b[0m\n\n  status"
+    send = team.app.state.directory.send_input
+    for text, push in (("my message", False), ("/status", False), ("/status", True)):
+        with pytest.raises(BoxTaken):
+            send(team.worker.id, SendInput(text=text, enter=True), push=push)
+    team.sends("one")
+    assert team.typed() == []
+    [held] = team.client.get(f"/v1/sessions/{team.worker.id}/tasks", headers=auth).json()
+    assert held["held_reason"] == "input_disabled"
 
 
 def test_try_again_is_the_owners_alone_and_sends_one(team: Team, auth: dict[str, str]) -> None:

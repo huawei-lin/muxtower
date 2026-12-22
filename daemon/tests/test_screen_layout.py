@@ -275,7 +275,8 @@ def test_a_box_that_takes_no_message_is_known_however_it_is_laid_out(
     for how, screen in found:
         shown = screen.replace("› draft 0", disabled(form, hint, width))
         assert codex.input_disabled(shown) and not codex.composer_empty(shown), how
-        assert codex.typed_text(shown) == "", how  # nothing of the owner's is in it
+        if form != "one span":  # so drawn it can be a draft, dimmed with its box: not said to be empty
+            assert codex.typed_text(shown) == "", how
         # Said above, or typed by the owner: no.
         draft = screen.replace("draft 0", hint[: width - 2])
         for taken in (screen, screen.replace("› draft 0", f"\x1b[1m›{OFF} {HINT}"), draft):
