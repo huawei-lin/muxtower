@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueries, type QueryClient } from '@tanstack/react-query'
+import { hashKey, queryOptions, useMutation, useQueries, type QueryClient } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { issuedCode } from '@/lib/api/pair-code'
 import type { PairRequestTarget, PairRequestView } from '@/lib/api/types'
@@ -13,14 +13,16 @@ export function useOwnPairedDaemons(): Daemon[] {
   return usePairedDaemons().filter((d) => !d.via)
 }
 
-const lookupKey = (lookup: RequestLookup) => ('ticket' in lookup ? ['r', lookup.ticket.id] : ['c', shortCodeChars(lookup.shortCode)])
+/** The one key of a find: what `findRequestOptions` asks under and `forgetFind` drops. */
+const findKey = (daemonId: string, lookup: RequestLookup) =>
+  daemonKey(daemonId, 'pair-request-find', ...('ticket' in lookup ? ['r', lookup.ticket.id] : ['c', shortCodeChars(lookup.shortCode)]))
 
 /** One daemon's answer to "do you hold this request?" (`POST /v1/pair/requests/find`, this device's token, at the
  *  address this device knows it by: never the one in a QR). None (404) when it holds none so. Asked once: finds
  *  are limited per device, so never again on focus or remount. */
 export const findRequestOptions = (daemon: Daemon, lookup: RequestLookup) =>
   queryOptions({
-    queryKey: daemonKey(daemon.id, 'pair-request-find', ...lookupKey(lookup)),
+    queryKey: findKey(daemon.id, lookup),
     queryFn: async (): Promise<PairRequestView | null> => {
       const body =
         'ticket' in lookup
@@ -43,8 +45,8 @@ export const findRequestOptions = (daemon: Daemon, lookup: RequestLookup) =>
 /** Drops what every daemon answered for `lookup` (once it is decided): a later look-up asks again, never shows the
  *  request as it was. */
 export function forgetFind(client: QueryClient, lookup: RequestLookup) {
-  const wanted = JSON.stringify(['pair-request-find', ...lookupKey(lookup)])
-  client.removeQueries({ predicate: (q) => q.queryKey[0] === 'daemon' && JSON.stringify(q.queryKey.slice(2)) === wanted })
+  // Whichever daemon a query is of (the key's second part), it is this find when the whole key is the find's.
+  client.removeQueries({ predicate: (q) => hashKey(q.queryKey) === hashKey(findKey(String(q.queryKey[1]), lookup)) })
 }
 
 export interface FoundRequest {
