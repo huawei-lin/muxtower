@@ -4,7 +4,6 @@ quiet longest goes. An address is keyed by `security.windows.address_key`: one h
 
 import threading
 from collections import OrderedDict, deque
-from datetime import datetime
 
 from muxtower.errors import TooManyRequests
 
@@ -12,19 +11,19 @@ KEYS_CAP = 4096
 
 
 class Windows:
-    """Sliding windows of attempts per key. Thread-safe."""
+    """Sliding windows of attempts per key. Thread-safe. `now` is in seconds, on a clock of the caller's choice."""
 
     def __init__(self, seconds: float, limit: int, cap: int = KEYS_CAP) -> None:
         self.seconds = seconds
         self.limit = limit
         self.cap = cap
-        self.seen: OrderedDict[str, deque[datetime]] = OrderedDict()  # the key with the oldest last attempt first
+        self.seen: OrderedDict[str, deque[float]] = OrderedDict()  # the key with the oldest last attempt first
         self._lock = threading.Lock()
 
-    def _left(self, at: datetime, now: datetime) -> bool:
-        return (now - at).total_seconds() > self.seconds
+    def _left(self, at: float, now: float) -> bool:
+        return now - at > self.seconds
 
-    def take(self, key: str, now: datetime, what: str) -> None:
+    def take(self, key: str, now: float, what: str) -> None:
         with self._lock:
             while self.seen and self._left(next(iter(self.seen.values()))[-1], now):
                 self.seen.popitem(last=False)
@@ -32,7 +31,7 @@ class Windows:
             while window and self._left(window[0], now):
                 window.popleft()
             if len(window) >= self.limit:
-                wait = int(self.seconds - (now - window[0]).total_seconds()) + 1
+                wait = int(self.seconds - (now - window[0])) + 1
                 raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)
             window.append(now)
             self.seen[key] = window

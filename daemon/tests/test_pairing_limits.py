@@ -1,7 +1,5 @@
 """The pairing limiters: keyed by an address's /64, in bounded memory. Made-up addresses only."""
 
-from datetime import UTC, datetime, timedelta
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -9,7 +7,7 @@ from fastapi.testclient import TestClient
 from muxtower.auth.limits import Windows
 from muxtower.errors import TooManyRequests
 
-T0 = datetime(2026, 1, 5, 12, 0, tzinfo=UTC)
+T0 = 1000.0
 
 
 def test_wrong_codes_from_one_64_are_limited_together(app: FastAPI) -> None:
@@ -37,15 +35,25 @@ def test_windows_forget_quiet_keys_and_hold_a_cap() -> None:
     for i in range(1000):
         windows.take(f"key-{i}", T0, "tries")
     assert len(windows.seen) == 100
-    windows.take("late", T0 + timedelta(minutes=2), "tries")
+    windows.take("late", T0 + 120, "tries")
     assert list(windows.seen) == ["late"]
 
 
 def test_windows_slide() -> None:
     windows = Windows(60, 2)
     windows.take("k", T0, "tries")
-    windows.take("k", T0 + timedelta(seconds=30), "tries")
+    windows.take("k", T0 + 30, "tries")
     with pytest.raises(TooManyRequests) as refused:
-        windows.take("k", T0 + timedelta(seconds=40), "tries")
+        windows.take("k", T0 + 40, "tries")
     assert refused.value.retry_after == 21
-    windows.take("k", T0 + timedelta(seconds=61), "tries")  # the first has left
+    windows.take("k", T0 + 61, "tries")  # the first has left
+
+
+def test_a_minute_of_pairing_attempts_is_not_the_wall_clocks(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [5000.0]
+    monkeypatch.setattr("muxtower.auth.pairing.time.monotonic", lambda: now[0])
+    claim = {"code": "ABCD-EFGH", "device_name": "laptop"}
+    client = TestClient(app, client=("203.0.113.7", 50000))
+    assert [client.post("/v1/pair/claim", json=claim).status_code for _ in range(11)] == [401] * 10 + [429]
+    now[0] += 61
+    assert client.post("/v1/pair/claim", json=claim).status_code == 401

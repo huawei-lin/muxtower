@@ -3,6 +3,7 @@ own device token. Codes are stored hashed, expire quickly, and claims are rate l
 
 import hashlib
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 
 from muxtower.auth.limits import Windows
@@ -55,9 +56,9 @@ class PairingService:
 
     def redeem(self, code: str, client: str) -> str:
         """Uses the code up, for whatever joins with it (a device here, or a node: `nodes/hub.py`): who made it."""
-        at = datetime.now(UTC)
-        self._attempts.take(address_key(client), at, "pairing attempts")
-        now = at.isoformat()
+        # Monotonic: a wall clock set back would hold an address for as long.
+        self._attempts.take(address_key(client), time.monotonic(), "pairing attempts")
+        now = datetime.now(UTC).isoformat()
         with self.db.connect() as conn:
             # Single statement: two devices racing for one code cannot both win.
             used = conn.execute(
