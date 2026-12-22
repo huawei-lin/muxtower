@@ -3,10 +3,11 @@
 // as files, unless MUXTOWER_SWITCH_URL names one), as main-thread CPU time from a Chrome trace: from the task
 // that took the click's first input event to the end of the paint that showed its result (the row marked and
 // the new session's header, both; a chip marked and the list changed), every task in between counted. CPU
-// time, not wall clock, and a median of several clicks: steady on a loaded machine.
+// time, not wall clock, and several clicks: steady on a loaded machine.
 //
 // The guards (the default): a session switch in a crowded list (80 sessions), and a 400-item conversation
-// opened (the demo's "Plan the launch", grown with `?long=400`), CPU ×1, each under BUDGET_MS.
+// opened (the demo's "Plan the launch", grown with `?long=400`), CPU ×1, each within its budget (`BUDGETS`): so many
+// times what a fixed piece of work, not the app's, costs in the same browser between the clicks (`fixedWork`).
 //
 // The full table (every interaction, 28 and 80 sessions, CPU ×1 and ×4), and a cold open (a page of its own
 // loaded at "Plan the launch", 19 and 400 items, to the paint showing its header and last item; a desktop's
@@ -22,11 +23,15 @@ import { extname, join } from 'node:path'
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { callTree, interactions, load, startTrace, type Interaction, type Load } from './trace-cpu'
 
-/** The guard's budget (ms of main-thread CPU, CPU ×1, 80 sessions, median of the clicks): about twice what
- *  a switch costs now (30-33 ms on the 8-core machine it was measured on, 2026-11), under the 75-102 ms it
- *  cost while every row drew again on each navigation. A shared machine's load can raise CPU time itself
- *  (cores shared with other work), so the margin is not tighter. */
-const BUDGET_MS = 65
+/** The guards' budgets: a click's main-thread CPU to its paint, over that of `fixedWork` clicked in turn with it
+ *  (the cheapest click of each: other work on the machine only ever adds to one, and a median still moved by a third
+ *  with it). CPU time in ms is the machine's as much as the app's: the same build's switch cost 27 to 60 ms on GitHub's
+ *  runners within two days (2026-12), and other work on a machine's cores raises it, so a budget in ms was too tight for
+ *  a slow machine and too loose for a fast one (a switch 45% dearer passed the 65 ms there was). Both clicks slow down
+ *  alike, so the ratio is the app's. Measured (2026-12, 8 cores), as a guard
+ *  ends: with the CPU slowed 1.5 times or four busy processes beside it, a switch 2.1-2.5 and the long conversation
+ *  2.9-3.1 (10 of 10 passed); with the app alone 30% dearer, 2.8-3.0 and 3.3-3.6 (8 of 8 failed). */
+const BUDGETS = { sessionSwitch: 2.5, longConversation: 3.1 }
 
 /** A cold open's budgets (a phone's screen, CPU ×4, median of the opens), from main-thread CPU in a trace.
  *  The guard is its longest task, what holds a phone's page still. Measured (2026-12), longest task / CPU to
@@ -46,6 +51,8 @@ const PROFILE = !!process.env.MUXTOWER_SWITCH_PROFILE
 const SIZES = (process.env.MUXTOWER_SWITCH_SESSIONS ?? (REPORT ? '0,80' : '80')).split(',').map(Number)
 const CPUS = (process.env.MUXTOWER_SWITCH_CPU ?? (REPORT ? '1,4' : '1')).split(',').map(Number)
 const CLICKS = Number(process.env.MUXTOWER_SWITCH_CLICKS ?? 9)
+/** How many times a guard over its budget clicks on. */
+const ROUNDS = 3
 /** Conversation sizes a cold open is reported at (0: the demo's own 19 items). */
 const COLD_LONG = (process.env.MUXTOWER_SWITCH_COLD_LONG ?? '0,400').split(',').map(Number)
 
@@ -408,6 +415,77 @@ const conversationOpen: Kind = {
   },
 }
 
+/** The guards' measure of the machine: a click that does a fixed piece of work of the kinds a render is made of (objects
+ *  made, looked up and sorted, elements made, styled and laid out), none of it the app's. Never change it without
+ *  measuring `BUDGETS` again. */
+const fixedWork: Kind = {
+  name: 'fixed work',
+  step: async (page, i) => ({
+    act: () => page.locator('button').click(),
+    conditions: [{ sel: `#out[data-done="${i + 1}"]` }],
+  }),
+}
+
+async function fixedWorkPage(browser: Browser): Promise<Page> {
+  const page = await (await browser.newContext()).newPage()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(installResultWatch)
+  await page.goto('about:blank')
+  await page.setContent('<style>li{display:flex;padding:4px;border:1px solid}</style><button>Go</button><ul id="out"></ul>')
+  await page.evaluate(() => {
+    const out = document.querySelector<HTMLElement>('#out')!
+    let done = 0
+    document.querySelector('button')!.addEventListener('click', () => {
+      let rows: { id: string; at: number; props: Record<string, number> }[] = []
+      for (let round = 0; round < 12; round++) {
+        rows = Array.from({ length: 2000 }, (_, i) => ({ id: `row-${(i * 7919) % 2000}`, at: (i * 104729) % 1009, props: { i, round } }))
+        const byId = new Map(rows.map((r) => [r.id, r]))
+        rows = rows
+          .map((r) => ({ ...r, props: { ...r.props, ...byId.get(r.id)!.props } }))
+          .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+      }
+      out.replaceChildren(
+        ...rows.slice(0, 300).map((r) => {
+          const li = document.createElement('li')
+          li.className = `at-${r.at}`
+          li.append(Object.assign(document.createElement('b'), { textContent: r.id }), ` ${r.at}`)
+          return li
+        }),
+      )
+      out.dataset.height = String(out.offsetHeight)
+      out.dataset.done = String(++done)
+    })
+  })
+  return page
+}
+
+/** A guard: `kind` on the app's page and `fixedWork` on its own, clicked in turn, so the machine's load is alike for
+ *  both; the ratio of their cheapest clicks within `budget`. Over it, more
+ *  clicks are added, up to `ROUNDS` times: what the machine added to them all is then left behind, a dearer app is not. */
+async function guard(browser: Browser, page: Page, sessions: number, kind: Kind, budget: number) {
+  const beside = await fixedWorkPage(browser)
+  const [app, fixed] = [kind, fixedWork].map((k): Measured => ({ name: k.name, runs: [], eventTiming: [], order: [] })) as [
+    Measured,
+    Measured,
+  ]
+  const shown = (m: Measured) => m.runs.filter((r) => !r.missing)
+  const cheapest = (m: Measured) => Math.min(...shown(m).map((r) => r.toPaint))
+  let ratio = Infinity
+  for (let round = 1; round <= ROUNDS && ratio >= budget; round++) {
+    for (let i = (round - 1) * CLICKS; i < round * CLICKS; i++) {
+      await once(page, kind, i, app, new Map())
+      await once(beside, fixedWork, i, fixed, new Map())
+    }
+    expect(shown(app).length).toBeGreaterThanOrEqual(5 * round)
+    expect(shown(fixed).length).toBe(CLICKS * round)
+    ratio = cheapest(app) / cheapest(fixed)
+    console.log(`${kind.name} guard, round ${round}: ${ratio.toFixed(2)} times the fixed work (budget ${budget}), ${cpus().length} cores`)
+  }
+  print('', sessions, 1, app)
+  print('', sessions, 1, fixed)
+  expect(ratio).toBeLessThan(budget)
+}
+
 const CHIPS = ['Product', 'Ops', 'PMs']
 const ROWS = 'section[aria-label="Sessions"] [data-row-link]'
 
@@ -731,19 +809,13 @@ if (REPORT) {
 
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
     test.setTimeout(180_000)
-    const pages = await pagesFor(browser, 80, 1)
-    const [m] = await measure(pages.slice(0, 1), sessionSwitch, CLICKS)
-    print('', 80, 1, m!)
-    expect(m!.runs.filter((r) => !r.missing).length).toBeGreaterThanOrEqual(5)
-    expect(median(m!.runs.map((r) => r.toPaint))).toBeLessThan(BUDGET_MS)
+    const [page] = await pagesFor(browser, 80, 1)
+    await guard(browser, page!, 80, sessionSwitch, BUDGETS.sessionSwitch)
   })
 
-  test(`a ${LONG}-item conversation opens within the same budget (main-thread CPU)`, async ({ browser }) => {
+  test(`a ${LONG}-item conversation opens within its budget (main-thread CPU)`, async ({ browser }) => {
     test.setTimeout(180_000)
-    const pages = await pagesFor(browser, 0, 1, LONG)
-    const [m] = await measure(pages.slice(0, 1), conversationOpen, CLICKS)
-    print('', 0, 1, m!)
-    expect(m!.runs.filter((r) => !r.missing).length).toBeGreaterThanOrEqual(5)
-    expect(median(m!.runs.map((r) => r.toPaint))).toBeLessThan(BUDGET_MS)
+    const [page] = await pagesFor(browser, 0, 1, LONG)
+    await guard(browser, page!, 0, conversationOpen, BUDGETS.longConversation)
   })
 }
