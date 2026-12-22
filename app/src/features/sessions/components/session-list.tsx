@@ -138,7 +138,15 @@ type Toggle = (key: string, header: HTMLButtonElement) => void
 
 const LONE = 'The only project shown here: show more (another chip, All) to move it past others'
 
-/** A group's sticky header. Drawn again only when what it says changed (not when another part folds). */
+/** Whether a header's "+" and team go by the same sessions (one without them goes by none). */
+function sameStart(a: GroupNode, b: GroupNode): boolean {
+  if (!a.placeKind && !a.implies.device) return true
+  const [x, y] = [entriesOf(a), entriesOf(b)]
+  return x.length === y.length && x.every((e, i) => e.session === y[i]!.session && e.daemon.id === y[i]!.daemon.id)
+}
+
+/** A group's sticky header. Drawn again only when what it says or offers changed (not when another part folds, nor
+ *  when another session opens). */
 const GroupHeader = memo(
   function GroupHeader({ node, toggle, sort, lone }: { node: GroupNode; toggle: Toggle; sort?: HeaderSort; lone?: boolean }) {
     return (
@@ -187,8 +195,7 @@ const GroupHeader = memo(
     )
   },
   (a, b) =>
-    !a.sort &&
-    !b.sort &&
+    a.sort === b.sort &&
     a.lone === b.lone &&
     a.toggle === b.toggle &&
     (['key', 'id', 'label', 'sectioned', 'folded', 'foldable', 'count', 'needs'] as const).every((k) => a.node[k] === b.node[k]) &&
@@ -197,7 +204,8 @@ const GroupHeader = memo(
     a.node.mark?.daemonId === b.node.mark?.daemonId &&
     a.node.implies.project === b.node.implies.project &&
     a.node.placeKind === b.node.placeKind &&
-    a.node.title === b.node.title,
+    a.node.title === b.node.title &&
+    sameStart(a.node, b.node),
 )
 
 /** A device's folder: a quieter, non-sticky second level under the device's sticky header, indented when it

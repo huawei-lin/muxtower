@@ -1,14 +1,22 @@
-import { KeyboardSensor, MouseSensor, TouchSensor, useDndMonitor, useSensor, useSensors } from '@dnd-kit/core'
+import { KeyboardSensor, MouseSensor, TouchSensor, useDndMonitor, useSensor, useSensors, type KeyboardSensorOptions } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type TouchEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type TouchEvent } from 'react'
 import { cn } from '@/lib/cn'
 import { Button } from './button'
 import { HOLD_MS, MOVE_PX } from './press'
 
 /** A mouse moved this far on a handle is dragging (less is a click). */
 const DRAG_PX = 4
+
+/** Kept as they are: dnd-kit makes what a handle listens with anew for options made anew, and all it is given to draws. */
+const MOUSE = { activationConstraint: { distance: DRAG_PX } }
+const TOUCH = { activationConstraint: { delay: HOLD_MS, tolerance: MOVE_PX } }
+const KEYBOARD: KeyboardSensorOptions = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
+}
 
 /**
  * dnd-kit's sensors for a list put in order by hand: a mouse on a handle once it moves a few pixels; a finger
@@ -17,14 +25,7 @@ const DRAG_PX = 4
  * Space to pick up, the arrows, Space to put down, Escape to put back (Enter stays the control's own).
  */
 export function useSortSensors() {
-  return useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: DRAG_PX } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: MOVE_PX } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
-    }),
-  )
+  return useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 }
 
 /** Whether the reader asked for less motion: then nothing slides, lifts or drops. */
@@ -75,18 +76,19 @@ export function DragHandle({ className, label, ...props }: ComponentProps<'butto
 const DROP_CLICK_MS = 400
 
 /** Swallows the click a drop of row `id` ends with (a finger let go on it), for `DROP_CLICK_MS` after the drop;
- *  before any drop, none (not since the page started: a page younger than the window would lose its first click). */
+ *  before any drop, none (not since the page started: a page younger than the window would lose its first click).
+ *  The same function at each draw. */
 export function useDropClick(id: string | number): (e: MouseEvent) => void {
   const dropped = useRef(Number.NEGATIVE_INFINITY)
   useDndMonitor({
     onDragEnd: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
     onDragCancel: ({ active }) => void (active.id === id && (dropped.current = performance.now())),
   })
-  return (e) => {
+  return useCallback((e) => {
     if (performance.now() - dropped.current > DROP_CLICK_MS) return
     e.preventDefault()
     e.stopPropagation()
-  }
+  }, [])
 }
 
 /** What a row of a sortable list is moved by: its node, where it is now, its ⋮⋮ handle (a mouse, the keyboard),

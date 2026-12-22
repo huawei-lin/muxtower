@@ -10,7 +10,7 @@ import {
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
-import { useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from 'react'
 import { ArrowDown, ArrowUp, MoreHorizontal, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -121,7 +121,8 @@ export function ProjectSort({
 }
 
 /** A project's group in the sortable list: it slides as another passes, stays faint where it was while it is
- *  in hand, and hands its header what it is moved by (`HeaderSort`). */
+ *  in hand, and hands its header what it is moved by (`HeaderSort`: the same object until it changes, so that the
+ *  header is not drawn again for a session opened). */
 export function SortableGroup({
   id,
   label,
@@ -144,22 +145,34 @@ export function SortableGroup({
   })
   const swallowDropClick = useDropClick(id)
   const at = ids.indexOf(id)
-  // Up or down: past the next project shown, whatever the view hides between them.
-  const step = (by: -1 | 1) => () => ordering.save(movedTo(ordering.stored, ids.map(labelOf), label, at + by))
-  const sort: HeaderSort = {
-    handle: { ...attributes, ...listeners, ref: setActivatorNodeRef, label: `Move ${label}` },
-    hold: {
-      onTouchStart: listeners?.onTouchStart as ((e: TouchEvent) => void) | undefined,
-      onContextMenu: (e) => {
-        // A held finger is a pick-up here, not the browser's menu.
-        if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') e.preventDefault()
+  const first = at <= 0
+  const last = at < 0 || at === ids.length - 1
+  // What a move goes by when it is made: read then, so that `sort` stays the same while the header's own say does.
+  const now = useRef({ ids, ordering, labelOf })
+  useLayoutEffect(() => {
+    now.current = { ids, ordering, labelOf }
+  })
+  const sort = useMemo((): HeaderSort => {
+    // Up or down: past the next project shown, whatever the view hides between them.
+    const step = (by: -1 | 1) => () => {
+      const { ids, ordering, labelOf } = now.current
+      ordering.save(movedTo(ordering.stored, ids.map(labelOf), label, ids.indexOf(id) + by))
+    }
+    return {
+      handle: { ...attributes, ...listeners, ref: setActivatorNodeRef, label: `Move ${label}` },
+      hold: {
+        onTouchStart: listeners?.onTouchStart as ((e: TouchEvent) => void) | undefined,
+        onContextMenu: (e) => {
+          // A held finger is a pick-up here, not the browser's menu.
+          if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') e.preventDefault()
+        },
+        onClickCapture: swallowDropClick,
+        className: sortLook.hold,
       },
-      onClickCapture: swallowDropClick,
-      className: sortLook.hold,
-    },
-    up: at > 0 ? step(-1) : undefined,
-    down: at >= 0 && at < ids.length - 1 ? step(1) : undefined,
-  }
+      up: first ? undefined : step(-1),
+      down: last ? undefined : step(1),
+    }
+  }, [id, label, first, last, attributes, listeners, setActivatorNodeRef, swallowDropClick])
   return (
     <section
       ref={setNodeRef}
