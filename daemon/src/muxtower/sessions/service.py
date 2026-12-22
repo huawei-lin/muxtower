@@ -742,7 +742,7 @@ class SessionService:
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
             if live.hook is not None and live.hook.last_message:
-                live.last_message = live.hook.last_message
+                live.said(live.hook)
             active = (
                 live.hook is not previous
                 and event.hook_event_name not in ("SessionStart", "SessionEnd")
@@ -812,8 +812,10 @@ class SessionService:
             before = self.effective(record).state
             live.hook = apply_linked(live.hook if live.linked else None, event)
             live.linked = event is not None
+            if resync and live.hook is not None:  # what it said before the link was up: no turn ended now
+                live.hook.replied_at = live.replied[1] if live.replied else None
             if live.hook is not None and live.hook.last_message:
-                live.last_message = live.hook.last_message
+                live.said(live.hook)
             self._save_hook(session_id, live, event is not None and not resync)
             return self.refresh(record, live, before)
 

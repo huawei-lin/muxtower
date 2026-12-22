@@ -439,6 +439,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         runtime = self.local.runtimes.get(session.runtime)
         return self.local.transcript_key(session.runtime) is not None or bool(runtime and runtime.config.server)
 
+    def replied(self, session_id: str) -> tuple[str, float] | None:
+        """The latest reply a turn end here came with, and when; None for a session whose turn ends are not reported
+        here (a node's, Remote Control's own, one without hooks)."""
+        return self.local.live_of(session_id).replied if self.local.repo.get(session_id) else None
+
     def names(self, session_id: str) -> Sequence[NameSeen]:
         """Blocking. Its other names, latest first (`names.py`); its past ones read from its transcript once."""
         session = self.get(session_id)

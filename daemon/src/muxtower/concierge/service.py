@@ -17,11 +17,12 @@ from muxtower.concierge.events import Event, render
 from muxtower.concierge.lifecycle import RELAUNCH_KEYS, ConciergeStarts
 from muxtower.concierge.ports import ConciergeEvents, ConciergeStore, RecordedEvent
 from muxtower.config import ConciergeSettings
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, Invalid
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.finished import Mark, News, Told, Turns, said
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
 from muxtower.teams.heads import events_head
@@ -46,9 +47,7 @@ SEND_AT_MOST = 20  # events in one message; the concierge asks list_events for o
 HOLD_SECONDS = 120.0  # how long updates wait for a busy concierge before Claude Code queues them instead
 
 
-def _fingerprint(session: Session) -> list[str]:
-    reply = hashlib.sha256((session.last_message or "").encode()).hexdigest()[:16]
-    return [session.state.value, reply]
+NO_REPLY = hashlib.sha256(b"").hexdigest()[:16]  # how `seen` keeps "no reply"
 
 
 class ConciergeService:
@@ -70,6 +69,8 @@ class ConciergeService:
         self.directory = directory
         self.store = store
         self.events = events
+        self.turns = Turns(directory)
+        self._looked: dict[str, Mark] = {}  # each watched session's mark, for what of it is not kept on disk
         self.state = store.load()
         self.starts = ConciergeStarts(settings, sessions, directory, tokens, store, self.state, archive, version)
         self.starts.available = available
@@ -134,9 +135,7 @@ class ConciergeService:
         if session.id not in self.state.watched:
             self.state.watched.append(session.id)
         self.state.names[session.id] = session.name
-        self.state.seen[session.id] = _fingerprint(session)
-        if (latest := self._latest(session)) is not None:
-            self.state.cursors[session.id] = latest
+        self._keep(session.id, self.turns.baseline(session))
         self.store.save(self.state)
         return session
 
@@ -146,29 +145,41 @@ class ConciergeService:
         self.state.names.pop(session_id, None)
         self.state.seen.pop(session_id, None)
         self.state.cursors.pop(session_id, None)
+        self.state.told.pop(session_id, None)
+        self._looked.pop(session_id, None)
         self.store.save(self.state)
 
-    def _latest(self, session: Session) -> int | None:
-        """Blocking. The number of its latest conversation item; None when it has no conversation."""
-        if not session.capabilities.conversation:
+    def _mark(self, session_id: str) -> Mark | None:
+        """What it was last told of; None: nothing yet. From a version that kept no `told`: by its `seen`."""
+        seen = self.state.seen.get(session_id)
+        if not seen:
             return None
-        try:
-            return self.directory.conversation(session.id, 0, 1).latest_seq
-        except (Conflict, NotFound):
-            return None
+        told = Told.load(self.state.told.get(session_id))
+        if told is None:
+            told = Told(reply=seen[1] if len(seen) > 1 and seen[1] != NO_REPLY else None)
+        before = self._looked.get(session_id)
+        return Mark(seen[0], self.state.cursors.get(session_id), told, before.looked if before else None)
 
-    def _event(self, session_id: str, name: str, kind: str, session: Session | None = None) -> Event:
+    def _keep(self, session_id: str, mark: Mark) -> bool:
+        """Whether what is kept on disk changed."""
+        self._looked[session_id] = mark
+        seen, told = [mark.state or AgentState.UNKNOWN.value, mark.told.reply or NO_REPLY], mark.told.dump()
+        before = (self.state.seen.get(session_id), self.state.told.get(session_id), self.state.cursors.get(session_id))
+        self.state.seen[session_id], self.state.told[session_id] = seen, told
+        if mark.cursor is not None:
+            self.state.cursors[session_id] = mark.cursor
+        return before != (seen, told, mark.cursor)
+
+    def _event(
+        self, session_id: str, name: str, kind: str, session: Session | None = None, news: News | None = None
+    ) -> Event:
         watched_as = self.state.names.get(session_id)
         event = Event(
             number=self.events.next_number(), at=datetime.now().astimezone(), session_id=session_id, name=name,
             watched_as=watched_as if watched_as and watched_as != name else None, kind=kind,
         )  # fmt: skip
-        if session is not None:
-            event.state = session.state.value
-            event.after = self.state.cursors.get(session_id)
-            event.latest = self._latest(session)
-            if event.latest is not None:
-                self.state.cursors[session_id] = event.latest
+        if session is not None and news is not None:
+            event.state, event.after, event.latest = session.state.value, news.after, news.latest
         return event
 
     def _record(self, event: Event) -> str:
@@ -194,26 +205,22 @@ class ConciergeService:
                 lines.append(self._record(self._event(session_id, name, "ended")))
                 self.unwatch(session_id)
                 continue
-            before = self.state.seen.get(session_id)
-            now = _fingerprint(session)
-            if before == now:
+            mark = self._mark(session_id)
+            if mark is None:
+                changed = self._keep(session_id, self.turns.baseline(session)) or changed
                 continue
-            self.state.seen[session_id] = now
-            changed = True
-            if before is None:
-                if session_id not in self.state.cursors and (latest := self._latest(session)) is not None:
-                    self.state.cursors[session_id] = latest  # told from here on
+            news = self.turns.news(session, mark)
+            changed = self._keep(session_id, mark) or changed
+            if news is None:
                 continue
-            if session.needs_attention and before[0] != session.state.value:
-                event = self._event(session_id, session.name, "needs_owner", session)
+            event = self._event(session_id, session.name, news.kind, session, news)
+            if news.kind == "needs_owner":
                 if pending := session.pending:
                     event.asks = f"{pending.tool_name or ''} {pending.detail or ''}".strip() or None
                     event.options = [(o.key, o.label) for o in pending.options]
-                lines.append(self._record(event))
-            elif session.state != AgentState.BUSY and before[1] != now[1]:
-                event = self._event(session_id, session.name, "finished", session)
-                event.said = session.reply_summary or session.last_message or None
-                lines.append(self._record(event))
+            else:
+                event.said = said(session, news)
+            lines.append(self._record(event))
         if changed:
             self.store.save(self.state)  # what happens while the daemon is down is told after it
         return lines
@@ -281,7 +288,9 @@ class ConciergeService:
             try:
                 await asyncio.wait_for(queue.get(), timeout=ENSURE_SECONDS)
             except TimeoutError:
-                try:  # events held for a busy concierge, or left from before a restart
+                try:  # events held for a busy concierge, or left from before a restart; a reply with no turn yet
+                    if any(mark.held for mark in self._looked.values()):
+                        await asyncio.to_thread(self.updates)
                     await asyncio.to_thread(self.deliver)
                 except Exception:
                     logger.exception("concierge update failed")

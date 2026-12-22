@@ -59,10 +59,12 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     """Next hook state for a session after `event`; None means "no hook opinion" (session ended)."""
     now = time.monotonic()
     last_message = previous.last_message if previous else None
+    replied_at = previous.replied_at if previous else None
     name = event.hook_event_name
 
     def state(s: AgentState, tool: str | None = None, detail: str | None = None) -> HookState:
-        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message)
+        return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
+                         replied_at=replied_at)  # fmt: skip
 
     if name == "SessionEnd":
         return None
@@ -99,7 +101,7 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         return previous
     if name == "Stop":
         if event.last_assistant_message:
-            last_message = truncate(event.last_assistant_message)
+            last_message, replied_at = truncate(event.last_assistant_message), time.time()
         return state(AgentState.IDLE)
     if name == "StopFailure":
         return state(AgentState.ERROR, detail=event.message)
