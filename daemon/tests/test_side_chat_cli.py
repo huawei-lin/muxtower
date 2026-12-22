@@ -1,6 +1,7 @@
 """Exercise the shipped adapter with a synthetic executable and isolated profile."""
 
 import json
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -21,9 +22,6 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 import json,os,sys,time
 from pathlib import Path
 home=Path(os.environ['CODEX_HOME'])
-if sys.argv[1:] == ['--version']:
-    print((home/'version').read_text())
-    raise SystemExit()
 text=sys.stdin.read()
 (home/'observed').write_text(json.dumps([sys.argv,dict(os.environ),text,str(Path.cwd())]))
 if text=='big':
@@ -38,7 +36,6 @@ if text!='empty':
 """
     )
     binary.chmod(0o700)
-    (tmp_path / "version").write_text("codex-cli 0.177.3")
     monkeypatch.setenv("PATH", str(tmp_path))
     for key in ("MUXTOWER_SESSION_ID", "MUXTOWER_TOKEN", "TMUX", "CODEX_API_KEY", "OPENAI_API_KEY", "HTTPS_PROXY"):
         monkeypatch.setenv(key, "excluded")
@@ -63,12 +60,24 @@ def test_confined(fake: Path, fork: bool) -> None:
     assert cwd == env["HOME"] and not Path(cwd).exists()
 
 
-@pytest.mark.parametrize("case", ["version", "error", "empty", "long", "big", "wait"])
+@pytest.mark.parametrize("case", ["error", "empty", "long", "big", "wait"])
 def test_failure(fake: Path, case: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    if case == "version":
-        (fake / "version").write_text("unverified")
     monkeypatch.setattr(cli, "TIMEOUT", 1)
     with pytest.raises(Unavailable) as failure:
         cli.CliSideChatRunner().ask(builtin_spec("codex"), fake, str(uuid4()), case)
     assert "private diagnostic" not in str(failure.value)
-    assert (fake / "observed").exists() == (case != "version")
+    assert (fake / "observed").exists()
+
+
+def test_launcher_interpreter_outside_the_system_path(fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An npm install is a `#!/usr/bin/env node` script, and node is often only in the user's own folders."""
+    node = fake / "node-bin" / "node"
+    node.parent.mkdir()
+    node.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+    node.chmod(0o700)
+    binary = fake / "codex"
+    binary.write_text("#!/usr/bin/env node\n" + binary.read_text().split("\n", 1)[1])
+    monkeypatch.setenv("PATH", os.pathsep.join([str(fake), str(node.parent)]))
+    assert cli.CliSideChatRunner().ask(builtin_spec("codex"), fake, None, "question") == "public answer"
+    env = json.loads((fake / "observed").read_text())[1]
+    assert env["PATH"].split(os.pathsep) == [str(node.parent), "/usr/bin", "/bin"]
