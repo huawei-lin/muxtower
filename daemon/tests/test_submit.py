@@ -20,8 +20,7 @@ PNG = {
 }
 RULE = "─" * 60
 CJK = (
-    "请帮我检查一下这个项目里面的发送逻辑是否正确，"
-    "尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
+    "请帮我检查一下这个项目里面的发送逻辑是否正确，尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
 )
 ASCII = "Please check whether the upload handler retries a failed chunk, and add a test for the case where it gives up"
 
@@ -428,3 +427,49 @@ def test_codex_image_never_retries_without_matching_words_and_images(
     after(app, clock, 3)
     after(app, clock, 3)
     assert pane.sent == original and unsent(client, auth, sid) is None
+
+
+def agy_box(
+    *lines: str, footer: str = "? for shortcuts                                 plan · Gemini Neon · high"
+) -> str:
+    typed = "\n".join(["> " + lines[0], *("  " + line for line in lines[1:])])
+    return f"Previous reply.\n\n{RULE}\n{typed}\n{RULE}\n{footer}\n"
+
+
+def test_agy_placeholder_vs_typed_and_swallowed_enter_retry(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, clock: Clock
+) -> None:
+    agy = app.state.sessions.runtimes["antigravity"]
+    # Real agy 1.6.1 empty box renders SGR 90 gray mode hint after "> ".
+    empty_ansi = (
+        f"\x1b[90m{RULE}\x1b[39m\n"
+        "\x1b[94m>\x1b[39m \x1b[90mPlan mode: research & plan only (shift+tab to cycle)\x1b[39m\n"
+        f"\x1b[90m{RULE}\x1b[39m\n"
+        "? for shortcuts                                 plan · Gemini Neon · high\n"
+    )
+    assert agy.typed_text(empty_ansi) == ""
+    typed_ansi = (
+        f"\x1b[90m{RULE}\x1b[39m\n"
+        "\x1b[94m>\x1b[39m hello world\n"
+        f"\x1b[90m{RULE}\x1b[39m\n"
+        "                                                plan · Gemini Neon · high\n"
+    )
+    assert agy.typed_text(typed_ansi) == "hello world"
+    # Task tray horizontal rule below the box still extracts typed text cleanly.
+    tray = f"{RULE}\n> hello world\n{RULE}\n  ● [12:34:56] pytest running\n{RULE}\n? for shortcuts\n"
+    assert agy.typed_text(tray) == "hello world"
+
+    # An Enter swallowed is pressed once more. PreInvocation comes before every model call, so it proves nothing.
+    assert not agy.config.submit.hook_events
+    sid, pane = launch(client, auth, tmux, tmp_path, "antigravity")
+    pane.screen = agy_box("")
+    send(client, auth, sid, CJK)
+    pane.screen = agy_box(*wrapped(CJK, 36))
+    after(app, clock, 1.0)
+    assert pane.sent == [("paste", CJK), ("key", "Enter")]
+    after(app, clock, 0.6)
+    assert pane.sent == [("paste", CJK), ("key", "Enter"), ("key", "Enter")]
+    # Clearing the box proves it went.
+    pane.screen = agy_box("")
+    after(app, clock, 2.5)
+    assert unsent(client, auth, sid) is None

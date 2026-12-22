@@ -33,6 +33,7 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.interrupted import launch_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_prefs import LaunchPrefsStore
+from muxtower.sessions.launcher import model_of_label
 from muxtower.sessions.models import CreateSession
 from muxtower.sources.codex.ports import Message
 from muxtower.sources.codex.service import CodexSource
@@ -62,6 +63,26 @@ def _command_argv(tmux: FakeTmux) -> list[str]:
     assert tmux.panes, "no tmux pane was launched"
     last = list(tmux.panes.values())[-1]
     return list(last.argv)
+
+
+def test_antigravity_default_is_the_model_its_settings_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its settings.json holds the model's label, not the id `--model` takes."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = RUNTIMES["antigravity"].config
+    assert read_cli_defaults(config) == (None, None)
+    folder = tmp_path / ".gemini" / "antigravity-cli"
+    folder.mkdir(parents=True)
+    (folder / "settings.json").write_text('{"model": "Claude Opus 5.5 (Medium)"}', encoding="utf-8")
+    assert read_cli_defaults(config) == ("Claude Opus 5.5 (Medium)", None)
+    models = [
+        ModelInfo(id="gemini-4-neon-high", label="Gemini Neon (High)"),
+        ModelInfo(id="claude-opus-5-5-medium", label="Claude Opus 5.5 (Medium)"),
+    ]
+    efforts = {"low", "medium", "high"}
+    assert model_of_label("Claude Opus 5.5 (Medium)", models, efforts) == ("claude-opus-5-5-medium", "medium")
+    assert model_of_label("claude-opus-5-5-medium", models, efforts) == ("claude-opus-5-5-medium", None)
+    assert model_of_label("A model no list has", models, efforts) == (None, None)
+    assert model_of_label("Anything", [], efforts) == (None, None)
 
 
 class TestLaunchArgsAllRuntimes:

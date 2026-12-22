@@ -10,6 +10,9 @@ fork_command = "/fork"
 interrupt = [{ key = "Escape" }]
 shell_prefixes = ["!"]
 slash_via_terminal = true
+paste_is_one_prompt = true
+# Not /context or /usage: each opens a panel that stays until Escape.
+agent_slash_commands = ["clear", "compact", "new"]
 # Pasting an image path attaches it above the divider, leaving the text box empty so Enter is ignored.
 image_only_text = "[Image]"
 default_state = "unknown"
@@ -29,7 +32,7 @@ models_command = ["models"]
 effort_args = ["--effort", "{effort}"]
 effort_options = ["--effort"]
 default_effort = "high"
-auto_approve_states = []
+auto_approve_states = ["needs_permission"]
 busy_stale_seconds = 20
 busy_stale_hidden_seconds = 600
 
@@ -75,7 +78,32 @@ cursor = ">"
 rule_only = true
 
 [approve]
-default = []
+# This once only: "always allow" leaves a lasting rule (one choice writes settings.json), which is the owner's
+# call. A dialog offering nothing narrower is left to a person.
+default = ['^Yes\b(?!.*(?i:\balways\b|settings\.json))']
+
+[approve.prefer]
+needs_permission = ['^Yes\b(?!.*(?i:\balways\b|settings\.json))']
+needs_trust = []
+needs_answer = []
+
+[submit]
+# The input box between two rules: ">" and the typed text (continued lines indented), then the footer, maybe
+# with a task tray under a rule of its own. A dialog under it means no box: an Enter pressed again for a
+# message still shown there would answer the dialog. No `hook_events`: PreInvocation comes before every model
+# call of a turn, so it does not say a queued message went in.
+box = '^─{8,}[^\n]*\n>[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,}[^\n]*\n>)(?![^\n]*↑/↓(?![^\n]*tab Complete))(?![ \t]*(?:Do you trust|Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 |Question \d|Antigravity CLI[ \t]+quota))[^\n]*){0,10}\Z'
+image = '\[Image(?: #\d+)?\]|\(attached media\)'
+# Empty box renders a bright-black (SGR 90) mode hint after "> ", or dim ghost text (SGR 2).
+placeholder = '^(?:\x1b\[[0-9;]*m)*>(?:(?:\x1b\[[0-9;]*m)*[ \t\u00a0]+)?(?:(?:\x1b\[[0-9;]*m)*\x1b\[(?:[0-9;]*;)?90(?:;[0-9;]*)?m[^\x1b]*(?:\x1b\[(?:0|39)m)?[ \t]*|(?P<faint>\x1b\[.*))$'
+retry_after = 1.5
+give_up_after = 2.0
+
+# Its settings.json names the model chosen in /model, by label.
+[launch_defaults]
+folder = ".gemini/antigravity-cli"
+file = "settings.json"
+model_key = "model"
 
 # Only a complete dialog with a "choices" group exposes manual arrow/Enter actions.
 # Login, onboarding and trust stay in the terminal, including cancellation.

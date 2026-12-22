@@ -98,14 +98,14 @@ def test_where_a_paste_may_not_be_one_prompt_every_line_counts(text: str, found:
 
 def test_the_runtime_says_whether_its_paste_is_one_prompt(tmp_path: Path) -> None:
     shipped = load_runtimes(None)
-    assert all(shipped[n].config.paste_is_one_prompt for n in ("claude-code", "codex", "opencode"))
-    assert not shipped["antigravity"].config.paste_is_one_prompt  # not seen to turn on bracketed paste
+    assert all(shipped[n].config.paste_is_one_prompt for n in ("claude-code", "codex", "opencode", "antigravity"))
     refuse_slash("looks good\n/login", shipped["claude-code"], "x")
+    refuse_slash("looks good\n/login", shipped["antigravity"], "x")
     rule = runtime_slash_rule(shipped["claude-code"])
     assert rule.one_prompt and "compact" in rule.allowed
     assert runtime_slash_rule(None) == SlashRule([], False)  # not known here: nothing allowed, every line
     with pytest.raises(Conflict, match="/login"):
-        refuse_slash("looks good\n/login", shipped["antigravity"], "x")
+        refuse_slash("/login", shipped["antigravity"], "x")
     with pytest.raises(Conflict, match="/login"):
         refuse_slash("looks good\n/login", None, "x")  # a runtime not known here: every line
     owners = load(tmp_path, "claude-code", 'name = "claude-code"\npaste_is_one_prompt = false\n')
@@ -134,9 +134,11 @@ def test_a_runtime_that_lists_none_takes_no_command() -> None:
 def test_the_shipped_runtimes_let_agents_compact_and_nothing_that_changes_settings(app: FastAPI) -> None:
     runtimes = app.state.sessions.runtimes
     risky = {"config", "permissions", "login", "logout", "model", "hooks", "mcp", "plugin", "init", "memory"}
-    for name in ("claude-code", "codex", "opencode"):
+    for name in ("claude-code", "codex", "opencode", "antigravity"):
         allowed = set(runtimes[name].config.agent_slash_commands)
         assert "compact" in allowed and not allowed & risky, name
+    # Antigravity's /context and /usage open a panel that stays until Escape.
+    assert set(runtimes["antigravity"].config.agent_slash_commands) == {"clear", "compact", "new"}
 
 
 def test_an_owners_file_adds_commands_and_drops_a_bad_one(tmp_path: Path) -> None:
