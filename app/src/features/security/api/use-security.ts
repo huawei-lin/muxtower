@@ -10,13 +10,14 @@ type Reader = DaemonConnection & { id: string }
 /** How often an open incident is read again: its counts move every minute. */
 export const REFRESH_MS = 60_000
 
-/** Read again only while an incident is open (its counts move); an ended history does not change. */
-export const whileOpen = (open: boolean) => (open ? REFRESH_MS : false)
+/** How often a history with no open incident is read again: a new one may have begun. */
+export const IDLE_REFRESH_MS = 5 * 60_000
 
 /**
  * One daemon's security incidents, newest first, a page at a time (`before`: the `next_before` of the last page).
- * The one factory for this resource: every hook and prefetch of it uses this. Read again every minute only while
- * the newest page holds an open incident (a refetch reads every loaded page). A device's token only: the
+ * The one factory for this resource: every hook and prefetch of it uses this. Read again every minute while
+ * the newest page holds an open incident, else every 5 minutes, so a history left open comes to show a new one
+ * (a refetch reads every loaded page). A device's token only: the
  * command's gets 409, which the app never holds.
  */
 export const incidentsQuery = (daemon: Reader) =>
@@ -30,20 +31,20 @@ export const incidentsQuery = (daemon: Reader) =>
         }),
       ),
     getNextPageParam: (last) => last.next_before,
-    refetchInterval: (query) => whileOpen(Boolean(query.state.data?.pages[0]?.incidents.some((i) => i.state === 'open'))),
+    refetchInterval: (query) => (query.state.data?.pages[0]?.incidents.some((i) => i.state === 'open') ? REFRESH_MS : IDLE_REFRESH_MS),
     retry: false,
   })
 
 /** One incident in full (`/v1/security/incidents/{id}`): the one a Todo row's History names when it is not on a
- *  page loaded yet (an older, ended one). Its own resource: read again only while it is open; read at all only
- *  while `enabled`. */
+ *  page loaded yet (an older, ended one). Its own resource: read again only while it is open (an ended one does
+ *  not change); read at all only while `enabled`. */
 export const incidentQuery = (daemon: Reader, id: number, enabled = true) =>
   queryOptions({
     queryKey: daemonKey(daemon.id, 'security', 'incident', id),
     enabled,
     queryFn: async (): Promise<SecurityIncident> =>
       unwrap(await createDaemonClient(daemon).GET('/v1/security/incidents/{incident_id}', { params: { path: { incident_id: id } } })),
-    refetchInterval: (query) => whileOpen(query.state.data?.state === 'open'),
+    refetchInterval: (query) => (query.state.data?.state === 'open' ? REFRESH_MS : false),
     retry: false,
   })
 
