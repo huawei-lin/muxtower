@@ -170,6 +170,9 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 - A WebSocket handler keeps reading its frames: whatever waits (the database, a peer's answer) runs beside the
   reading as a task, never before it or between reads. uvicorn stops reading a socket while a frame waits unread,
   so the peer's pings go unanswered and its link drops (`nodes/routes.py`: a node's welcome).
+- What waits for something with a time limit of its own (a login, a probe, a pairing request) derives its timeout from
+  that limit's setting, and a test asserts the two together: never a literal beside it, which goes wrong the day the
+  setting changes.
 - A loop's stop reason is distinguishable: crashed (logged with traceback by a done-callback), cancelled at shutdown, or finished.
 - One capture loop serves every consumer (list, stream, push, auto-approve) through a shared in-memory cache owned by `terminal/`; consumers never call tmux on their own cadence. A session source works the same way: one poll loop fills its cache, everything else reads it. A cache shared by a loop thread and request threads is guarded by a lock that is never held across I/O.
 - A source routes nothing itself: `sessions/directory.py` checks capabilities and dispatches; routes call the directory, never a source.
