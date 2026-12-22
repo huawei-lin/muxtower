@@ -25,12 +25,13 @@ class Windows:
 
     def _open(self, key: str, now: float, what: str) -> deque[float]:
         """The key's attempts still in the window; TooManyRequests when it is full. Under the lock."""
-        # Whole keys first: a window kept in `seen` is never left empty, and its last attempt can always be read.
         while self.seen and self._left(next(iter(self.seen.values()))[-1], now):
             self.seen.popitem(last=False)
         window = self.seen.get(key) or deque()
         while window and self._left(window[0], now):
             window.popleft()
+        if not window:  # none is kept empty: its last attempt is read above (they can come out of order)
+            self.seen.pop(key, None)
         if len(window) >= self.limit:
             wait = int(self.seconds - (now - window[0])) + 1
             raise TooManyRequests(f"too many {what}; try again in {wait} s", retry_after=wait)

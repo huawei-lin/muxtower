@@ -49,6 +49,16 @@ def test_windows_slide() -> None:
     windows.take("k", T0 + 61, "tries")  # the first has left
 
 
+def test_a_check_leaves_no_empty_window_when_attempts_came_out_of_order() -> None:
+    windows = Windows(60, 3)
+    windows.take("b", 100.01, "tries")
+    windows.take("a", 100.0, "tries")  # read its clock before the other, counted after it
+    windows.check("a", 160.005, "tries")
+    assert list(windows.seen) == ["b"]
+    windows.take("c", 170.0, "tries")
+    assert list(windows.seen) == ["c"]
+
+
 def test_a_minute_of_pairing_attempts_is_not_the_wall_clocks(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
     now = [5000.0]
     monkeypatch.setattr("muxtower.auth.pairing.time.monotonic", lambda: now[0])
