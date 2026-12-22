@@ -5,11 +5,13 @@ network it serves with its router confirmed as approved). Every other one stays 
 
 from muxtower.lan import ALL_IPV4
 from muxtower.lan.config import Mode
-from muxtower.lan.networks import Network
+from muxtower.lan.networks import Network, by_range
 from muxtower.lan.scan import Scan
 
 
 def approves(network: Network, approved: list[Network]) -> bool:
+    if by_range(network, approved):
+        return True
     if network.gateway is None:
         return Network(network.subnet, None) in approved
     return any(entry.same_place(network) and entry.mac in (None, network.mac) for entry in approved)

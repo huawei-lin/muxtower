@@ -83,6 +83,36 @@ def test_an_approval_without_a_mac_takes_any_router_there(mac: str | None) -> No
     assert [p.address for p in result.unapproved] == ["10.20.30.40"]  # another subnet and router
 
 
+RANGE = "192.168.77.0/24 via any"
+
+
+@pytest.mark.parametrize(
+    "here",
+    [
+        home(),
+        home(mac="02:00:5e:00:53:99"),
+        home(mac=None),
+        Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.254"), None),
+        Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), None, None),
+    ],
+)
+def test_an_approved_range_takes_any_router_or_none(here: Interface) -> None:
+    result = plan(Scan((here,)), approved(HOME, RANGE), set(), set())
+    assert list(result.open) == ["192.168.77.20"]
+    assert (result.confirmed, result.unidentified, result.notes) == (set(), [], [])
+
+
+def test_a_range_is_that_range_on_a_real_interface_only() -> None:
+    for prefix in (23, 25):
+        other = Interface("eth0", True, (IPv4Interface(f"192.168.77.20/{prefix}"),), IPv4Address("192.168.77.1"), None)
+        assert plan(Scan((other,)), approved(RANGE), set(), set()).open == {}
+    tunnel = Interface("utun3", True, (IPv4Interface("192.168.77.20/24"),))
+    assert plan(Scan((tunnel,)), approved(RANGE), set(), set()).open == {}
+    assert plan(Scan((home(),)), approved(RANGE, mode=Mode.PRIVATE), set(), set()).open.keys() == {"192.168.77.20"}
+    no_router = Network(IPv4Interface("192.168.77.20/24").network, None)
+    assert parse_network(RANGE) != no_router and str(parse_network(RANGE)) == RANGE
+
+
 def test_another_router_address_is_another_network() -> None:
     moved = Interface("eth0", True, (IPv4Interface("192.168.77.20/24"),), IPv4Address("192.168.77.254"), None)
     assert plan(Scan((moved,)), approved(PLACE, HOME), set(), set(), {"192.168.77.20"}).open == {}

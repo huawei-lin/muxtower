@@ -208,7 +208,11 @@ def test_lan_runs_expose_lan_with_its_question(tmp_path: Path, monkeypatch: pyte
 
     run_step(machine.context(), connection.CONNECTION)
     kind, args, kw = exposed.calls[0]
-    assert kind == "lan" and not (args.approved or args.any_private or args.off) and kw["interactive"] is True
+    assert (
+        kind == "lan"
+        and not (args.approved or args.any_private or args.this_range or args.off)
+        and kw["interactive"] is True
+    )
     ctx = machine.context()
     ctx.reload()
     assert connection.current(ctx) == "LAN: approved networks (1)"

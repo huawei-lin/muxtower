@@ -3,6 +3,7 @@ name, on which of the networks here."""
 
 import socket
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from muxtower.lan.commands import ScanError
 from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
 from muxtower.lan.identify import Ports, identify
 from muxtower.lan.name import local_name
+from muxtower.lan.networks import Network, by_range
 from muxtower.lan.plan import Place, Plan, places, plan
 from muxtower.lan.scan import Scan, scan
 
@@ -61,10 +63,15 @@ def router_ports() -> Ports:
     return Ports()
 
 
-def identified(found: Scan) -> Scan:
+def identified(found: Scan, approved: Iterable[Network]) -> Scan:
     """The scan with its routers' MAC addresses, asked for when the ARP table lacks one (about 3 seconds at most; on
-    macOS nothing is asked)."""
-    return identify(found, router_ports())
+    macOS nothing is asked). Where only approved address ranges are, the router does not matter and is not asked for."""
+    approved = list(approved)
+    asked = [i for i in found.interfaces if not all(by_range(n, approved) for _, n in i.networks())]
+    if not asked:
+        return found
+    told = {i.name: i for i in identify(Scan(tuple(asked)), router_ports()).interfaces}
+    return Scan(tuple(told.get(i.name, i) for i in found.interfaces))
 
 
 def serving(found: Scan, config: LanConfig, covered: set[str]) -> Plan:
@@ -87,7 +94,7 @@ def lan_view(settings: Settings, config: LanConfig | None = None) -> LanView:
         return view
     found = scan()
     if config.mode is Mode.APPROVED:
-        found = identified(found)
+        found = identified(found, config.networks)
     view.here = places(found)
     view.plan = serving(found, config, covered(settings, config.extra_hosts))
     view.name = config.name or local_name()
@@ -123,10 +130,11 @@ def lan_status(settings: Settings) -> list[str]:
     config = view.config
     if config.mode is None:
         return ["LAN mode: off (`muxtower expose lan` turns it on)"]
+    approved = [f"{n.subnet} (any router)" if n.anywhere else str(n) for n in config.networks]
     lines = [
         _mode_line(config),
         f"LAN name: {view.name or 'none found'}",
-        "Approved networks: " + (", ".join(str(n) for n in config.networks) or "none"),
+        f"Approved networks: {', '.join(approved) or 'none'}",
     ]
     unapproved = {p.address for p in view.plan.unapproved}
     unidentified = {p.address for p in view.plan.unidentified}

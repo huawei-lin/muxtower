@@ -1,7 +1,7 @@
 """Telling the owner when the config file widens what LAN mode exposes: it turns on, it serves any private
-network, a network is approved. Agents run as the owner and can write that file; this is a notice (Todo and a
-push), not a gate. The last state told is kept in the state folder, so a change made while the daemon was
-stopped is told at its next start; the first run keeps the state as it is, told to no one."""
+network, a network or an address range is approved. Agents run as the owner and can write that file; this is a
+notice (Todo and a push), not a gate. The last state told is kept in the state folder, so a change made while the
+daemon was stopped is told at its next start; the first run keeps the state as it is, told to no one."""
 
 import json
 import logging
@@ -16,6 +16,7 @@ from muxtower.lan.config import LanConfig, Mode
 logger = logging.getLogger("muxtower.lan")
 
 NOTIFIED_FILE = "lan-notified.json"
+ANY_ROUTER = " via any"
 
 
 @dataclass
@@ -31,7 +32,15 @@ def widening(before: Told, now: Told) -> list[str]:
     if now.mode == Mode.PRIVATE and before.mode != Mode.PRIVATE:
         said.append("LAN mode now serves every private network this machine joins, cafés and hotels too")
     # A MAC address added to an approval that had none narrows it.
-    said += [f"network approved: {n}" for n in now.networks if not {n, n.partition(" at ")[0]} & set(before.networks)]
+    for network in now.networks:
+        # Narrower than what was approved before: with the router's MAC address, or on a range approved already.
+        wider = {network, network.partition(" at ")[0], f"{network.partition(' via ')[0]}{ANY_ROUTER}"}
+        if wider & set(before.networks):
+            continue
+        if network.endswith(ANY_ROUTER):
+            said.append(f"address range approved, on any router: {network.removesuffix(ANY_ROUTER)}")
+        else:
+            said.append(f"network approved: {network}")
     return said
 
 

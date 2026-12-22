@@ -201,7 +201,8 @@ class LanService:
             return self._config
         before, after = set(self._config.networks), set(config.networks)
         if before - after:
-            self._matched.clear()  # what an approval that is gone confirmed is confirmed anew
+            self._matched.clear()  # what an approval that is gone let in is judged anew
+            self._waits.clear()
         if before != after:
             self._waits.forgive()
         self._signature, self._config, self._unreadable = now, config, None

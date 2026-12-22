@@ -3,6 +3,7 @@ address when it could be read. Two networks alike in what is known are one: an a
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 
@@ -40,8 +41,11 @@ class Network:
     subnet: IPv4Network
     gateway: IPv4Address | None  # None: a network without a router (a cable between two machines)
     mac: str | None = None  # the router's; None while it is not known
+    anywhere: bool = False  # an approval of the address range, wherever it is met and whatever the router
 
     def __str__(self) -> str:
+        if self.anywhere:
+            return f"{self.subnet} via any"
         if self.gateway is None:
             return f"{self.subnet} via none"
         return f"{self.subnet} via {self.gateway}" + (f" at {self.mac}" if self.mac else "")
@@ -53,8 +57,8 @@ class Network:
 
 def parse_network(text: object) -> Network | None:
     """An approved network as the config writes it: "192.168.77.0/24 via 192.168.77.1 at 02:00:5e:00:53:01",
-    without "at …" when the router's MAC address could not be read, or "10.9.0.0/24 via none". None for anything
-    else."""
+    without "at …" when the router's MAC address could not be read, "10.9.0.0/24 via none", or "… via any" for
+    the address range wherever it is met. None for anything else."""
     if not isinstance(text, str):
         return None
     parts = text.split()
@@ -66,8 +70,8 @@ def parse_network(text: object) -> Network | None:
         return None
     if subnet.prefixlen < 8 or not any(subnet.subnet_of(private) for private in RFC1918):
         return None
-    if parts[2] == "none":
-        return Network(subnet, None) if len(parts) == 3 else None
+    if parts[2] in ("none", "any"):
+        return Network(subnet, None, anywhere=parts[2] == "any") if len(parts) == 3 else None
     gateway = rfc1918(parts[2])
     if gateway is None or gateway not in subnet:
         return None
@@ -77,3 +81,8 @@ def parse_network(text: object) -> Network | None:
         return None
     mac = mac_address(parts[4])
     return Network(subnet, gateway, mac) if mac else None
+
+
+def by_range(network: Network, approved: Iterable[Network]) -> bool:
+    """This network's address range is approved wherever it is met: its router does not matter."""
+    return any(entry.anywhere and entry.subnet == network.subnet for entry in approved)

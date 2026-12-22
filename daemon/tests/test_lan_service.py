@@ -366,6 +366,15 @@ async def test_another_change_of_the_config_forgives_no_router(world: World) -> 
     assert world.server.listening == set()
 
 
+async def test_a_network_approved_with_its_router_hidden_is_served_when_it_shows(world: World) -> None:
+    world.write('lan = "approved"\nlan_networks = ["192.168.77.0/24 via any"]\n')  # as `expose lan` writes it
+    lan = world.service()
+    for seen in (home(router=None), home(), home(mac=None), home(mac=OTHER)):
+        world.scan = Scan((seen,))
+        await lan.tick()
+        assert world.server.listening == SERVED, seen
+
+
 async def test_a_new_approval_forgives_a_refuted_router(world: World) -> None:
     world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
     world.scan = Scan((home(mac=OTHER),))
@@ -391,6 +400,27 @@ async def test_what_a_removed_approval_confirmed_is_confirmed_anew(world: World)
     assert world.server.listening == SERVED
 
 
+RANGE = "192.168.77.0/24 via any"
+
+
+@pytest.mark.parametrize("mac", [OTHER, None])
+async def test_a_range_that_is_removed_leaves_nothing_open_on_trust(world: World, mac: str | None) -> None:
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    world.scan = Scan((home(mac=None),))
+    lan = world.service()
+    await lan.tick()
+    await world.pass_time(lan, 10)  # the router was waited for already, before the range
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}", "{RANGE}"]\n')
+    world.scan = Scan((home(mac=mac),))
+    await lan.tick()
+    assert world.server.listening == SERVED and lan.warnings() is None
+    world.write(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
+    await lan.tick()
+    assert world.server.listening == set()
+    await world.pass_time(lan, 10)
+    assert world.server.listening == (set() if mac else SERVED)
+
+
 async def told_after(world: World, before: str, after: str) -> list[str]:
     world.write(before)
     lan = world.service()
@@ -404,6 +434,9 @@ NONE_YET, EVERY = 'lan = "approved"\n', 'lan = "private"\n'
 WIDER = "LAN mode now serves every private network this machine joins, cafés and hotels too"
 
 
+RANGE_TOLD = "address range approved, on any router: 192.168.77.0/24"
+
+
 @pytest.mark.parametrize(
     ("before", "after", "told"),
     [
@@ -415,6 +448,11 @@ WIDER = "LAN mode now serves every private network this machine joins, cafés an
         (f'{NONE_YET}lan_networks = ["{HOME}"]\n', f'{NONE_YET}lan_networks = ["{PLACE}"]\n',
          [f"network approved: {PLACE}"]),  # the MAC address is not checked any more
         (f'{NONE_YET}lan_networks = ["{PLACE}"]\n', f'{NONE_YET}lan_networks = ["{HOME}"]\n', []),  # it is now
+        (EVERY, f'{NONE_YET}lan_networks = ["{RANGE}"]\n', [RANGE_TOLD]),
+        (f'{NONE_YET}lan_networks = ["{HOME}"]\n', f'{NONE_YET}lan_networks = ["{HOME}", "{RANGE}"]\n', [RANGE_TOLD]),
+        (f'{NONE_YET}lan_networks = ["{RANGE}"]\n', f'{NONE_YET}lan_networks = ["{HOME}"]\n', []),
+        (f'{NONE_YET}lan_networks = ["{RANGE}"]\n', f'{NONE_YET}lan_networks = ["{RANGE}", "{PLACE}"]\n', []),
+        (f'{NONE_YET}lan_networks = ["{RANGE}"]\n', NONE_YET, []),
     ],
 )  # fmt: skip
 async def test_what_widens_is_told(world: World, before: str, after: str, told: list[str]) -> None:

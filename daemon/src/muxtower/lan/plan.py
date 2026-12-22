@@ -2,7 +2,8 @@
 
 Only RFC 1918 IPv4 addresses of Ethernet-class interfaces that are no bridge, tunnel or VM's (`Interface.usable`),
 never a wildcard, loopback, link-local, CGNAT, public or IPv6 address. In approved mode only on an approved
-network: its subnet and router, and that router's MAC address when the approval has one. A different MAC address
+network: an address range approved wherever it is met, or a subnet and router, and that router's MAC address when
+the approval has one. A different MAC address
 closes it. One that cannot be read (or no router seen: a VPN can hide it) opens nothing until it was asked for a
 while (`waited`), and closes nothing that stayed bound since it was known: an idle machine's ARP entry expires."""
 
@@ -11,7 +12,7 @@ from ipaddress import IPv4Address
 
 from muxtower.lan import ALL_IPV4
 from muxtower.lan.config import LanConfig, Mode
-from muxtower.lan.networks import Network, rfc1918
+from muxtower.lan.networks import Network, by_range, rfc1918
 from muxtower.lan.router import Unknown
 from muxtower.lan.scan import Scan
 
@@ -51,6 +52,8 @@ def places(scan: Scan) -> list[Place]:
 def _approved(place: Place, approved: tuple[Network, ...], trusted: set[str], plan: Plan) -> bool:
     """`trusted`: addresses served although their router is not confirmed now."""
     network = place.network
+    if by_range(network, approved):
+        return True  # `confirmed` says nothing of it: without the range, its router decides anew
     if network.gateway is None and Network(network.subnet, None) in approved:
         plan.confirmed.add(place.address)
         return True

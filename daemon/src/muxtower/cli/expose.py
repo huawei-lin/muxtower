@@ -198,6 +198,11 @@ def add_expose_parser(sub: Any) -> None:
         help="only networks you approve, approving the one here now (the default)",
     )  # fmt: skip
     mode.add_argument(
+        "--this-range",
+        action="store_true",
+        help="the address range here (e.g. 192.168.77.0/24) wherever it is met, whatever the router",
+    )
+    mode.add_argument(
         "--any-network", "--any-private", action="store_true", dest="any_private",
         help="every private network this machine joins, cafés and hotels too",
     )  # fmt: skip
