@@ -269,6 +269,22 @@ def test_an_audit_that_fails_still_ends_the_run(
     assert get(client, auth)["turn_off"]["state"] == "idle"
 
 
+def test_a_run_stopped_by_more_than_an_error_is_released(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale
+) -> None:
+    def stopped(https: int, proxy: str) -> TurnOffError | None:
+        raise SystemExit
+
+    fake.serve = stopped  # type: ignore[method-assign]
+    service = app.state.connection
+    service._run.acquire()
+    with pytest.raises(SystemExit):
+        service._close(443, TARGET, "phone")
+    assert not service._run.locked()
+    turn_off = get(client, auth)["turn_off"]
+    assert (turn_off["state"], turn_off["error"]) == ("failed", "unconfirmed")
+
+
 def test_a_slow_read_holds_no_other_request(app: FastAPI, fake: FakeTailscale) -> None:
     service, now = app.state.connection, [0.0]
     service.clock = lambda: now[0]

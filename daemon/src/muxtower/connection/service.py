@@ -151,20 +151,21 @@ class ConnectionService:
 
     def _close(self, port: int, proxy: str, who: str) -> None:
         failed: TurnOffError | None = TurnOffError.UNCONFIRMED
-        try:
-            time.sleep(self.wait)
-            said = self.tailscale.serve(port, proxy)
-            state, _ = self._tailnet(again=True)  # the only thing that says "off"
-            if state is not None:
-                still = any(p.port == port and p.funnel for p in state.ports)
-                failed = (said or TurnOffError.STILL_ON) if still else None
-        except Exception as exc:  # noqa: BLE001 - its text or its traceback could name the tailnet
-            logger.error("turning Funnel off stopped: %s", type(exc).__name__)
-        try:
-            self.record(who, f"funnel-off {'failed' if failed else 'done'}",
-                        f"port {port}" + (f": {failed}" if failed else ""))  # fmt: skip
-        except Exception as exc:  # noqa: BLE001 - whatever it is, the run ends
-            logger.error("turning Funnel off was not recorded: %s", type(exc).__name__)
+        try:  # whatever stops it (a SystemExit too), the run ends
+            try:
+                time.sleep(self.wait)
+                said = self.tailscale.serve(port, proxy)
+                state, _ = self._tailnet(again=True)  # the only thing that says "off"
+                if state is not None:
+                    still = any(p.port == port and p.funnel for p in state.ports)
+                    failed = (said or TurnOffError.STILL_ON) if still else None
+            except Exception as exc:  # noqa: BLE001 - its text or its traceback could name the tailnet
+                logger.error("turning Funnel off stopped: %s", type(exc).__name__)
+            try:
+                self.record(who, f"funnel-off {'failed' if failed else 'done'}",
+                            f"port {port}" + (f": {failed}" if failed else ""))  # fmt: skip
+            except Exception as exc:  # noqa: BLE001 - an audit that fails does not undo the run
+                logger.error("turning Funnel off was not recorded: %s", type(exc).__name__)
         finally:
             self._failed = failed
             self._run.release()
