@@ -20,10 +20,13 @@ class LayoutConfig(BaseModel):
     under: str  # what every line below it looks like, down to the last: else it is no block at the bottom
     composer: str  # matched at the block's start: it is the input box
     not_composer: str | None = None  # searched in the block: a dialog drawn like one (a cursor on a choice, its keys)
+    # What is typed in that block, group 1, matched at its start: read whatever it says, a dialog's words too. Without
+    # it, `SubmitConfig.box` finds it.
+    typed: str | None = None
     item: str  # the line an item of the conversation starts with
     aside: str | None = None  # matched at an item's start: no item, drawn like one (messages waiting to be sent)
 
-    @field_validator("bottom", "under", "composer", "not_composer", "item", "aside")
+    @field_validator("bottom", "under", "composer", "not_composer", "typed", "item", "aside")
     @classmethod
     def not_empty(cls, pattern: str | None) -> str | None:
         if pattern == "":
@@ -50,18 +53,20 @@ class Layout:
         self.bottom, self.under = one("bottom", config.bottom), one("under", config.under)
         self.composer, self.item = one("composer", config.composer), one("item", config.item)
         self.not_composer = one("not_composer", config.not_composer) if config.not_composer else None
+        self.typed = one("typed", config.typed) if config.typed else None
         self.aside = one("aside", config.aside) if config.aside else None
 
     def patterns(self) -> list[ScreenPattern]:
-        found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.aside]
+        found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.typed, self.aside]
         return [p for p in found if p is not None]
 
     def read(self, lines: list[str]) -> Read:
-        block = self._block(lines)
+        block = self.block(lines)
         composer = block if block is not None and self._is_composer("\n".join(lines[block:])) else None
         return Read(composer, self._last_item(lines[:block]))
 
-    def _block(self, lines: list[str]) -> int | None:
+    def block(self, lines: list[str]) -> int | None:
+        """The line the block at the bottom starts on: the input box, or what is drawn like one."""
         for at in range(len(lines) - 1, -1, -1):
             if _fits(self.bottom, lines[at]):
                 return at

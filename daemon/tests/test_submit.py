@@ -405,8 +405,11 @@ def test_codex_image_box_with_wrapped_footer_blocks_a_second_message(app: FastAP
     styled = screens.CODEX_IMAGE_DRAFT.replace("› [Image", "› \x1b[7m[\x1b[0;2mImage")
     styled = styled.replace("图表\n", "图表\x1b[0m\n\n")
     assert codex.typed_text(styled) == "[Image #1] 请检查图表"
-    assert codex.typed_in(f"› old message\n\n\n\n{RULE}\n  model\n  status\n  warning") is None
-    assert codex.typed_in("› old message\n\n  one\n  two\n  three\n  four\n  five") is None
+    # A message sent before is told by what came after it, never by how many lines there are.
+    for under in ("", f"\n\n{RULE}\n  model", "\n\n  one" + "\n  more" * 30):
+        assert codex.typed_in(f"› a draft{under}") == "a draft"
+        for later in ("• Done.", "■ Failed.", "─ Worked for 5s ─", "› 1. Yes", "  › 1. Yes"):
+            assert codex.typed_in(f"› old message\n\n{later}{under}") is None, (later, under)
 
 
 @pytest.mark.usefixtures("no_paste_wait")

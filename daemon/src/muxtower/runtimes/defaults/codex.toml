@@ -75,6 +75,8 @@ under = '[ \t]|$|─{8,}[ \t]*$'
 composer = '[›»](?![ \t]*\d+\.)'
 # A dialog right under a message echoed above it: a cursor on a numbered choice, or its footer of keys.
 not_composer = '^[ \t]*[›>][ \t]*\d+\.|(?i:enter\s+(?:to\s+)?(?:submit|confirm|continue)|esc\s+(?:to\s+)?cancel)'
+# The draft's lines, then its footer: no later "›" or ">" line, indented or not (a dialog's).
+typed = '[›»](?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n(?![ \t]*[›>])[^\n]*)*\Z'
 item = '(?:[■•◦›»⚠✔✗✘]|─+[ \t])[ \t]*\S'
 # What waits to be sent, drawn between the conversation and the composer.
 aside = '•\s+(?:Messages\s+to\s+be\s+submitted|Queued\s+follow-up\s+inputs)[^↳]*\n[ \t]+↳'
@@ -230,6 +232,7 @@ args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 
 [submit]
+# `box`: only for the dialog rules, which tell a draft from a dialog by it; what is typed is read by `layout.typed`.
 # Its composer: "› " and what is typed, continued lines indented two spaces, then at most its footer: no later "›"
 # or ">" line, indented or not (a past message above a question's choices, or a dialog's, is no box; a "› 1." is a
 # choice). Typed text and an Enter right behind it can be taken for a paste and a new line (`enter_delay`): a

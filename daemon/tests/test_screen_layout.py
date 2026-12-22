@@ -100,8 +100,9 @@ def test_no_dialog_is_read_as_an_input_box(runtime: str, width: int) -> None:
         for echoed in ("", "› Plan the launch\n", "› Plan the launch\n\n", "› Plan the launch\n  and more\n\n"):
             screen = reflowed((echoed + text).rstrip(), width)
             for height in (6, *HEIGHTS):
-                read = rt.layout.read(cropped(screen, height).splitlines())
-                assert read.composer is None, (name, echoed, width, height)
+                shown = cropped(screen, height)
+                assert rt.layout.read(shown.splitlines()).composer is None, (name, echoed, width, height)
+                assert not rt.composer_empty(shown), (name, echoed, width, height)
 
 
 def test_what_cannot_be_told_from_a_menu_or_would_run_as_a_command_is_no_known_input_box(codex: Runtime) -> None:
@@ -129,3 +130,29 @@ def test_a_layout_is_checked_as_it_loads() -> None:
     for extra in ({"above_prompt": True}, {"state": "needs_answer"}):
         with pytest.raises(ValidationError, match="last_item"):
             RuleConfig(**{"name": "x", "state": "error", "pattern": "x", "last_item": True, **extra})  # type: ignore[arg-type]
+
+
+HINT = "\x1b[2mAsk Codex to do anything\x1b[22m"
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_what_is_typed_is_read_however_it_is_laid_out(codex: Runtime, width: int) -> None:
+    for how, screen in all_drawn(["› say hi", LIMITED], width):
+        lines = int(how.split("draft=")[1].split()[0])
+        assert codex.typed_in(screen) == "\n  ".join(f"draft {n}" for n in range(lines)), how
+        assert codex.typed_text(screen) and not codex.composer_empty(screen), how
+        if lines == 1:
+            empty = screen.replace("› draft 0", f"› {HINT}")
+            assert codex.typed_text(empty) == "" and codex.composer_empty(empty), how
+
+
+def test_a_draft_that_reads_like_a_dialog_is_still_a_draft(codex: Runtime) -> None:
+    """Never taken for an empty box, which a message would be typed into; whether it is a dialog is not known."""
+    screen = "• Done.\n\n› say: press enter to confirm\n\n  status"
+    assert codex.typed_text(screen) == "say: press enter to confirm"
+    assert not codex.composer_empty(screen)
+
+
+@pytest.mark.parametrize("screen", ["", "• Done.", "! \n\n  status", "• Done.\n\n› \n\nout of place"])
+def test_an_input_box_not_seen_for_certain_is_not_empty(codex: Runtime, screen: str) -> None:
+    assert not codex.composer_empty(screen)

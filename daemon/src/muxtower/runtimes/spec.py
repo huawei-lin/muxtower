@@ -1253,13 +1253,28 @@ class Runtime:
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
         None when the box does not show, or that is not known."""
-        return self._typed_of(lines, self._submit_match(lines))
+        return self._typed_of(*self._box_match(lines))
 
-    def _typed_of(self, lines: list[str], found: Found) -> tuple[str, int] | None:
-        """`_typed_match` from the box's match on `lines`."""
+    def _box_match(self, lines: list[str]) -> tuple[Found, int]:
+        """The input box, group 1 what is typed in it, and the line it was matched from: where the layout says the box
+        is, else in the last lines."""
+        if self.config.submit is None:
+            return None, 0
+        if self.layout is None or self.layout.typed is None:
+            return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
+        at = self.layout.block(lines)
+        return (None, 0) if at is None else (self.layout.typed.match("\n".join(lines[at:])), at)
+
+    def composer_empty(self, ansi: str, cursor: tuple[int, int] | None = None) -> bool:
+        """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
+        if self.layout is None or self.typed_text(ansi, cursor) != "":
+            return False
+        return self.layout.read([ANSI.sub("", line) for line in ansi.rstrip().splitlines()]).composer is not None
+
+    def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:
+        """`_typed_match` from the box's match, made from line `offset` on."""
         if found is None or found is TIMED_OUT or self.config.submit is None:
             return None
-        offset = max(0, len(lines) - self.config.submit.last_lines)
         pos = found.start(1) if found.start(1) >= 0 else found.start()
         at = offset + found.string.count("\n", 0, pos)
         return found.group(1) or "", at
@@ -1278,8 +1293,8 @@ class Runtime:
         plain = [ANSI.sub("", line) for line in raw]
         while plain and not plain[-1].strip():
             plain.pop()
-        found = self._submit_match(plain)
-        matched = self._typed_of(plain, found)
+        found, offset = self._box_match(plain)
+        matched = self._typed_of(found, offset)
         if matched is None:
             return None
         typed, at = matched
@@ -1292,15 +1307,14 @@ class Runtime:
         if ghost is not None and found is not None and found is not TIMED_OUT:
             if self.submit_image and self.submit_image.search(typed) is not None:
                 return typed  # a picture pasted in is never a ghost
-            span = self._box_text_span(plain, found)
+            span = self._box_text_span(offset, found)
             if ghost_only(ghost, raw, *span, cursor):
                 return ""
         return typed
 
-    def _box_text_span(self, lines: list[str], found: re.Match[str]) -> tuple[int, int, int]:
-        """Where `SubmitConfig.box`'s group 1 lies in `lines`: its first line, its first character in that line,
+    def _box_text_span(self, offset: int, found: re.Match[str]) -> tuple[int, int, int]:
+        """Where group 1 of the box's match from line `offset` on lies: its first line, its first character there,
         its last line."""
-        offset = max(0, len(lines) - self.config.submit.last_lines) if self.config.submit else 0
         begin = found.start(1) if found.start(1) >= 0 else found.start()
         end = found.end(1) if found.end(1) >= 0 else begin
         first = offset + found.string.count("\n", 0, begin)
