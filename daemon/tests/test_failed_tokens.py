@@ -181,6 +181,18 @@ def test_a_burst_gets_no_more_comparisons_than_the_limit(make_app: MakeApp, monk
     assert app.state.failed_tokens._places == {}
 
 
+def test_an_unexpanded_mcp_token_is_never_compared(make_app: MakeApp) -> None:
+    """It counts as nothing presented, so it must not be a way to guess: not even a right one gets in."""
+    odd = "${a-shared-token-of-this-form}"
+    app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": odd})
+    client = at(app)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    codes = {client.post("/v1/mcp", json=body, headers=bearer(t)).status_code for t in (odd, "${other}")}
+    assert codes == {401} and app.state.incidents.tracker.counted == 0
+    assert client.post("/v1/mcp", json=body, headers=bearer("${not-closed")).status_code == 401
+    assert app.state.incidents.tracker.counted == 1  # anything else is compared, and counts
+
+
 def test_a_place_is_held_once_per_token_and_given_back() -> None:
     limiter = FailedTokens(ClientAddress([]), FailedTokenSettings(attempts=5), Clock())
     one, two = _conn(GUESSER, "right"), _conn(GUESSER, "right")
