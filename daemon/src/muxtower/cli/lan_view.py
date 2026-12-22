@@ -13,7 +13,7 @@ from muxtower.lan.config import ConfigUnreadable, LanConfig, Mode, read
 from muxtower.lan.identify import Ports, identify, missing
 from muxtower.lan.name import local_name
 from muxtower.lan.plan import Place, Plan, places, plan
-from muxtower.lan.router import couldnt_read
+from muxtower.lan.router import couldnt_read, next_step
 from muxtower.lan.scan import Scan, scan
 
 CAVEAT = (
@@ -117,7 +117,7 @@ def lan_status(settings: Settings) -> list[str]:
             else "not served"
         )  # fmt: skip
         if place.why and state != "served":
-            state += f" ({couldnt_read(place.why)})"
+            state += f" ({couldnt_read(place.why)}). {next_step(place.why, place.network.gateway)}"
         lines.append(f"Here: {place.network} on {place.interface} ({place.address}): {state}")
     for address in sorted(view.plan.open):
         listening = "listening" if _listening(address, settings.port) else "not listening yet"

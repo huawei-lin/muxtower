@@ -53,7 +53,7 @@ src/muxtower/
               (pure) says which private addresses to serve, live.py adds and removes listeners on the running
               uvicorn (`LanServer`), service.py is the loop (config file read again, fails closed, widening told),
               hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only.
-              A lookup here that can come back empty returns why (`Unknown`), never a silent None, and the CLI says it
+              A router lookup here that can come back empty returns why (`Unknown`), never a silent None, and the CLI says it
               with one next step (`router.py` `next_step`)
   connection/ how a request reached the daemon, for display only (`GET /v1/connection`): registry.py (which headers mean
               what, a table), classify.py (pure), serve_config.py (what this machine's Tailscale serves, pure), words.py;

@@ -17,7 +17,7 @@ from muxtower.lan.config import read
 from muxtower.lan.identify import Ports
 from muxtower.lan.networks import Network
 from muxtower.lan.plan import plan
-from muxtower.lan.router import Sent, Unknown
+from muxtower.lan.router import Sent, Unknown, next_step
 from muxtower.lan.scan import Interface, Scan, scan
 
 MAC = "02:00:5e:00:53:01"
@@ -210,7 +210,8 @@ def test_expose_status_says_why_and_asks_an_idle_approved_router(machine: Machin
     assert "Asking the router for its hardware address…" in capsys.readouterr().err
     assert (
         "Here: 192.168.77.0/24 via 192.168.77.1 on eth0 (192.168.77.20): not approved "
-        "(couldn't read the router's hardware address: the system refused to send to the router)"
+        "(couldn't read the router's hardware address: the system refused to send to the router). "
+        + next_step(Unknown.REFUSED, "192.168.77.1")
     ) in lines
     machine.file.write_text(f'lan = "approved"\nlan_networks = ["{HOME}"]\n')
     machine.scans = [Scan((home(None, Unknown.NO_ENTRY),)), Scan((home(),))]
