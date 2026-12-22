@@ -14,9 +14,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { GROUP_OPTIONS, type GroupBy, type SessionQuery } from '../model/query'
+import { GROUP_OPTIONS, queryTitle, type GroupBy, type SessionQuery } from '../model/query'
 import { useMarkRead } from '../api/use-session-marks'
-import { folderName, type SessionEntry } from '../model/facets'
+import type { SessionEntry } from '../model/facets'
 import { scopeOf, scopeSearch, type ListSearch } from '../model/search'
 import { useListPrefs } from '../store'
 import { ink, look } from '@/components/ui/intents'
@@ -111,16 +111,15 @@ export function ListMenu({
 export function ScopeChip({ query, search }: { query: SessionQuery; search: ListSearch }) {
   const scope = scopeOf(query)
   if (!scope || (scope.device && !scope.folder && !scope.agent && !scope.source && !scope.account && !scope.project)) return null
-  const label = [scope.project, scope.device, scope.folder ? folderName(scope.folder) : null, scope.agent, scope.source, scope.account]
-    .filter(Boolean)
-    .join(' › ')
+  const folder = scope.folder ? queryTitle(query) : null // named as the list's title says it
+  const label = [scope.project, scope.device, folder?.short, scope.agent, scope.source, scope.account].filter(Boolean).join(' › ')
   return (
     <Link
       to="/"
       search={scopeSearch(search, { view: 'all' })}
       className={`${look.pill} ${ink.meta} inline-flex max-w-full items-center gap-1 self-start py-1 pr-2 pl-3`}
       aria-label={`Show everything, not only ${label}`}
-      title={scope.folder}
+      title={folder?.title}
     >
       <span className="truncate">{label}</span>
       <X className={`${ink.quiet} size-3.5 shrink-0`} aria-hidden />

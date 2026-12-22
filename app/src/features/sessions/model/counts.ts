@@ -13,11 +13,12 @@ import {
   markAmong,
   placeOf,
   statusOf,
+  type Place,
   type RuntimeMark,
   type SessionEntry,
 } from './facets'
 import { belongingsOf } from './belongs'
-import { withRepositories } from './folders'
+import { nestFolders, withRepositories, type Nested } from './folders'
 import { anchorOf, anchorOfProject, homeKind, worktreeOf, type PlaceKind } from './places'
 import { SOURCE_ORDER, accountLabel, agentLabel, deviceLabel, folderLabel, orderBy, projectLabel, sourceLabel, type View } from './query'
 import { needsYou } from '@/lib/needs-you'
@@ -84,9 +85,43 @@ export function facetsOf(entries: SessionEntry[]): Facets {
  *  dialogs ask for the same counts on every render of each. Read only. */
 const facetsCache = new WeakMap<SessionEntry[], Facets>()
 
-/** The rows of one device's folders (`here`: its sessions), before they are nested (`nestFolders`): the sidebar shows
- *  them, and choosing one lists by them (`filter.ts`), so that a row lists what it counts. */
-export function folderRows(here: SessionEntry[]): Facet[] {
+/** One device's folders: its rows, and those rows as a tree. */
+export interface FolderTree {
+  rows: Facet[]
+  tree: Nested<Facet>[]
+}
+
+const treesCache = new WeakMap<SessionEntry[], Map<Place, Map<string, FolderTree>>>()
+
+/** Each device's folders, by its label, of the sessions in one place (listed, archived…): the sidebar counts by them,
+ *  and choosing a row lists by them (`filter.ts`), so that a row lists what it counts. Worked out once per list of
+ *  entries and place: the sidebar asks for every row of every device, each time a session changes. Read only. */
+export function folderTreesOf(entries: SessionEntry[], place: Place): Map<string, FolderTree> {
+  let byPlace = treesCache.get(entries)
+  if (!byPlace) treesCache.set(entries, (byPlace = new Map()))
+  let trees = byPlace.get(place)
+  if (!trees) {
+    const byDevice = new Map<string, SessionEntry[]>()
+    for (const entry of entries) {
+      if (isAssistant(entry.session) || placeOf(entry.session) !== place) continue
+      const device = deviceLabel(entry)
+      const here = byDevice.get(device)
+      if (here) here.push(entry)
+      else byDevice.set(device, [entry])
+    }
+    trees = new Map(
+      [...byDevice].map(([device, here]) => {
+        const rows = folderRows(here)
+        return [device, { rows, tree: nestFolders(rows, UNKNOWN_FOLDER) }]
+      }),
+    )
+    byPlace.set(place, trees)
+  }
+  return trees
+}
+
+/** The rows of one device's folders (`here`: its sessions), before they are nested. */
+function folderRows(here: SessionEntry[]): Facet[] {
   const worktrees = facet(
     here.filter((e) => worktreeOf(e.session)),
     (e) => worktreeOf(e.session)!.label,
@@ -115,6 +150,7 @@ export function folderRows(here: SessionEntry[]): Facet[] {
 function countFacets(entries: SessionEntry[]): Facets {
   const counted = entries.filter((e) => !isAssistant(e.session) && placeOf(e.session) === 'listed')
   const places = belongingsOf(entries)
+  const trees = folderTreesOf(entries, 'listed')
   return {
     views: {
       all: counted.length,
@@ -132,7 +168,7 @@ function countFacets(entries: SessionEntry[]): Facets {
     ),
     devices: facet(counted, deviceLabel, NO_ENVIRONMENT).map((device) => {
       const here = counted.filter((e) => deviceLabel(e) === device.label)
-      const folders = folderRows(here)
+      const folders = trees.get(device.label)!.rows
       // Like the list: a lone "Unknown folder" is no second level.
       const shown = here.map((e) => e.session.machine_label).find(Boolean) ?? device.label
       return { ...device, shown, folders: folders.length === 1 && folders[0].label === UNKNOWN_FOLDER ? [] : folders }

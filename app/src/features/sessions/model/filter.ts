@@ -1,7 +1,7 @@
 /** Which sessions the list shows for a query: its view, scope, chip and search text. */
 import { belongingsOf } from './belongs'
 import { inChip } from './chip-groups'
-import { folderRows, type Facet } from './counts'
+import { folderTreesOf, type Facet } from './counts'
 import { nestFolders } from './folders'
 import { UNKNOWN_FOLDER, isAssistant, placeOf, projectGroupOf, statusOf, type SessionEntry } from './facets'
 import { inTerms, searchTerms, textScore } from './match'
@@ -24,12 +24,7 @@ export { searchTerms } from './match'
 export function filterEntries(entries: SessionEntry[], query: SessionQuery): SessionEntry[] {
   const terms = searchTerms(query.q ?? '')
   const places = belongingsOf(entries)
-  const inFolder = query.folder
-    ? folderHolds(
-        entries.filter((e) => !isAssistant(e.session) && placeOf(e.session) === placeIn(query.view)),
-        query.folder,
-      )
-    : null
+  const inFolder = query.folder ? folderHolds(entries, query, query.folder) : null
   return entries.filter((entry) => {
     const status = statusOf(entry.session)
     if (placeOf(entry.session) !== placeIn(query.view)) return false
@@ -48,24 +43,24 @@ export function filterEntries(entries: SessionEntry[], query: SessionQuery): Ses
   })
 }
 
-/** The sidebar's row a session is counted on: its worktree's, else its place's (`folderRows`). */
+/** The sidebar's row a session is counted on: its worktree's, else its place's. */
 const rowOf = (entry: SessionEntry) => worktreeOf(entry.session)?.label ?? folderLabel(entry)
 
-/** Whether a session is listed in a folder row of the sidebar: what the row counts, by the same tree of the same
- *  sessions, so its own and those of every row under it. `all`: the sessions of the view's place, whatever else the
- *  query asks. A folder with no row of its own (an older link) holds what one there would. */
-function folderHolds(all: SessionEntry[], folder: string): (entry: SessionEntry) => boolean {
+/** Whether a session is listed in the folder row `query.folder` of the sidebar: what the row counts, by the same tree
+ *  (`folderTreesOf`), so its own sessions and those of every row under it. A folder with no row of its own (an older
+ *  link) holds what one there would. */
+function folderHolds(entries: SessionEntry[], query: SessionQuery, folder: string): (entry: SessionEntry) => boolean {
   const direct = directlyIn(folder)
   if (direct) return (entry) => folderLabel(entry) === direct && !projectGroupOf(entry.session)
-  const held = new Map(
-    [...new Set(all.map(deviceLabel))].map((device) => {
-      const rows = folderRows(all.filter((e) => deviceLabel(e) === device))
-      const listed = rows.some((r) => r.label === folder) ? rows : [...rows, { label: folder, count: 0, needs: 0 }]
-      const under = new Set([folder])
-      // Each row comes after its parent's.
-      for (const { item, parent } of nestFolders<Facet>(listed, UNKNOWN_FOLDER)) if (parent && under.has(parent)) under.add(item.label)
-      return [device, under]
-    }),
-  )
+  const held = new Map<string, Set<string>>()
+  for (const [device, { rows, tree }] of folderTreesOf(entries, placeIn(query.view))) {
+    if (query.device && device !== query.device) continue
+    const listed = rows.some((r) => r.label === folder)
+    const under = new Set([folder])
+    // Each row comes after its parent's.
+    for (const { item, parent } of listed ? tree : nestFolders<Facet>([...rows, { label: folder, count: 0, needs: 0 }], UNKNOWN_FOLDER))
+      if (parent && under.has(parent)) under.add(item.label)
+    held.set(device, under)
+  }
   return (entry) => Boolean(held.get(deviceLabel(entry))?.has(rowOf(entry)))
 }
