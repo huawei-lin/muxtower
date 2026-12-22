@@ -56,7 +56,7 @@ def next_step(why: Unknown, gateway: object, platform: str = sys.platform) -> st
     elif why is Unknown.REFUSED and platform == "darwin":
         step = "Allow your terminal app in System Settings > Privacy & Security > Local Network"
     elif why is Unknown.REFUSED:
-        step = "A firewall may be blocking sends to the router: allow them"
+        step = "A firewall or a missing route may be blocking sends to the router: fix that"
     elif why is Unknown.OTHER_INTERFACE:
         step = "Two interfaces are on this network: turn one of them off"
     elif why in (Unknown.COMMAND, Unknown.TIMEOUT):

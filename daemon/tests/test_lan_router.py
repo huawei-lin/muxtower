@@ -224,7 +224,8 @@ def test_one_next_step_for_each_failure() -> None:
             assert step.endswith("then run `muxtower expose lan`.") and "moment" not in step
     assert "Local Network" in next_step(Unknown.REFUSED, GATEWAY, "darwin")
     assert "arp -n 192.0.2.168" in next_step(Unknown.TIMEOUT, GATEWAY, "darwin")
-    assert "firewall" in next_step(Unknown.REFUSED, GATEWAY, "linux")
+    refused = next_step(Unknown.REFUSED, GATEWAY, "linux")
+    assert refused.startswith("A firewall or a missing route may be blocking sends to the router")
     assert "ping" not in next_step(Unknown.REFUSED, GATEWAY, "linux")
     for platform in ("darwin", "linux"):  # an address given up is no missing permission
         assert next_step(Unknown.DOWN, GATEWAY, platform) == "Wait 20 s, then run `muxtower expose lan`."
