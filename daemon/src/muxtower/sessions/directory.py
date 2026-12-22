@@ -72,9 +72,9 @@ from muxtower.slash.service import parse as parse_slash
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
+from muxtower.terminal.given_up import GONE, PUSH_SECONDS
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
-from muxtower.terminal.submit import GONE, PUSH_SECONDS
 from muxtower.tokens.models import SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
 

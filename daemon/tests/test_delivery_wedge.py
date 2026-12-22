@@ -16,9 +16,9 @@ from fastapi.testclient import TestClient
 from muxtower.runtimes.spec import SubmitConfig
 from muxtower.sessions.models import CreateSession
 from muxtower.teams.ports import Task
+from muxtower.terminal.given_up import PUSH_ROUNDS, PUSH_WAITS
 from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
-from muxtower.terminal.submit import PUSH_ROUNDS, PUSH_WAITS
 from muxtower.terminal.typed import Look, Typed, flat
 from tests import screens
 from tests.fakes import FakePane, FakeTmux

@@ -100,7 +100,8 @@ src/muxtower/
               (remote_places.py: a session whose folder is on another machine, read there: a node is asked `place`)
               (describe.py: how a session is said: device, what reaches it, harness)
   terminal/   capture, input, resize, stream frames; submit.py: a typed message proved sent (a hook, its box), else
-              Enter again, a few times, else "typed but not sent" (`Session.unsent`), and sent before the next message;
+              Enter again, a few times, else "typed but not sent" (`Session.unsent`), and sent before the next message
+              (given_up.py; typed_messages.py: those not proved yet);
               typed.py: whether the box holds that message (as text, or as the agent's token for a long paste), kept
               across a restart as a keyed digest (typed_repository.py), so it never passes for the owner's draft
   approval/   pending actions, approve/deny, auto-approve policy
