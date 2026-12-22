@@ -19,6 +19,8 @@ from muxtower.sessions import monitor as monitor_module
 from muxtower.terminal.ports import PaneInfo
 from tests.fakes import FakeTmux
 
+pytestmark = pytest.mark.usefixtures("no_collection")
+
 QUICK = 1.0  # seconds: what the API takes at most while something else is slow
 HOLD = 2.5  # seconds the slow thing takes
 

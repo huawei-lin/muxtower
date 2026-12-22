@@ -215,6 +215,7 @@ Whether a session shows in a list (listed, hidden, archived) is decided once, by
 ## Testing
 
 - pytest + httpx `AsyncClient` against an app built by the factory with a temp state dir.
+- A test that times one thing once against a second or less uses the `no_collection` fixture (`tests/conftest.py`): a full garbage collection stops the process for up to a second in the whole suite. Better still, the best of a few tries.
 - tmux is replaced at the `TmuxPort` boundary by `tests/fakes.py`, Remote Control at `RemoteControlPort` by `tests/rc_fakes.py`, in unit tests; tests never call Anthropic. `tests/integration/` runs against a real tmux server on a throwaway socket (skipped when tmux is missing). Never touch the user's real tmux servers in tests.
 - Anything read off the screen as a prompt or a menu goes through `Runtime.dialog_lines` (with or without the panel's frame), never the whole screen: the conversation above the input box quotes dialogs and echoes past prompts ("❯ " and its wrapped lines) that line up like choices.
 - Screen rules are tested against screen samples in `tests/screens.py`, shaped like real captures (no side borders, full-width separators); a new rule or a rule fix adds a sample. Never commit a real capture: it contains someone's conversation.

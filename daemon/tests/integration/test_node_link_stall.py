@@ -24,6 +24,7 @@ from tests.integration.test_node_link import Running, _free_port, _settings, _un
 HOLD = 8.0  # seconds the hub's database lock is held: twice the pong timeout below
 
 
+@pytest.mark.usefixtures("no_collection")
 def test_the_link_stays_up_while_the_hubs_database_is_held(
     hub: tuple[FastAPI, str],  # noqa: F811 - the fixture
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

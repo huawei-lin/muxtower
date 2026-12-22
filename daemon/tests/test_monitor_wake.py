@@ -14,6 +14,7 @@ from muxtower.terminal.models import SendInput
 from tests.fakes import FakeTmux
 
 
+@pytest.mark.usefixtures("no_collection")
 async def test_typing_shows_without_waiting_for_the_next_tick(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
     session = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="w"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)

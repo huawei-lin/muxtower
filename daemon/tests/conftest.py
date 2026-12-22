@@ -1,3 +1,4 @@
+import gc
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -76,6 +77,19 @@ def no_caller_left_over() -> Iterator[None]:
     token = CALLER.set(Caller("unknown"))
     yield
     CALLER.reset(token)
+
+
+@pytest.fixture
+def no_collection() -> Iterator[None]:
+    """For a test that times one thing once, against a second or less: no full garbage collection falls in it. One stops
+    the whole process, 0.3 to 1.2 s in a run of the suite: each app a test builds is some 19,000 objects in cycles,
+    which only a collection frees, those of a score of tests at a time."""
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
 
 
 @pytest.fixture

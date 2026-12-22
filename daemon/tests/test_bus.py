@@ -6,9 +6,12 @@ import threading
 import time
 from typing import Any
 
+import pytest
+
 from muxtower.infra.bus import EventBus
 
 
+@pytest.mark.usefixtures("no_collection")
 def test_a_frame_published_from_a_thread_wakes_a_waiting_subscriber_promptly() -> None:
     async def scenario() -> tuple[tuple[str, Any], float, bool]:
         bus = EventBus()

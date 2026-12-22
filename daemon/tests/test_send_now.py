@@ -41,6 +41,7 @@ def test_an_agent_without_such_keys_has_no_queue_to_send() -> None:
             assert runtime.queue_of(screens.QUEUED_TOOL) is Queue.NONE
 
 
+@pytest.mark.usefixtures("no_collection")
 def test_reading_the_queue_stays_fast_on_a_long_screen() -> None:
     claude = load_runtimes(None)["claude-code"]
     started = time.perf_counter()

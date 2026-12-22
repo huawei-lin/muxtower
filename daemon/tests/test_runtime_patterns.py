@@ -94,6 +94,7 @@ pattern = 'Allow this'
 STUCK = "a" * 60 + "!"
 
 
+@pytest.mark.usefixtures("no_collection")
 def test_an_owners_runaway_pattern_is_no_match_and_the_daemon_goes_on(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
