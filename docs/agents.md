@@ -230,7 +230,7 @@ Side chat is offered on every running session, with an updated hub and node. A t
 
 OpenCode has no side chat. A fork can inherit subagent capabilities and, as it carries the whole thread, costs what that much context costs.
 
-A failed fork is never retried automatically. **Retry** repeats the failed request. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither path reads the terminal screen or types into it.
+A failed fork is never retried automatically. **Retry** repeats the failed request. Choose **Ask with recent excerpt instead** to send recent visible prompts and replies (up to 12,000 characters) in place of the fork, alongside the selected text, question and recent side exchanges. Neither types into the terminal, and a fork never reads its screen.
 
 Native Codex `/btw` shares the pane. Before sending, check in **Terminal** that the main composer has focus. Hooks and thread IDs can’t predict where input will go. Focus can change before delivery. Main chat messages, team messages, queued input and keys sent through the pane follow focus. Thread-addressed app-server RPCs bypass focus.
 
