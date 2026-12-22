@@ -2,9 +2,10 @@
 nothing of this machine's), 29 panes (23 "claude", 8 of them going to work and back, and 6 "codex"), 550 archived
 sessions, 512 Remote Control ids, and stream clients that read the session list.
 
-    poetry run python -m tests.bench_hub [seconds] [--src DIR]
+    poetry run python -m tests.bench_hub [seconds] [--src DIR] [--changes]
 
-`--src`: another checkout's `daemon/src`, to compare with, measured by this same file. Prints what the daemon used, how
+`--src`: another checkout's `daemon/src`, to compare with, measured by this same file. `--changes`: the clients take
+what changed in the list instead of whole ones. Prints what the daemon used, how
 long each list frame held the event loop, how late the loop was, and how many frames equalled the one before. Takes a
 minute and a half; not collected by pytest. It ends its own processes and removes its folder, however it ends."""
 
@@ -66,9 +67,9 @@ def daemon(report: Path) -> None:
         return made
 
     def timed_encode(self: Any, frame: Any, **kwargs: Any) -> Any:
-        big, began = len(frame.data) > 100_000, time.perf_counter()
+        lists, began = bytes(frame.data[:17]) == b'{"type":"sessions', time.perf_counter()
         made = encode(self, frame, **kwargs)
-        if big:
+        if lists:
             held["deflate"].append(time.perf_counter() - began)
         return made
 
@@ -210,17 +211,44 @@ def cpu(pid: int) -> list[float]:
     return [int(v) / os.sysconf("SC_CLK_TCK") for v in fields[11:15]]
 
 
-async def client(url: str, token: str, frames: list[str]) -> None:
+async def client(url: str, token: str, frames: list[str], changes: bool) -> None:
     from websockets.asyncio.client import connect
 
     protocols: Any = ["muxtower", f"bearer.{token}"]
     async with connect(url, subprotocols=protocols, max_size=None) as ws:
-        await ws.send('{"type":"subscribe","topic":"sessions"}')
+        await ws.send(json.dumps({"type": "subscribe", "topic": "sessions", "changes": changes}))
         async for message in ws:
             frames.append(str(message))
 
 
-async def measure(process: "subprocess.Popen[bytes]", port: int, token: str, seconds: float, report: Path) -> None:
+def listed_by(frames: list[str]) -> list[dict[str, Any]]:
+    """The list a client holds after its frames, whole ones or changes."""
+    held: dict[str, dict[str, Any]] = {}
+    for frame in map(json.loads, frames):
+        if frame["type"] == "sessions":
+            held = {s["id"]: s for s in frame["sessions"]}
+            continue
+        held = {sid: s for sid, s in held.items() if sid not in frame["removed"]}
+        held |= {s["id"]: s for s in frame["changed"]}
+        if frame["order"] is not None:
+            held = {sid: held[sid] for sid in frame["order"]}
+    return list(held.values())
+
+
+def report_sizes(frames: list[str]) -> None:
+    kinds: dict[str, list[float]] = {}
+    for frame in frames:
+        ordered = frame.startswith('{"type":"sessions_changes"') and not frame.endswith('"order":null}')
+        kind = "changes with an order" if ordered else frame[9:].split('"', 1)[0]
+        kinds.setdefault(kind, []).append(len(frame.encode()) / 1000)
+    for kind, sizes in sorted(kinds.items()):
+        print(f"  {kind}: {len(sizes)}, p50 {percentile(sizes, 0.5):.1f} KB, p90 {percentile(sizes, 0.9):.1f} KB, "
+              f"largest {max(sizes):.1f} KB")  # fmt: skip
+
+
+async def measure(
+    process: "subprocess.Popen[bytes]", port: int, token: str, seconds: float, report: Path, changes: bool
+) -> None:
     for _ in range(150):
         try:
             _, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -231,12 +259,13 @@ async def measure(process: "subprocess.Popen[bytes]", port: int, token: str, sec
                 raise SystemExit("the daemon ended at its start") from None
             await asyncio.sleep(0.2)
     got: list[list[str]] = [[] for _ in range(CLIENTS)]
-    clients = [asyncio.create_task(client(f"ws://127.0.0.1:{port}/v1/stream", token, frames)) for frames in got]
+    url = f"ws://127.0.0.1:{port}/v1/stream"
+    clients = [asyncio.create_task(client(url, token, frames, changes)) for frames in got]
     await asyncio.sleep(WARM_UP)
     for task in clients:
         if task.done():
             task.result()
-    last = [frames[-1] for frames in got]
+    warm = [frames[:] for frames in got]
     for frames in got:
         frames.clear()
     process.send_signal(signal.SIGUSR1)
@@ -250,15 +279,17 @@ async def measure(process: "subprocess.Popen[bytes]", port: int, token: str, sec
     used = [(b - a) / took * 100 for a, b in zip(before, after, strict=True)]
     print(f"CPU, % of a core: daemon {used[0] + used[1]:.1f} (user {used[0]:.1f}, sys {used[1]:.1f}), "
           f"its children {used[2] + used[3]:.1f}")  # fmt: skip
-    listed = json.loads(got[0][-1])["sessions"]
+    listed = listed_by(warm[0] + got[0])
+    assert all(listed_by(w + g) == listed for w, g in zip(warm, got, strict=True)), "the clients hold different lists"
     states = [s["state"] for s in listed if not s["archived_at"]]
     live = ", ".join(f"{states.count(s)} {s}" for s in sorted(set(states)))
     again = sum(1 for s in listed if s["resume_blocked"] is None and s["archived_at"])
     print(f"listed {len(listed)}: {len(states)} live ({live}), {again} can be started again")
     for n, frames in enumerate(got):
-        equal = sum(a == b for a, b in zip([last[n], *frames], frames, strict=False))
-        print(f"client {n}: {len(frames) / took * 60:.0f} list frames a minute, {len(frames[-1]) / 1e6:.2f} MB each, "
+        equal = sum(a == b for a, b in zip([warm[n][-1], *frames], frames, strict=False))
+        print(f"client {n}: {len(frames) / took * 60:.0f} list frames a minute, "
               f"{equal} of {len(frames)} equal to the one before")  # fmt: skip
+        report_sizes(frames)
     held = json.loads(report.read_text())
     ms = {k: [v * 1000 for v in vs] for k, vs in held.items()}
     for name, what in (("json", "making a frame's text on the loop"), ("deflate", "compressing a frame on the loop"),
@@ -272,6 +303,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("seconds", nargs="?", type=float, default=60.0)
     parser.add_argument("--src", type=Path, default=Path(__file__).resolve().parents[1] / "src")
+    parser.add_argument("--changes", action="store_true")
     parser.add_argument("--daemon", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.daemon:
@@ -306,7 +338,7 @@ def main() -> None:
             )  # fmt: skip
         print(f"source: {args.src.resolve()}")
         try:
-            asyncio.run(measure(process, port, token, args.seconds, root / "report"))
+            asyncio.run(measure(process, port, token, args.seconds, root / "report", args.changes))
         except BaseException:
             print((root / "log").read_text()[-3000:], file=sys.stderr)
             raise
