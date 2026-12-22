@@ -30,6 +30,7 @@ from muxtower.runtimes.concierge_config import (
     checked_concierge,
     within_own_host_tools,
 )
+from muxtower.runtimes.errors import Errors, ErrorsConfig
 from muxtower.runtimes.faint import is_faint
 from muxtower.runtimes.ghost import GhostConfig, ghost_only
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
@@ -669,6 +670,8 @@ class RuntimeConfig(BaseModel):
     # dropped at load, logged: the runtime then runs unlinked (its screen rules), as without one.
     server: Annotated[ServerConfig | None, SHIPPED, MERGE_TABLE] = None
     rules: Annotated[list[RuleConfig], MERGE_ORDERED_KEYED("name")] = Field(default_factory=list)
+    # What kind of failure ended a turn, by the agent's own codes and words (`runtimes/errors.py`).
+    errors: Annotated[ErrorsConfig, SHIPPED, MERGE_TABLE] = Field(default_factory=ErrorsConfig)
     # What runs once a folder is trusted, for a rule with `team_trust` (`TrustConfig`). The copy's own, as rules are.
     trust: Annotated[TrustConfig | None, MERGE_TABLE] = None
     # Starting it again after its machine restarted (`sessions/interrupted.py`): what resumes a conversation
@@ -880,6 +883,8 @@ class Runtime:
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
         self.layout = Layout(config.name, config.layout) if config.layout else None
         self.layout_patterns = self.layout.patterns() if self.layout else []  # for what walks the patterns
+        self.errors = Errors(config.name, config.errors)
+        self.error_patterns = [*self.errors.patterns.values(), *self.errors.resets.values()]
         self.interaction = Interaction(config.name, config.interaction)
         # Kept here too, so whatever walks a runtime's patterns (their timing test) finds them.
         self.interaction_patterns = [*self.interaction.hints, *self.interaction.not_footer, *self.interaction.chrome]

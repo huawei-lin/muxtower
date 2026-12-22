@@ -256,3 +256,31 @@ format = "toml"
 files = ["{home}/config.toml"]
 key = "model_auto_compact_token_limit"
 min_tokens = 1000
+
+[errors.codes]
+# `error.codex_error_info` of a rollout's `task_complete` (openai/codex, protocol.rs `CodexErrorInfo`, 0.145 to 0.179).
+login_required = ["unauthorized"]
+usage_limit = [
+  "usage_limit_exceeded", "session_budget_exceeded", "api_key_spend_limit_exceeded", "project_spend_limit_exceeded",
+  "organization_spend_limit_exceeded", "gateway_spend_limit_exceeded",
+]
+rate_limited = ["rate_limit_exceeded"]
+connection = [
+  "server_overloaded", "flex_unavailable", "http_connection_failed", "response_stream_connection_failed",
+  "internal_server_error", "response_stream_disconnected", "response_too_many_failed_attempts",
+]
+
+# On the screen a failure has no code.
+[[errors.text]]
+name = "signed-out"
+kind = "login_required"
+pattern = '(?i)\b(?:sign|log)\s+in\s+again\b'
+
+[[errors.text]]
+name = "usage-limit"
+kind = "usage_limit"
+pattern = '(?i)\bhit\s+your\s+usage\s+limit\b'
+resets = '(?i)\btry\s+again\s+at\s+(?P<at>(?:[A-Z][a-z]{2}\s+\d{1,2}(?:st|nd|rd|th),\s+\d{4}\s+)?\d{1,2}:\d\d\s+[AP]M)'
+resets_formats = [
+  "%b %dst, %Y %I:%M %p", "%b %dnd, %Y %I:%M %p", "%b %drd, %Y %I:%M %p", "%b %dth, %Y %I:%M %p", "%I:%M %p",
+]

@@ -164,3 +164,10 @@ id = "auto"
 label = "Auto (requires sandbox)"
 args = ["--mode", "auto"]
 dangerous = true
+
+[[errors.text]]
+name = "quota"
+kind = "usage_limit"
+pattern = '(?i)\bquota\b[^.]{0,40}\b(?:reached|exceeded)\b'
+resets = '(?i)\bresets\s+(?P<at>(?:[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+)?\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
