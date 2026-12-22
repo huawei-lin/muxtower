@@ -161,6 +161,7 @@ from muxtower.teamtrust.service import TeamTrust
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
+from muxtower.terminal.session_frames import SessionFrames
 from muxtower.terminal.typed_repository import SqliteTypedInputs
 from muxtower.tokens.wiring import LocalTokens
 from muxtower.triggers.models import Trigger
@@ -817,7 +818,7 @@ def create_app(
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
-        connection=connection,
+        connection=connection, session_frames=SessionFrames(),
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=client_address,
         failed_tokens=FailedTokens(client_address, settings.failed_tokens),
     )  # fmt: skip

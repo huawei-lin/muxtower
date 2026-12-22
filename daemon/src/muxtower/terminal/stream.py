@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import itertools
 import logging
+import time
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
@@ -23,6 +24,7 @@ from muxtower.security.middleware import mark
 from muxtower.security.models import FailureKind, Mark, NotAGuess
 from muxtower.sessions.models import ConversationItem, ConversationNews, Session
 from muxtower.terminal.patches import ScreenUpdate
+from muxtower.terminal.session_frames import SessionFrames
 
 logger = logging.getLogger("muxtower.stream")
 FULL_EVERY = 200  # patches in a row before a whole screen again, to set right whatever went wrong
@@ -33,6 +35,9 @@ RETRY_SECONDS = (1.0, 2.0, 4.0, 8.0, 15.0)
 # Never read again sooner than this after the last read: a busy hub publishes its session list most ticks,
 # and a node's conversation that is unavailable is asked of the node each time.
 RETRY_FLOOR_SECONDS = 1.0
+# A session list equal to the last one sent is sent again only this long after it: the app also fills its list from the
+# answers to its own requests, and one read between two changes would else stay shown when the second undid the first.
+OWED_SECONDS = 10.0
 router = APIRouter(prefix="/v1", tags=["stream"])
 
 
@@ -176,6 +181,8 @@ class _Connection:
         self.ws = ws
         self.app = ws.app
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        self.sent_sessions: tuple[str, float] | None = None  # the last session list this client was sent, and when
+        self.owes_sessions = False  # one equal to it was not sent since
         self.screens: dict[str, int] = {}  # session id -> history
         self.patched: dict[str, int | None] = {}  # session id -> the screen it last got, when it takes patches
         self.patches_since_full: dict[str, int] = {}
@@ -186,18 +193,37 @@ class _Connection:
     async def send(self, frame: BaseModel) -> None:
         await self.ws.send_text(frame.model_dump_json())
 
-    async def send_sessions(self) -> None:
-        sessions = await asyncio.to_thread(self.app.state.directory.list)
-        await self.send(SessionsFrame(sessions=sessions))
+    async def send_sessions(self, always: bool = False) -> None:
+        """The session list as it is now, unless it is, to the byte, what this client was sent last (`always`: also
+        then, for a subscribe and one owed)."""
+        frames: SessionFrames = self.app.state.session_frames
+        text = await asyncio.to_thread(lambda: frames.text(self.app.state.directory.list()))
+        last, now = self.sent_sessions, time.monotonic()
+        if not always and last is not None and now - last[1] < OWED_SECONDS and last[0] == text:
+            self.owes_sessions = True
+            return
+        await self.ws.send_text(text)
+        self.sent_sessions, self.owes_sessions = (text, time.monotonic()), False
+
+    async def next(self) -> tuple[str, Any] | None:
+        """What was published next; None: a session list not sent (`owes_sessions`) is due now."""
+        if not self.owes_sessions or self.sent_sessions is None:
+            return await self.queue.get()
+        try:
+            due = self.sent_sessions[1] + OWED_SECONDS - time.monotonic()
+            return await asyncio.wait_for(self.queue.get(), max(due, 0.0))
+        except TimeoutError:
+            return None
 
     async def handle(self, message: StreamSubscribe) -> None:
         bus, directory = self.app.state.bus, self.app.state.directory
         if message.topic == "sessions":
             if message.type == "subscribe":
                 bus.subscribe("sessions", self.queue)
-                await self.send_sessions()
+                await self.send_sessions(always=True)
             else:
                 bus.unsubscribe("sessions", self.queue)
+                self.owes_sessions = False
             return
         session_id = message.session_id or ""
         if message.topic == "spoken":
@@ -329,7 +355,11 @@ class _Connection:
 
     async def writer(self) -> None:
         while True:
-            topic, payload = await self.queue.get()
+            published = await self.next()
+            if published is None:
+                await self.send_sessions(always=True)
+                continue
+            topic, payload = published
             if topic == "sessions":
                 await self.send_sessions()
             elif topic.startswith("screen:"):
