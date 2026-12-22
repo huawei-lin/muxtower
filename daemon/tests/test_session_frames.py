@@ -1,19 +1,23 @@
 """The stream's session list: made once for every client, exactly the frame the contract says, and not sent again to a
 client whose last one it equals, but for one a little later."""
 
+import asyncio
 import json
+import threading
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.infra.bus import EventBus
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.terminal import stream
 from muxtower.terminal.session_frames import SessionFrames
-from muxtower.terminal.stream import SessionsFrame
+from muxtower.terminal.stream import SessionsFrame, StreamSubscribe
 
 
 def _some(app: FastAPI, tmp_path: Path) -> list[Session]:
@@ -99,3 +103,54 @@ def test_a_list_not_sent_for_being_equal_is_sent_a_little_later(
         assert ws.receive_json() == first  # with nothing else told
         _pong_next(ws)  # once: nothing owed any more
         assert json.dumps(first) == json.dumps({"type": "sessions", "sessions": []})
+
+
+@pytest.mark.parametrize("slow", ["reading", "sending"])
+async def test_a_list_published_during_a_subscribe_is_not_overtaken_by_the_older_one(slow: str) -> None:
+    """The subscribe's answer and the published lists come from two tasks. Here the subscribe's is slow, once: its list
+    is read, or on its way out, when a newer one is published."""
+    listed, sent = ["old"], []
+    began, go_on = asyncio.Event(), asyncio.Event()
+    loop, held = asyncio.get_running_loop(), threading.Event()
+
+    def read() -> str:
+        found = listed[0]
+        if slow == "reading" and not began.is_set():
+            loop.call_soon_threadsafe(began.set)
+            held.wait(5)
+        return found
+
+    async def send_text(text: str) -> None:
+        sent.append(text)
+        if slow == "sending" and len(sent) == 1:
+            began.set()
+            await go_on.wait()
+
+    bus = EventBus()
+    frames = SimpleNamespace(text=lambda found: found)
+    state = SimpleNamespace(bus=bus, directory=SimpleNamespace(list=read), session_frames=frames)
+    ws: Any = SimpleNamespace(app=SimpleNamespace(state=state), send_text=send_text)
+    connection = stream._Connection(ws)
+    writer = asyncio.create_task(connection.writer())
+    subscribe = asyncio.create_task(connection.handle(StreamSubscribe(type="subscribe", topic="sessions")))
+    try:
+        await asyncio.wait_for(began.wait(), 5)
+        listed[0] = "new"
+        bus.publish("sessions", None)
+        await asyncio.sleep(0.2)  # time for the writer to send it first, were it let
+        held.set()
+        go_on.set()
+        await asyncio.wait_for(subscribe, 5)
+        await asyncio.sleep(0.2)
+        assert sent == ["old", "new"]
+        bus.publish("sessions", None)
+        await asyncio.sleep(0.2)
+        assert sent == ["old", "new"]  # equal to the one sent last: skipped
+        listed[0] = "old"  # equal to the subscribe's, which is not what the client has
+        bus.publish("sessions", None)
+        await asyncio.sleep(0.2)
+        assert sent == ["old", "new", "old"]
+    finally:
+        held.set()
+        writer.cancel()
+        subscribe.cancel()

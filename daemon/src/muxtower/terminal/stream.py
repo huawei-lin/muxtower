@@ -181,6 +181,9 @@ class _Connection:
         self.ws = ws
         self.app = ws.app
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        # Reading a list, sending it and noting it as sent are one step: the reader (a subscribe) and the writer both do
+        # it, and one crossing the other would leave the client the older list.
+        self.sending_sessions = asyncio.Lock()
         self.sent_sessions: tuple[str, float] | None = None  # the last session list this client was sent, and when
         self.owes_sessions = False  # one equal to it was not sent since
         self.screens: dict[str, int] = {}  # session id -> history
@@ -197,13 +200,14 @@ class _Connection:
         """The session list as it is now, unless it is, to the byte, what this client was sent last (`always`: also
         then, for a subscribe and one owed)."""
         frames: SessionFrames = self.app.state.session_frames
-        text = await asyncio.to_thread(lambda: frames.text(self.app.state.directory.list()))
-        last, now = self.sent_sessions, time.monotonic()
-        if not always and last is not None and now - last[1] < OWED_SECONDS and last[0] == text:
-            self.owes_sessions = True
-            return
-        await self.ws.send_text(text)
-        self.sent_sessions, self.owes_sessions = (text, time.monotonic()), False
+        async with self.sending_sessions:
+            text = await asyncio.to_thread(lambda: frames.text(self.app.state.directory.list()))
+            last, now = self.sent_sessions, time.monotonic()
+            if not always and last is not None and now - last[1] < OWED_SECONDS and last[0] == text:
+                self.owes_sessions = True
+                return
+            await self.ws.send_text(text)
+            self.sent_sessions, self.owes_sessions = (text, time.monotonic()), False
 
     async def next(self) -> tuple[str, Any] | None:
         """What was published next; None: a session list not sent (`owes_sessions`) is due now."""
