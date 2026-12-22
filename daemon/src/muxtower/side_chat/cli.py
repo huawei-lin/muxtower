@@ -71,22 +71,23 @@ class CliSideChatRunner:
         ):
             raise Unavailable("Side chat is not supported by this runtime.")
         adapter = ADAPTERS[spec.side_fork]
-        binary = shutil.which(spec.binary, path=os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p)))
+        search = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
+        binary = shutil.which(spec.binary, path=search)
         if not binary:
             raise Unavailable("Side chat CLI is unavailable.")
+        needed = [
+            str(Path(found).parent) for name in adapter.launcher_needs if (found := shutil.which(name, path=search))
+        ]
         try:
             with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as stdin:
                 cwd = Path(tmp)
                 env = {
                     "HOME": tmp,
                     spec.account_home_env: str(home),
-                    "PATH": "/usr/bin:/bin",
+                    "PATH": os.pathsep.join(dict.fromkeys([*needed, "/usr/bin", "/bin"])),
                     "LANG": "C.UTF-8",
                     "CI": "1",
                 }
-                version = _run([binary, *adapter.version_args], env, cwd, stdin, 5)
-                if version.strip() != adapter.verified.encode():
-                    raise Unavailable(f"Side chat requires {adapter.verified}.")
                 args = [binary, *adapter.arguments(parent, "reply.txt")]
                 stdin.write(payload.encode())
                 stdin.seek(0)

@@ -14,7 +14,7 @@ processes = "codex"
 # Its transcripts: rollout files (sessions/transcript_formats.py)
 transcript = "codex-rollout"
 hold_dialog_input = false # the composer sends to Codex as usual
-side_fork = "codex-exec" # ephemeral side questions with a verified CLI version
+side_fork = "codex-exec" # ephemeral side questions, confined by the adapter's switches
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
 prompt_args = ["--", "{prompt}"]  # its first prompt: the last argument, after `--`

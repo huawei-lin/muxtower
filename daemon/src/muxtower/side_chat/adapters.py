@@ -1,4 +1,4 @@
-"""Shipped side question adapters. Confinement is specific to the verified CLI release."""
+"""Shipped side question adapters. A CLI release that does not know one of the confining switches refuses to run."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,9 +21,8 @@ DISABLED = (
 
 @dataclass(frozen=True)
 class ForkAdapter:
-    version_args: tuple[str, ...]
-    verified: str
     arguments: Callable[[str | None, str], list[str]]
+    launcher_needs: tuple[str, ...] = ()  # programs an install of the CLI may be a script for
 
 
 def _codex_exec(parent: str | None, output: str) -> list[str]:
@@ -47,4 +46,4 @@ def _codex_exec(parent: str | None, output: str) -> list[str]:
     return [*args, "-o", output, "-"]
 
 
-ADAPTERS = {"codex-exec": ForkAdapter(("--version",), "codex-cli 0.177.3", _codex_exec)}
+ADAPTERS = {"codex-exec": ForkAdapter(_codex_exec, ("node",))}
