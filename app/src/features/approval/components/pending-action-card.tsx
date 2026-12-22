@@ -11,13 +11,15 @@ import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { useAnswer, useApprove, useDeny, useRetry } from '../api/use-approval'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
-import { QuestionForm } from './question-form'
+import { needsForm, QuestionForm } from './question-form'
 
 import { ink, look } from '@/components/ui/intents'
 
-/** What the agent is waiting for and Deny (Esc). A question the agent's hook told (AskUserQuestion) is
+/** What the agent is waiting for, and a way out of it (Cancel for a question, Deny for a permission: both send Esc). A question the agent's hook told (AskUserQuestion) is
  *  answered from what it asked: its options' text, descriptions and mockups are never read off the screen,
- *  which draws them side by side with other things. Anything else is one button per choice on screen. */
+ *  which draws them side by side with other things. Anything else is one button per choice on screen.
+ *  The way out is in the form's action row, or on the line that says there is nothing to pick; under a list where one
+ *  tap answers, it is the last row, as wide as the options, but in another tone and without a number. */
 /** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. `headed`: a line above it
  *  already says what is asked (`PromptSheet`'s), so it does not say it again. `byNumber`: the digits 1–9 pick
  *  its options from the page (it is the prompt in front). Each option is numbered either way. */
@@ -49,6 +51,28 @@ export function PendingActionCard({
     return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
   if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
+  const asked = !!pending.questions?.length || !!pending.takes_text
+  const out = { title: 'Sends Esc to the agent', disabled: busy, onClick: () => deny.mutate() }
+  const word = dialog ? 'Esc' : asked ? 'Cancel' : 'Deny'
+  const leave = (
+    <Button variant="outline" size={size} {...out}>
+      <X /> {word}
+    </Button>
+  )
+  /** Under the options, its icon in their numbers' column; `rowSize`: theirs (a question's have none). */
+  const leaveRow = (rowSize: 'sm' | 'md' | null) => (
+    <Button
+      variant="secondary"
+      size={rowSize}
+      className={cn('h-auto justify-start py-2 text-left', !rowSize && 'px-3', size === 'md' ? 'min-h-10' : 'min-h-8')}
+      {...out}
+    >
+      <span className="flex size-5 shrink-0 items-center justify-center">
+        <X />
+      </span>
+      {word}
+    </Button>
+  )
 
   return (
     <div className="flex flex-col gap-3">
@@ -68,14 +92,18 @@ export function PendingActionCard({
       <ResetsLine at={pending.resets_at} />
       {pending.note ? <p className={ink.hint}>{pending.note}</p> : null}
       {pending.takes_text ? (
-        <p className={ink.hint}>
-          {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className={cn(ink.hint, 'min-w-0 flex-1')}>
+            {pending.login ? 'Type the code in the message box and send' : 'Type your answer in the message box and send'}
+          </p>
+          {leave}
+        </div>
       ) : pending.questions?.length ? (
         <QuestionForm
           key={pending.request_id} // another prompt never gets this one's draft
           questions={pending.questions!}
           busy={busy}
+          leave={needsForm(pending.questions) ? leave : leaveRow(null)}
           byNumber={byNumber}
           onSubmit={(answers, typed) => answer.mutate({ answers, typed })}
         />
@@ -99,15 +127,16 @@ export function PendingActionCard({
               </Button>
             )
           })}
+          {leaveRow(size)}
         </div>
       ) : (
-        <p className={ink.hint}>
-          {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className={cn(ink.hint, 'min-w-0 flex-1')}>
+            {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
+          </p>
+          {leave}
+        </div>
       )}
-      <Button variant="ghost" size={size} className="self-start" disabled={busy} onClick={() => deny.mutate()}>
-        <X /> {dialog ? 'Esc' : 'Deny (Esc)'}
-      </Button>
       {error ? <Banner tone="error">{error.message}</Banner> : null}
     </div>
   )

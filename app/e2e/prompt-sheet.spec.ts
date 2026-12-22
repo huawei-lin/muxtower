@@ -79,6 +79,35 @@ for (const [width, touch] of [
       await page.close()
     })
 
+    for (const [kind, name, near, where] of [
+      ['permission', 'Deny', /^No, and tell Claude/, 'under'],
+      ['single', 'Cancel', /Type your own answer/, 'under'],
+      ['multi', 'Cancel', 'Submit answers', 'beside'],
+      ['form', 'Cancel', 'Next', 'beside'],
+    ] as const)
+      test(`${name} on a ${kind}: ${where} its last control, and it answers`, async ({ browser }) => {
+        const { page, sheet } = await start(browser, width, touch, kind)
+        const out = sheet.getByRole('button', { name, exact: true })
+        await out.scrollIntoViewIfNeeded()
+        const [own, other] = [(await out.boundingBox())!, (await sheet.getByRole('button', { name: near }).boundingBox())!]
+        if (where === 'beside') {
+          expect(own.x).toBeGreaterThanOrEqual(other.x + other.width)
+          expect(Math.abs(own.y + own.height / 2 - (other.y + other.height / 2))).toBeLessThanOrEqual(1)
+        } else {
+          // The options' width and edge, a gap like theirs (8 px).
+          expect(own.x).toBeCloseTo(other.x, 0)
+          expect(own.width).toBeCloseTo(other.width, 0)
+          expect(own.y - (other.y + other.height)).toBeCloseTo(8, 0)
+        }
+        await noOverflow(page, sheet)
+        await page.waitForTimeout(PROMPT_ARM_MS + 100)
+        await page.keyboard.press('Escape') // on the page: a stray one answers nothing
+        await expect(sheet).toBeVisible()
+        await out.click()
+        await expect(sheet).toBeHidden()
+        await page.close()
+      })
+
     test('the terminal view: no sheet, a line saying it waits, the key pad open', async ({ browser }) => {
       const { page } = await start(browser, width, touch, 'permission')
       await page.getByRole('radio', { name: /^Terminal/ }).click()

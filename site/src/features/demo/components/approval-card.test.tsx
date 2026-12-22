@@ -9,6 +9,7 @@ describe('ApprovalCard', () => {
     )
     expect(screen.getByText('npm test')).toBeInTheDocument()
     expect(container.querySelector('[data-demo="card-option-1"]')).toHaveTextContent('Yes, always')
-    expect(screen.getByRole('button', { name: /Deny/ })).toBeInTheDocument()
+    // As in the app: the row under the last option.
+    expect(screen.getByRole('button', { name: 'No' }).nextElementSibling).toBe(screen.getByRole('button', { name: 'Deny' }))
   })
 })

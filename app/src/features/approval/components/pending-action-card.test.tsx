@@ -227,3 +227,88 @@ describe('docked (headed, by number)', () => {
     expect(approve).not.toHaveBeenCalled()
   })
 })
+
+describe('the way out: beside Next or Submit, else a row of its own under the options', () => {
+  const question = (label: string, multi = false) => ({
+    question: `${label}?`, header: label, multi_select: multi, free_text: false, options: [{ label: 'Small' }, { label: 'Large' }],
+  }) // prettier-ignore
+  const base: PendingAction = {
+    state: 'needs_answer',
+    request_id: 'r1',
+    tool_name: 'AskUserQuestion',
+    recommended: null,
+    questions: [],
+    options: [],
+  }
+  const permission: PendingAction = {
+    ...base,
+    state: 'needs_permission',
+    tool_name: 'Bash',
+    recommended: '1',
+    options: [
+      { key: '1', label: 'Yes' },
+      { key: '2', label: 'No, and say why' },
+    ],
+  }
+
+  it.each<[string, PendingAction, string, RegExp, 'beside' | 'under']>([
+    ['a permission', permission, 'Deny', /^No, and say why$/, 'under'],
+    ['one question', { ...base, questions: [question('Size')] }, 'Cancel', /^Large$/, 'under'],
+    ['one question, any answers', { ...base, questions: [question('Size', true)] }, 'Cancel', /^Submit answers$/, 'beside'],
+    ['several questions', { ...base, questions: [question('Size'), question('Fruit')] }, 'Cancel', /^Next$/, 'beside'],
+  ])('%s', async (_, pending, name, other, where) => {
+    const denied: unknown[] = []
+    server.use(
+      http.post(`${DAEMON_URL}/v1/sessions/s1/deny`, async ({ request }) => {
+        denied.push(await request.json())
+        return HttpResponse.json({ session_id: 's1', state: 'busy', option: null })
+      }),
+      http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    )
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} headed byNumber />
+      </Wrapper>,
+    )
+    const out = screen.getByRole('button', { name }) // its whole name: what it sends is said apart, in its tooltip
+    expect(out).toHaveAccessibleDescription('Sends Esc to the agent')
+    const near = screen.getByRole('button', { name: other })
+    expect(out.parentElement).toBe(near.parentElement)
+    if (where === 'under') {
+      expect(near.nextElementSibling).toBe(out) // the last row
+      expect(out).not.toHaveAttribute('aria-keyshortcuts') // no option: no number picks it
+      expect(out.textContent).toBe(name)
+    }
+    promptArmed()
+    fireEvent.keyDown(document.body, { key: 'Escape' }) // a stray Esc on the page answers nothing
+    fireEvent.click(out)
+    await waitFor(() => expect(denied).toEqual([{ expected: 'r1' }]))
+  })
+
+  it('on the review of several questions, beside Submit answers', () => {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={{ ...base, questions: [question('Size'), question('Fruit')] }} headed />
+      </Wrapper>,
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Submit' }))
+    const submit = screen.getByRole('button', { name: 'Submit answers' })
+    expect(screen.getByRole('button', { name: 'Cancel' }).parentElement).toBe(submit.parentElement)
+  })
+
+  it('with nothing to pick, on the line that says so', () => {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={{ ...base, takes_text: true }} headed />
+      </Wrapper>,
+    )
+    const line = screen.getByText('Type your answer in the message box and send')
+    expect(screen.getByRole('button', { name: 'Cancel' }).parentElement).toBe(line.parentElement)
+  })
+})

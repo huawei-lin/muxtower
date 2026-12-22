@@ -6,7 +6,7 @@ import { ink as appInk } from '@app/components/ui/intents'
 import { device } from '@/components/ui/intents'
 
 /** What an agent asks to run, as the app shows it above the session: the tool, the exact command (from
- *  its hooks), and the options of its own dialog, the recommended one first in color. */
+ *  its hooks), and the options of its own dialog, the recommended one first in color, then Deny. */
 export function ApprovalCard({ pending, target }: { pending: Pending; target: string }) {
   return (
     <motion.div
@@ -30,8 +30,8 @@ export function ApprovalCard({ pending, target }: { pending: Pending; target: st
           {option}
         </Button>
       ))}
-      <Button size="sm" variant="ghost" tabIndex={-1} className="self-start">
-        <X /> Deny (Esc)
+      <Button size="sm" variant="secondary" tabIndex={-1} className="justify-start">
+        <X /> Deny
       </Button>
     </motion.div>
   )

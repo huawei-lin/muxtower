@@ -27,17 +27,20 @@ const SUBMIT_TAB = 'submit'
  * at or focused (else the picked one, else the first) beside the list where there is room, under it on a
  * phone, as the agent's terminal does. Where the daemon can give one (`free_text`), the last option is an answer
  * of the owner's own (`OwnAnswer`): instead of a single choice's option, or beside a multi-select's. Its text is kept
- * while the form shows: over tabs, a session update, an answer that failed.
+ * while the form shows: over tabs, a session update, an answer that failed. `leave`: the button that leaves them all
+ * unanswered, in the row of Next or Submit; a single choice has neither, so it is the row under its options.
  */
 export function QuestionForm({
   questions,
   busy,
   onSubmit,
+  leave,
   byNumber = false,
 }: {
   questions: PendingQuestion[]
   busy: boolean
   onSubmit: (answers: string[][], typed?: (string | null)[]) => void
+  leave?: ReactNode
   byNumber?: boolean
 }) {
   const size = useControlSize()
@@ -115,6 +118,7 @@ export function QuestionForm({
           question={current}
           picked={picked[index]!}
           single={single}
+          leave={single ? leave : undefined}
           busy={busy}
           onPick={(label) => pick(index, label)}
           own={
@@ -155,15 +159,19 @@ export function QuestionForm({
           <Button variant="outline" size={size} onClick={() => go(index + 1)}>
             Next <ArrowRight />
           </Button>
+          {leave}
           <span className={cn(ink.meta, 'ml-auto')}>
             {index + 1} of {questions.length}
           </span>
         </div>
       ) : null}
       {!single && (!tabbed || !current) ? (
-        <Button variant="approve" size={size} className="self-start" disabled={busy || !complete} onClick={() => submit(picked)}>
-          <Check /> Submit answers
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="approve" size={size} disabled={busy || !complete} onClick={() => submit(picked)}>
+            <Check /> Submit answers
+          </Button>
+          {leave}
+        </div>
       ) : null}
     </div>
   )
@@ -173,6 +181,7 @@ function Question({
   question: q,
   picked,
   single,
+  leave,
   busy,
   onPick,
   own,
@@ -181,6 +190,7 @@ function Question({
   question: PendingQuestion
   picked: string[]
   single: boolean
+  leave?: ReactNode
   busy: boolean
   onPick: (label: string) => void
   own: ReactNode
@@ -228,6 +238,7 @@ function Question({
               )
             })}
             {own}
+            {leave}
           </div>
           {previews ? (
             shown ? (
