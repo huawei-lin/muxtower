@@ -13,6 +13,7 @@ from muxtower.connection import words
 from muxtower.connection.classify import Arrival, Seen, classify, listener_of
 from muxtower.connection.models import (
     ConnectionPath,
+    LanReach,
     PathKind,
     Reach,
     Tailnet,
@@ -41,6 +42,7 @@ class Listening:
     port: int
     extra_hosts: list[str]
     lan: Callable[[str | None], bool]
+    lan_reach: Callable[[], LanReach | None] = lambda: None  # LAN mode as set; None: off
 
 
 class ConnectionService:
@@ -70,6 +72,7 @@ class ConnectionService:
         state, closable = self._tailnet()
         seen = _confirmed(classify(arrival, listener), state)
         funnel = [p.port for p in state.ports if p.funnel] if state else []
+        reach = at.lan_reach()
         return ConnectionPath(
             kind=seen.kind, reach=seen.reach, reported=seen.reported, listener=listener, client=arrival.client,
             detail=words.detail(seen),
@@ -78,6 +81,7 @@ class ConnectionService:
             tailnet=_shown(state),
             funnel_url=state.url(closable.port) if owner and state and closable else None,
             turn_off=self._turn_off(off=state is not None and not funnel),
+            lan=words.lan(reach) if reach else None,
         )  # fmt: skip
 
     def _tailnet(self, again: bool = False) -> Read:

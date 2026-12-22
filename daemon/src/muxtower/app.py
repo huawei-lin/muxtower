@@ -56,6 +56,7 @@ from muxtower.concierge.store import CONCIERGE_FILES, FileConciergeStore
 from muxtower.config import Settings, config_path
 from muxtower.connection.service import ConnectionService, Listening
 from muxtower.connection.tailscale import TailscaleCli
+from muxtower.connection.words import lan_reach
 from muxtower.continuing.carry import CarryOver
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.continuing.ports import Place
@@ -796,7 +797,8 @@ def create_app(
             *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),
         ]
     connection = ConnectionService(
-        Listening(settings.host, settings.port, settings.extra_hosts, lan.guards), TailscaleCli(),
+        Listening(settings.host, settings.port, settings.extra_hosts, lan.guards, lambda: lan_reach(lan.config)),
+        TailscaleCli(),
         lambda who, what, detail: audit.record(who, what, detail=detail),
     )  # fmt: skip
     client_address = ClientAddress(settings.trusted_proxies)

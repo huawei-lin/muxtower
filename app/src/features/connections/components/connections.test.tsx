@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it } from 'vitest'
-import { cloudflarePath, funnelPath, lanPath, proxyPath, tailscalePath, TAILNET_URL } from '@/fixtures/connection'
+import { cloudflarePath, funnelPath, LAN_EVERYWHERE, lanPath, proxyPath, tailscalePath, TAILNET_URL } from '@/fixtures/connection'
 import type { ConnectionPath } from '@/lib/api/types'
 import { useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -49,6 +49,19 @@ it('offers steps, never a button that closes it, for a path muxtower does not ru
   fireEvent.click(await screen.findByRole('button', { name: 'How to turn it off' }))
   expect(screen.getByText('In Cloudflare, remove the public hostname that points at muxtower.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Turn public exposure off' })).toBeNull()
+})
+
+it('says which networks LAN mode serves, whichever way this device came, and the command that limits it', async () => {
+  const limited = { mode: 'approved', detail: 'LAN: only approved networks.', steps: [] } as const
+  server.use(answers(CF, cloudflarePath({ lan: LAN_EVERYWHERE })), answers(LAN, lanPath({ lan: { ...limited, steps: [] } })))
+  show(daemon('acme-vps', CF), daemon('desk-mini', LAN))
+  await verdict('acme-vps', 'public')
+  await verdict('desk-mini', 'unencrypted')
+  expect(within(row('acme-vps')).getByText(LAN_EVERYWHERE.detail)).toBeInTheDocument()
+  expect(within(row('acme-vps')).getByText('muxtower expose lan --this-network')).toBeInTheDocument()
+  fireEvent.click(within(row('desk-mini')).getAllByRole('button')[0])
+  expect(within(row('desk-mini')).getByText('LAN: only approved networks.')).toBeInTheDocument()
+  expect(within(row('desk-mini')).queryByText('muxtower expose lan --this-network')).toBeNull()
 })
 
 it('says why a daemon has no badge: older, unreachable, not paired, removed', async () => {

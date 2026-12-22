@@ -1,7 +1,17 @@
 /** The demo's connection paths (`GET /v1/connection`): its hub behind Cloudflare. `?paths` (e2e) adds a daemon for
  *  every other badge, at made-up addresses answered here: only their path is asked for, their lists are empty.
  *  `?paths=lost`: the one on Tailscale Funnel answers nothing more once its Funnel is off. */
-import { cloudflarePath, funnelPath, lanPath, loopbackPath, proxyPath, tailnet, tailscalePath, TAILNET_URL } from '@/fixtures/connection'
+import {
+  cloudflarePath,
+  funnelPath,
+  LAN_EVERYWHERE,
+  lanPath,
+  loopbackPath,
+  proxyPath,
+  tailnet,
+  tailscalePath,
+  TAILNET_URL,
+} from '@/fixtures/connection'
 import type { ConnectionPath } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 
@@ -19,7 +29,7 @@ type Answer = () => ConnectionPath | 'older' | 'silent'
 const FIXED: Record<string, { name: string; answer: Answer }> = {
   [`https://${NAS}`]: { name: 'nas', answer: () => tailscalePath({ tailnet: { ...tailnet(false), name: NAS } }) },
   'http://localhost:8731': { name: 'this-laptop', answer: () => loopbackPath() },
-  'http://192.168.1.20:8731': { name: 'desk-mini', answer: () => lanPath() },
+  'http://192.168.1.20:8731': { name: 'desk-mini', answer: () => lanPath({ lan: LAN_EVERYWHERE }) },
   'https://mux.acme.example': { name: 'acme-proxy', answer: () => proxyPath() },
   'https://old.acme.example': { name: 'old-box', answer: () => 'older' },
   'https://off.acme.example': { name: 'spare-box', answer: () => 'silent' },

@@ -3232,6 +3232,8 @@ export interface components {
              */
             funnel_url: string | null;
             kind: components["schemas"]["PathKind"];
+            /** @description LAN mode as the config file has it; null: off */
+            lan?: components["schemas"]["LanShown"] | null;
             /** @description which of the daemon's listeners took the request */
             listener: components["schemas"]["Listener"];
             reach: components["schemas"]["Reach"];
@@ -4210,6 +4212,25 @@ export interface components {
             /** Attempts */
             attempts: number;
             kind: components["schemas"]["FailureKind"];
+        };
+        /**
+         * LanReach
+         * @enum {string}
+         */
+        LanReach: "approved" | "ranges" | "every";
+        /**
+         * LanShown
+         * @description LAN mode on this machine, whichever way the request came. No network, router or address is named.
+         */
+        LanShown: {
+            /** Detail */
+            detail: string;
+            mode: components["schemas"]["LanReach"];
+            /**
+             * Steps
+             * @description how the owner limits it to one network; empty: it is limited
+             */
+            steps: components["schemas"]["Step"][];
         };
         /**
          * Listener

@@ -8,7 +8,7 @@ import { funnelOn, isPlain, type Judgement } from '../model/judge'
 import { hops } from '../model/words'
 import { FunnelNotice, type Turning } from './funnel-off'
 import { PathDrawn } from './path-hops'
-import { Steps } from './steps'
+import { StepLines, Steps } from './steps'
 
 /** A path that is or may be public, and that the daemon cannot close: how the owner does. */
 function StepsNotice({ judged, path }: { judged: Judgement; path: ConnectionPath }) {
@@ -23,6 +23,16 @@ function StepsNotice({ judged, path }: { judged: Judgement; path: ConnectionPath
         <Steps primary steps={path.steps} />
       </div>
     </Banner>
+  )
+}
+
+/** Which networks LAN mode serves on that computer, in the daemon's words, and the command that limits it. */
+function LanMode({ lan }: { lan: NonNullable<ConnectionPath['lan']> }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-lan={lan.mode}>
+      <p className={ink.body}>{lan.detail}</p>
+      <StepLines steps={lan.steps} />
+    </div>
   )
 }
 
@@ -65,6 +75,7 @@ export function PathDetails({
         </p>
       ) : null}
       {open ? failures : null}
+      {path?.lan ? <LanMode lan={path.lan} /> : null}
       {path && funnel ? <FunnelNotice daemon={daemon} path={path} turning={turning} elsewhere={!byFunnel} /> : null}
       {path && !byFunnel ? <StepsNotice judged={judged} path={path} /> : null}
     </div>

@@ -49,6 +49,20 @@ class Step(BaseModel):
     command: str | None = None
 
 
+class LanReach(StrEnum):
+    APPROVED = "approved"  # networks known by their router, or by all that could be read of it
+    RANGES = "ranges"  # address ranges on any router among them
+    EVERY = "every"
+
+
+class LanShown(BaseModel):
+    """LAN mode on this machine, whichever way the request came. No network, router or address is named."""
+
+    mode: LanReach
+    detail: str
+    steps: list[Step] = Field(description="how the owner limits it to one network; empty: it is limited")
+
+
 class TurnOffState(StrEnum):
     IDLE = "idle"
     RUNNING = "running"
@@ -84,6 +98,7 @@ class ConnectionPath(BaseModel):
         "muxtower command's token"
     )
     turn_off: TurnOff
+    lan: LanShown | None = Field(default=None, description="LAN mode as the config file has it; null: off")
 
 
 class FunnelOff(BaseModel):

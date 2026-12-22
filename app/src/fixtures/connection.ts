@@ -42,6 +42,13 @@ export const tailnet = (funnel: boolean) => ({
 
 export const loopbackPath = (more: Partial<ConnectionPath> = {}) => path(more)
 
+/** LAN mode on, on every network. */
+export const LAN_EVERYWHERE: NonNullable<ConnectionPath['lan']> = {
+  mode: 'every',
+  detail: "LAN: every network this machine joins. On Wi-Fi you don't control, others could read your token and control your sessions.",
+  steps: [{ text: 'Limit it to one network:', command: 'muxtower expose lan --this-network' }],
+}
+
 export const lanPath = (more: Partial<ConnectionPath> = {}) =>
   path({
     kind: 'lan',

@@ -88,6 +88,12 @@ class LanService:
         found = [*self.fixed_warnings, *self._live]
         return found or None
 
+    @property
+    def config(self) -> LanConfig | None:
+        """LAN mode as the config file had it last; None: off, unreadable or not possible here."""
+        off = self._unreadable or self._disabled or self._config.mode is None
+        return None if off else self._config
+
     def guards(self, local_address: str | None) -> bool:
         """A request that came in on one of LAN mode's own listeners: its Host header is checked."""
         return bool(self.server and local_address and local_address in self.server.bound())

@@ -1161,6 +1161,17 @@
           "kind": {
             "$ref": "#/components/schemas/PathKind"
           },
+          "lan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LanShown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "LAN mode as the config file has it; null: off"
+          },
           "listener": {
             "$ref": "#/components/schemas/Listener",
             "description": "which of the daemon's listeners took the request"
@@ -3281,6 +3292,42 @@
           "attempts"
         ],
         "title": "KindCount",
+        "type": "object"
+      },
+      "LanReach": {
+        "enum": [
+          "approved",
+          "ranges",
+          "every"
+        ],
+        "title": "LanReach",
+        "type": "string"
+      },
+      "LanShown": {
+        "description": "LAN mode on this machine, whichever way the request came. No network, router or address is named.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/LanReach"
+          },
+          "steps": {
+            "description": "how the owner limits it to one network; empty: it is limited",
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "detail",
+          "steps"
+        ],
+        "title": "LanShown",
         "type": "object"
       },
       "Listener": {

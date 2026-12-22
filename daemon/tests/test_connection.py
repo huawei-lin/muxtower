@@ -81,6 +81,33 @@ def test_a_path_and_the_tailnet_are_said_apart(client: TestClient, auth: dict[st
     assert client.get("/v1/connection").status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("config", "mode", "limited"),
+    [
+        ("", None, True),
+        ('lan = "approved"\n', "approved", True),
+        ('lan = "approved"\nlan_networks = ["192.168.77.0/24 via 192.168.77.1"]\n', "approved", True),
+        ('lan = "approved"\nlan_networks = ["192.168.77.0/24 via any"]\n', "ranges", False),
+        ('lan = "private"\nlan_networks = ["192.168.77.0/24 via any"]\n', "every", False),
+    ],
+)
+def test_lan_mode_is_said_whichever_way_a_device_came(
+    app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale, tmp_path: Path,
+    config: str, mode: str | None, limited: bool,
+) -> None:  # fmt: skip
+    app.state.lan.config_file = tmp_path / "lan.toml"
+    app.state.lan.config_file.write_text(config)
+    app.state.lan._read_config()
+    found = get(client, auth)
+    assert found["kind"] == "loopback"
+    if mode is None:
+        assert found["lan"] is None
+        return
+    assert found["lan"]["mode"] == mode and "192.168" not in str(found["lan"])
+    command = "muxtower expose lan --this-network"
+    assert [step["command"] for step in found["lan"]["steps"]] == ([] if limited else [command])
+
+
 def test_a_proxys_client_is_shown_as_an_ip_and_no_header_value_is(
     client: TestClient, auth: dict[str, str], fake: FakeTailscale
 ) -> None:

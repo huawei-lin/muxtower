@@ -1,7 +1,8 @@
 """The words the app shows for a path, as given: every client says the same. Generic: no name, no address."""
 
 from muxtower.connection.classify import EVERY_INTERFACE, Seen
-from muxtower.connection.models import Listener, PathKind, Reach, Step, TurnOffError
+from muxtower.connection.models import LanReach, LanShown, Listener, PathKind, Reach, Step, TurnOffError
+from muxtower.lan.config import LanConfig, Mode
 
 DETAILS: dict[PathKind, str] = {
     PathKind.LOOPBACK: "From the computer muxtower runs on, or through a tunnel that ends there.",
@@ -59,6 +60,29 @@ HOST_STEPS = [
     RESTART,
 ]
 LAN_STEPS = [Step(text="Turn LAN mode off.", command="muxtower expose lan --off")]  # follows the file: no restart
+
+
+LAN_DETAILS: dict[LanReach, str] = {
+    LanReach.APPROVED: "LAN: only approved networks.",
+    LanReach.RANGES: "LAN: approved networks, and some address ranges on any router.",
+    LanReach.EVERY: (
+        "LAN: every network this machine joins. On Wi-Fi you don't control, others could read your token and control "
+        "your sessions."
+    ),
+}
+LIMIT = Step(text="Limit it to one network:", command="muxtower expose lan --this-network")
+
+
+def lan_reach(config: LanConfig | None) -> LanReach | None:
+    if config is None or config.mode is None:
+        return None
+    if config.mode is Mode.PRIVATE:
+        return LanReach.EVERY
+    return LanReach.RANGES if any(n.anywhere for n in config.networks) else LanReach.APPROVED
+
+
+def lan(reach: LanReach) -> LanShown:
+    return LanShown(mode=reach, detail=LAN_DETAILS[reach], steps=[] if reach is LanReach.APPROVED else [LIMIT])
 
 
 def _direct_steps(listener: Listener, host: str) -> list[Step]:
