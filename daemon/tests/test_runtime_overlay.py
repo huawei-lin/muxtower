@@ -443,3 +443,21 @@ def test_choice_lines_is_refused_where_the_menu_names_checkboxes(
     assert rule_names(runtime) == rule_names(SHIPPED["claude-code"])
     # Where the menu names none, as Antigravity's, the shipped rule that uses it stays.
     assert not SHIPPED["antigravity"].config.menu.checkboxes and "quota-limit" in rule_names(SHIPPED["antigravity"])
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("prompt = '^>'\n", "sets prompt, which only the dialog rules"),
+        ("[submit]\nbox = '^>(.*)'\n", "sets submit.box, which only the dialog rules"),
+        ("prompt = '^>'\n[layout]\nbottom = '>'\n", None),
+        ("busy_stale_seconds = 5\n", None),
+    ],
+)
+def test_a_file_from_before_layouts_is_told_what_its_box_still_counts_for(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, text: str, said: str | None
+) -> None:
+    caplog.set_level("INFO")
+    load(tmp_path, "codex", f'name = "codex"\n{text}')
+    lines = [r.getMessage() for r in caplog.records if "[layout]" in r.getMessage()]
+    assert len(lines) == (1 if said else 0) and (said is None or said in lines[0])

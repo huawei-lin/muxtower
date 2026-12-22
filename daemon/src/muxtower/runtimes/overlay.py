@@ -80,3 +80,10 @@ def _say(shipped: Runtime, report: Report) -> None:
         parts.append("fields " + ", ".join(fields))
     said = "; ".join(parts) if parts else "nothing changed"
     logger.info("%s overlays the shipped %s: %s", report.file, shipped.name, said)
+    layout = shipped.config.layout
+    old = [f for f in fields if f == "prompt" or (f == "submit.box" and layout and layout.typed)]
+    if layout and old and not any(f.startswith("layout") for f in fields):
+        logger.info(
+            "%s sets %s, which only the dialog rules of %s still go by: where its input box is and what is typed in it"
+            " comes from [layout]", report.file, " and ".join(old), shipped.name,
+        )  # fmt: skip

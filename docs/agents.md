@@ -60,7 +60,7 @@ How each field merges:
 | kind | fields | merge |
 |---|---|---|
 | atomic | text, numbers, switches; a list whose order is meaning (an argv: `prompt_args`, `resume`, `name_args`; key steps: `interrupt`, `[deny] send`; patterns tried in order: `[context] detail`, `[menu] other_cursors`, a rule's `detail`; each state's list in `[approve.prefer]`) | yours wins whole |
-| table | `[menu]`, `[context]`, `[interaction]`, `[approve]` (and `[approve.prefer]` per state), `[submit]`, `[stop]`, `[server]`, `[trust]`, `[usage]`, `[concierge]`, `mcp_env`, … | key by key, each by its kind |
+| table | `[layout]` (where the input box, what is typed in it, the last thing said and the status bar are: `prompt` and `[submit] box` now count for the dialog rules only, and the log says so when a file sets them alone), `[menu]`, `[context]`, `[interaction]`, `[approve]` (and `[approve.prefer]` per state), `[submit]`, `[stop]`, `[server]`, `[trust]`, `[usage]`, `[concierge]`, `mcp_env`, … | key by key, each by its kind |
 | keyed list | `[[rules]]` by `name`, `[[permission_modes]]` by `id`, `[[usage.models]]` by `match` | an entry with a shipped key merges into it, a new one is added, `disabled = true` drops a shipped one |
 | set | `auto_approve_states`, `auth_overrides`, `inherited_provider_env`, `cleared_sources`, `[menu] not_choices`, `[menu] checkboxes`, `[interaction] hints`, `not_footer` and `chrome`, `[submit] hook_events`, `[submit.ghost] colours` and `palette`, the `[trust]` lists | the shipped entries, then yours; removing one takes `replace` |
 

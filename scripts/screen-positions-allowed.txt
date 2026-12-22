@@ -9,8 +9,8 @@ runtimes/defaults/antigravity.toml	rules:command.pattern	run	1	how many choices 
 runtimes/defaults/antigravity.toml	rules:file-edit.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:question.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:question.pattern	run	1	how many choices the dialog has, no distance
-runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	the lines of one choice (its label, its description), no distance
-runtimes/defaults/antigravity.toml	rules:quota-limit.pattern	run	1	how many choices the dialog has, no distance
+runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	a label on one line, its description on one: wrapped in a narrow pane they are not read; moves with the dialogs (L13)
+runtimes/defaults/antigravity.toml	rules:quota-limit.pattern	run	1	how many choices it has, each on two lines: a wrapped label or description is not read; moves with the dialogs (L13)
 runtimes/defaults/antigravity.toml	rules:sign-in.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:tool-permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:tool-permission.pattern	run	2	how many choices the dialog has, no distance
@@ -48,7 +48,7 @@ runtimes/interaction.py	InteractionConfig.bottom_lines	count	1	what the settings
 runtimes/spec.py	ContextConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	ContextConfig.tool_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	MenuConfig.search_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	RuleConfig.choice_lines	count	1	the lines of one choice (its label, its description), no distance
+runtimes/spec.py	RuleConfig.choice_lines	count	1	what the setting above is read by: goes with it
 runtimes/spec.py	RuleConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._submit_match	slice	1	what the settings above are, or are read by: goes with the last of them
