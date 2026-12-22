@@ -11,14 +11,19 @@ runtime that names no input box, no dialog on screen for STALE_HOOK_SECONDS is e
 
 A live link to the agent's own server (`linked`: `sources/linked.py`) is authoritative: while it is up, its state
 and its pending request are the session's, and none of the above applies (no stale "busy", no screen dialog over
-it); the screen is still read for the terminal view. While it is down the rules above apply as for any pane."""
+it); the screen is still read for the terminal view. While it is down the rules above apply as for any pane.
+
+A turn that failed (`failures.py`) is the session's state until a later turn: over a hook's stale "busy" or "idle",
+under a dialog or a prompt the agent waits on, and under work the screen shows since."""
 
 import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from typing import TypeGuard
 
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import (
     APPROVABLE_STATES,
     ATTENTION_STATES,
@@ -30,11 +35,11 @@ from muxtower.runtimes.models import (
     Queue,
 )
 from muxtower.runtimes.spec import Classification
+from muxtower.sessions.failures import FailedTurn, after_screen
 from muxtower.sessions.models import PendingAction, StateSource
 from muxtower.sessions.naming import AgentName
 
 STALE_HOOK_SECONDS = 10.0
-ERROR_GRACE_SECONDS = 5.0  # a hook this long after the screen showed an error says the agent went on
 
 
 @dataclass
@@ -124,6 +129,7 @@ class Effective:
 class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
+    failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     last_message: str | None = None
     replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one
     effective: Effective | None = None
@@ -172,11 +178,11 @@ class LiveSession:
 
 
 def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
-    """A dialog (or an error) the screen rules see, when the agent's hooks say otherwise: words a dialog
+    """A dialog the screen rules see, when the agent's hooks say otherwise: words a dialog
     uses, quoted on the screen (a reply, a diff), are no dialog. Hooks report the agent's own prompts
     (permission, question, plan), so a hook that said "working" or "done" since that screen showed wins;
     trust dialogs show only at startup, before any hook, so once one came the screen's trust is not
-    believed; and an error stands with the Stop that came with it, not against a hook well after it. A dialog
+    believed. A dialog
     the rules know only as one (`DIALOG`: a tip, /config, "Resume this conversation?") is no tool call: the
     agent shows it while idle, hooks never report it, and only one saying it went to work since ends it."""
     if hook is None or hook.state in ATTENTION_STATES:
@@ -187,8 +193,6 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
         return state in (AgentState.IDLE, AgentState.BUSY)
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since
-    if state == AgentState.ERROR:  # an error the agent went on from: its Stop comes with it, a later hook after
-        return hook.at - screen.since > ERROR_GRACE_SECONDS
     return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)
 
 
@@ -224,11 +228,15 @@ def merge(
     busy_stale: float = 0.0,
     busy_stale_hidden: float = 0.0,
     linked: bool = False,
+    failure: FailedTurn | None = None,
 ) -> Effective:
+    if failure is None and hook is not None and hook.state == AgentState.ERROR:
+        failure = FailedTurn(ErrorKind.UNKNOWN, hook.at, hook.detail)  # kept from before a restart
     if linked:
-        return _linked(hook)
+        return _failed(failure, None, StateSource.REMOTE) if _stands(failure, hook) else _linked(hook)
     if screen is not None and screen.classification.kind == PANEL:
-        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden)
+        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden, failure)
+    failure = after_screen(failure, hook, screen, None, now)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
     rule = screen.classification.rule if screen else None
@@ -248,7 +256,7 @@ def merge(
             ),
         )
 
-    if hook is not None and hook.state in ATTENTION_STATES:
+    if hook is not None and hook.state in APPROVABLE_STATES:
         no_dialog = screen is not None and screen_state not in APPROVABLE_STATES
         if no_dialog and screen is not None and _hidden_too_long(hook, screen, now, busy_stale_hidden):
             # No box for that long, and no dialog the rules know: the prompt is no longer believed. As a stale
@@ -276,7 +284,7 @@ def merge(
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 
     overruled = screen is not None and _hook_knows_better(hook, screen)
-    if screen is not None and screen_state in ATTENTION_STATES and not overruled:
+    if screen is not None and screen_state in APPROVABLE_STATES and not overruled:
         assert screen is not None
         c = screen.classification
         pending = PendingAction(
@@ -289,6 +297,12 @@ def merge(
             resets_at=c.resets_at,
         )
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
+
+    if failure is not None:
+        on_screen = failure.source == "screen"
+        return _failed(failure, rule, StateSource.SCREEN if on_screen else StateSource.HOOK)
+    if screen_state == AgentState.ERROR:  # drawn before what a hook just told of
+        screen_state, rule = AgentState.IDLE, None
 
     if screen is not None and rule is not None and not overruled:
         return Effective(screen_state, StateSource.SCREEN, rule, None)
@@ -303,6 +317,16 @@ def merge(
     if hook is not None and hook.state not in ATTENTION_STATES:
         return Effective(hook.state, StateSource.HOOK, None, None)
     return Effective(screen_state, StateSource.DEFAULT, None, None)
+
+
+def _stands(failure: FailedTurn | None, hook: HookState | None) -> TypeGuard[FailedTurn]:
+    """Over a linked server's word: not over a request it waits on, nor work."""
+    return failure is not None and (hook is None or hook.state in (AgentState.ERROR, AgentState.IDLE))
+
+
+def _failed(failure: FailedTurn, rule: str | None, source: StateSource) -> Effective:
+    pending = PendingAction(state=AgentState.ERROR, detail=failure.text, resets_at=failure.resets_at)
+    return Effective(AgentState.ERROR, source, rule, pending)
 
 
 def _linked(hook: HookState | None) -> Effective:
@@ -325,14 +349,19 @@ def _linked(hook: HookState | None) -> Effective:
 
 
 def _with_panel(
-    hook: HookState | None, screen: ScreenState, now: float, busy_stale: float, busy_stale_hidden: float
+    hook: HookState | None,
+    screen: ScreenState,
+    now: float,
+    busy_stale: float,
+    busy_stale_hidden: float,
+    failure: FailedTurn | None,
 ) -> Effective:
     """The agent's own panel the owner opened (`PANEL`: Claude Code's /config, /status…) asks nothing: the state
     is what it would be with no rule matching the screen (its hooks', else the screen's), and the panel is said
     as `pending.kind`, which no "needs you" counts. A prompt of the agent's that a hook still reports wins."""
     c = screen.classification
     plain = replace(screen, classification=replace(c, rule=None, kind=None, menu=None, detail=None))
-    under = merge(hook, plain, now, busy_stale, busy_stale_hidden)
+    under = merge(hook, plain, now, busy_stale, busy_stale_hidden, failure=failure)
     if under.state in ATTENTION_STATES:
         return under
     source = StateSource.SCREEN if under.source == StateSource.DEFAULT else under.source

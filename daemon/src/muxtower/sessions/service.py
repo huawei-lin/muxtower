@@ -37,6 +37,7 @@ from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
+from muxtower.sessions.failures import after_event, after_linked, after_screen
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
@@ -200,9 +201,12 @@ class SessionService:
             return merge(live.hook, None, time.monotonic())
         runtime = self.runtime_of(record)
         if runtime is None:
-            return merge(live.hook, live.screen, time.monotonic(), linked=live.linked)
-        c = runtime.config
-        return merge(live.hook, live.screen, time.monotonic(), c.busy_stale_seconds, c.busy_stale_hidden, live.linked)
+            return merge(live.hook, live.screen, time.monotonic(), linked=live.linked, failure=live.failure)
+        c, now = runtime.config, time.monotonic()
+        if not live.linked:  # kept: an error can leave the screen (a tall draft) with nothing after it
+            live.failure = after_screen(live.failure, live.hook, live.screen, runtime.errors, now)
+        stale = c.busy_stale_seconds, c.busy_stale_hidden
+        return merge(live.hook, live.screen, now, *stale, live.linked, live.failure)
 
     def view(self, record: SessionRecord) -> Session:
         return session_view(self, record)
@@ -741,6 +745,8 @@ class SessionService:
                 live.hook_transcript = event.remember(self.hook_files / f"{record.id}.events", live.hook_transcript)
             previous = live.hook
             live.hook = apply_event(live.hook, event, hooks.asking) if hooks else apply_event(live.hook, event)
+            errors = runtime.errors if runtime else None
+            live.failure = after_event(live.failure, event, errors, time.monotonic())
             if live.hook is not None and live.hook.last_message:
                 live.said(live.hook)
             active = (
@@ -812,6 +818,9 @@ class SessionService:
             before = self.effective(record).state
             live.hook = apply_linked(live.hook if live.linked else None, event)
             live.linked = event is not None
+            runtime = self.runtime_of(record)
+            errors = runtime.errors if runtime else None
+            live.failure = after_linked(live.failure, event, errors, time.monotonic())
             if resync and live.hook is not None:  # what it said before the link was up: no turn ended now
                 live.hook.replied_at = live.replied[1] if live.replied else None
             if live.hook is not None and live.hook.last_message:

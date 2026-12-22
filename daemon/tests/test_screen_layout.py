@@ -70,6 +70,9 @@ def test_codex_s_last_item_says_its_state_however_it_is_laid_out(
     found = all_drawn(items, width, "  " if quoting else "")
     wrong = [(how, c.state.value) for how, screen in found if (c := codex.classify(screen)).state != state]
     assert len(found) > 60 and wrong == []
+    if state == S.ERROR:  # its words, whole, however they wrap (a word longer than the pane is cut in two)
+        said = "".join(next(i for i in items if i.startswith("■")).removeprefix("■").split())
+        assert {"".join((codex.classify(screen).detail or "").split()) for _, screen in found} == {said}
     assert [how for how, screen in found if not codex.classify(screen).box_shown] == []
 
 

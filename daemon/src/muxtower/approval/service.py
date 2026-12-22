@@ -48,7 +48,7 @@ class ApprovalService:
         screen = ScreenState(runtime.classify(text), text, since=now)
         live = self.sessions.live_of(record.id)
         c = runtime.config
-        effective = merge(live.hook, screen, now, c.busy_stale_seconds, c.busy_stale_hidden)
+        effective = merge(live.hook, screen, now, c.busy_stale_seconds, c.busy_stale_hidden, failure=live.failure)
         return effective.state, screen, effective.source
 
     def _runtime(self, record: SessionRecord) -> Runtime:

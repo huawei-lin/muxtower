@@ -169,7 +169,7 @@ last_item = true
 # the conversation, so one it went on from, or one quoted, holds no session in error.
 name = "error"
 state = "error"
-pattern = '\A■\s+(?!Conversation\s+interrupted)\S'
+pattern = '\A■\s+(?!Conversation\s+interrupted)(?P<detail>\S.*)'
 last_item = true
 
 [context]

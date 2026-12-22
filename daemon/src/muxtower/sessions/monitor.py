@@ -23,6 +23,7 @@ from muxtower.infra.pane_reads import process_snapshot
 from muxtower.infra.procfs import one_parent_table
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
+from muxtower.sessions.failures import after_event
 from muxtower.sessions.live import ScreenState
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
@@ -324,6 +325,7 @@ class Monitor(Reconciler):
                     if event.transcript_path:
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
+                    live.failure = after_event(live.failure, event, runtime.errors if runtime else None, now)
                     if event.hook_event_name != "SessionStart" and event.written:
                         activity = max(activity, event.written)
                 if state_event and live.hook:

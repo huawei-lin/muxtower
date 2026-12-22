@@ -21,6 +21,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
+from muxtower.agent_text import truncate
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, Found, Unfinished
@@ -94,6 +95,7 @@ class RuleConfig(BaseModel):
     above_prompt: bool = False
     # Look only at the last item of the conversation (`RuntimeConfig.layout`), wherever it is and however long: for a
     # sign that only counts as the last thing said or done. With it `last_lines` does nothing.
+    # An error's words are the pattern's group "detail", where it has one.
     last_item: StrictBool = False
     takes_text: StrictBool = False
     login: StrictBool = False
@@ -1086,6 +1088,8 @@ class Runtime:
                 detail = None
                 if rule.state == AgentState.ERROR and rule.name in self.details:  # what the error says, its own way
                     detail = self.context_of(found.group().splitlines(), self.details[rule.name])[1]
+                elif rule.state == AgentState.ERROR and (words := found.groupdict().get("detail")):
+                    detail = truncate(" ".join(words.split()))  # as said, not as wrapped
                 return Classification(
                     rule.state,
                     rule.name,
