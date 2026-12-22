@@ -111,8 +111,9 @@ def test_codex_gone_to_a_shell_is_not_working_forever() -> None:
     screen = ScreenState(found, text, 1)
     waits = {"busy_stale": c.busy_stale_seconds, "busy_stale_hidden": c.busy_stale_hidden}
     assert merge(hook, screen, now=1 + c.busy_stale_seconds + 1, **waits).state == AgentState.BUSY
-    after = merge(hook, screen, now=1 + c.busy_stale_hidden + 1, **waits)
-    assert (after.state, after.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
+    for runs in (False, True):  # killed in a turn: its rollout says for good that the turn runs
+        after = merge(hook, screen, now=1 + c.busy_stale_hidden + 1, **waits, turn_runs=runs)
+        assert (after.state, after.source) == (AgentState.IDLE, StateSource.STALE_HOOK)
 
 
 def test_the_hidden_wait_defaults_to_the_box_s() -> None:

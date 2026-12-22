@@ -26,6 +26,15 @@ WAITING = (
 )
 
 
+CUT_REPLIES = [
+    "Renamed the helpers (a few more…",
+    "Done (3…",
+    "I kept three (b…",
+    "Skipped some (e…",
+    "Took a while (12 files…",
+    "Left the menu (esc closes it…",
+    "Kept the rest (escape hatches…",
+]
 WORKS = ("• Working (", "◦ Working (", "Working (")  # its status row: one line, cut at the pane's edge
 
 
@@ -68,6 +77,7 @@ def all_drawn(items: list[str], width: int, codex_wraps_at: str = "") -> list[tu
         (["• It shows (12s • esc to interrupt) while it works.", "› thanks"], S.IDLE),
         (["› hi", "• It shows (12s • esc to interrupt) while it works."], S.IDLE),
         (["› hi", "• Fixed (3 files) and ran the tests (42s in all)."], S.IDLE),
+        *[(["› hi", f"• {said}"], S.IDLE) for said in CUT_REPLIES],
         (["› stop", "■ Conversation interrupted - use /feedback if something went wrong"], S.IDLE),
     ],
 )
@@ -82,6 +92,13 @@ def test_codex_s_last_item_says_its_state_however_it_is_laid_out(
         said = "".join(next(i for i in items if i.startswith("■")).removeprefix("■").split())
         assert {"".join((codex.classify(screen).detail or "").split()) for _, screen in found} == {said}
     assert [how for how, screen in found if not codex.classify(screen).box_shown] == []
+
+
+@pytest.mark.parametrize("said", CUT_REPLIES)
+def test_a_finished_reply_that_is_cut_short_is_no_work(codex: Runtime, said: str) -> None:
+    for before in ("", "• All done.\n\n  - one\n\n"):
+        found = codex.classify(f"› hi\n\n{before}• {said}\n\n› draft\n\n  status")
+        assert (found.state, found.rule) == (S.IDLE, None)
 
 
 HEADINGS = ["Working", "Checking parse_args()", "Reviewing the diff (part 2)", "Fixing (a) and (b: c) · then more"]
@@ -103,13 +120,13 @@ ENDS = [
 def test_codex_s_status_row_is_read_wherever_it_is_cut(codex: Runtime, bullet: str, heading: str, end: str) -> None:
     """One line, cut at the pane's edge (never wrapped), whatever the model called what it does."""
     row = f"{bullet}{heading} {end}"
-    timer = row.index(end) + 2  # it opens, and one character of what is in it shows
+    known = row.index(end) + (4 if end.startswith("(esc") else 3)  # "(esc", or a number and its unit
     for width in range(12, len(row) + 3):
         shown = cut(row, width)
         found = codex.classify(f"› say hi\n\n{shown}\n\n› draft\n\n  status")
         under = codex.classify(f"› say hi\n\n{shown}\n  └ make check\n    more\n\n› draft\n\n  status")
         assert (under.state, under.rule) == (found.state, found.rule), shown
-        if shown == row or len(shown) - 1 >= timer + (2 if end.startswith("(esc") else 0):
+        if shown == row or len(shown) - 1 >= known:
             assert (found.state, found.rule) == (S.BUSY, "working"), shown
         # Cut before that, the row says nothing for certain: its rollout does.
         hook = HookState(S.BUSY, at=0)
@@ -214,12 +231,12 @@ def test_a_draft_that_opens_with_blank_lines_is_a_draft(codex: Runtime, blank: i
     assert not codex.composer_empty(screen, ends) and not codex.composer_empty(screen)
     for y in range(3, 2 + blank):  # the cursor moved up, on one of its blank lines
         assert codex.typed_text(screen, (2, y)) and not codex.composer_empty(screen, (2, y))
-    if status and blank:  # moved up to its first line: more is under it than a footer
+    assert not codex.composer_empty(screen, (2, 2))  # moved up to its first line
+    if status and blank:  # more is under that line than a footer
         assert codex.typed_text(screen, (2, 2)) and codex.typed_text(screen)
-        assert not codex.composer_empty(screen, (2, 2))
-    empty = f"{said}› {status}"
-    assert codex.composer_empty(empty, (2, 2)) and codex.typed_text(empty, (2, 2)) == ""
-    assert not codex.composer_empty(empty)  # no cursor: not known
+    blank_box = f"{said}› {status}"  # over its status line, or a draft: they look the same
+    assert codex.composer_empty(blank_box, (2, 2)) == (not status)
+    assert not codex.composer_empty(blank_box)
     assert codex.composer_empty(f"{said}› {HINT}{status}")  # its own hint says so by itself
 
 

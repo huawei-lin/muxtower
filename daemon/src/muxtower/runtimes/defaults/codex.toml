@@ -161,13 +161,14 @@ pattern = 'Implement\s+this\s+plan\?'
 [[rules]]
 # "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet
 # blinks (or is missing, animations off), its key can be another, and its heading is any words of the model's, with
-# parentheses too. It is one line, cut with "…" at the pane's edge, never wrapped: read when cut anywhere after its
-# timer opens; cut before, the rollout says that a turn runs (`TurnMark`). In order: whole; cut; and with no timer
-# ("(esc to stop)", "(esc: stop)"), whole or cut. After it only " · 1 background terminal running" and the like, and
+# parentheses too. It is one line, cut with "…" at the pane's edge, never wrapped: read when cut anywhere after a
+# number and its unit ("(2m…"); cut before, a reply cut short looks the same ("(3…"), and the rollout says that a turn
+# runs (`TurnMark`). In order: whole; cut; and with no timer ("(esc to stop)", "(esc: stop)"), whole or cut after "(esc".
+# After it only " · 1 background terminal running" and the like, and
 # under it at most what it does ("  └ …"): a reply that says the same goes on, on its line or the next.
 name = "working"
 state = "busy"
-pattern = '(?m)^\S[^\n]*\((?:\d+[dhms](?: \d+[dhms])* • [^()\n]*(?:to |: ?)(?:interrupt|stop)\)(?=[ \t]*(?:$|·|…))[^\n]*|\d+(?:[dhms](?: \d+[dhms]?)*)?(?: ?•[^()\n]*| )?…[ \t]*|(?:(?:ctrl|alt|shift) ?\+ ?)*(?:esc|f\d+|[a-z])(?:(?: to |: ?)(?:interrupt|stop)\)(?=[ \t]*(?:$|·|…))[^\n]*|(?:[ :][a-z ]*)?…[ \t]*))$(?!\n[ \t]*[^\s└])'
+pattern = '(?m)^\S[^\n]*\((?:\d+[dhms](?: \d+[dhms])* • [^()\n]*(?:to |: ?)(?:interrupt|stop)\)(?=[ \t]*(?:$|·|…))[^\n]*|\d+[dhms](?: \d+[dhms])*(?: \d*| ?•[^()\n]*)?…[ \t]*|esc(?:(?: to |: ?)(?:interrupt|stop)\)(?=[ \t]*(?:$|·|…))[^\n]*|(?: (?:to?|to (?:i[nterup]*|s[top]*)?)?|: ?(?:i[nterup]*|s[top]*)?)?…[ \t]*))$(?!\n[ \t]*[^\s└])'
 last_item = true
 
 [[rules]]

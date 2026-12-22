@@ -1293,10 +1293,12 @@ class Runtime:
         if self.config.submit is not None and self.typed_text(ansi, cursor) != "":
             return False
         if self.config.submit is not None and self.layout.closing is None:
-            # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with the
-            # cursor on it, as a draft can open with blank lines.
+            # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with
+            # nothing at all under it, as a draft can open with blank lines, wherever the cursor is.
             typed = self._typed_of(*self._box_match(lines))
-            return typed is not None and bool(typed[0].strip() or (cursor is not None and cursor[1] == typed[1]))
+            if typed is None or typed[0].strip():
+                return typed is not None
+            return cursor is not None and cursor[1] == typed[1] and not any(ln.strip() for ln in lines[typed[1] + 1 :])
         if self.config.submit is not None:
             return True
         # No placeholder of it is known: whatever is in it counts as typed.

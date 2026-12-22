@@ -32,7 +32,7 @@ from tests.test_task_box import typed
 from tests.test_teams import _rpc, _tool
 
 T0 = datetime(2026, 1, 5, 12, tzinfo=UTC)
-EMPTY = "• Done.\n\n› \n\n  status"
+EMPTY = "• Done.\n\n› \x1b[2mAsk Codex to do anything\x1b[22m\n\n  status"
 
 
 def minutes(n: float) -> timedelta:
@@ -144,7 +144,7 @@ class Team:
         self.worker = make(CreateSession(runtime="codex", cwd=str(folder), name="worker"))
         panes = {p.info.session_name: p for p in tmux.panes.values()}
         self.pane: FakePane = panes[self.worker.tmux_session]
-        self.pane.screen, self.pane.cursor = EMPTY, (2, 2)
+        self.pane.screen = EMPTY
         self.token = str(panes[lead.tmux_session].env["MUXTOWER_MCP_TOKEN"])
         self.worker_token = str(self.pane.env["MUXTOWER_MCP_TOKEN"])
         self.app, self.client, self.tasks = app, client, app.state.team_tasks
@@ -193,7 +193,8 @@ def test_its_tasks_wait_and_say_why_and_one_goes_when_due(team: Team, auth: dict
 @pytest.mark.parametrize(
     "screen",
     [
-        EMPTY.replace("› ", "› half a draft"),
+        "• Done.\n\n› half a draft\n\n  status",
+        "• Done.\n\n› \n\n  a draft, or the status line",
         "• Done.\n\nsomething else",  # no input box known to show
         "• Done.\n\n› 1. fix it\n\n  status",
         "Would you like to run it?\n\n› 1. Yes\n  2. No\n\n  Press enter to confirm or esc to cancel",

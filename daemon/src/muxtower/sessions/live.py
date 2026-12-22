@@ -247,8 +247,9 @@ def merge(
     failure: FailedTurn | None = None,
     turn_runs: bool = False,
 ) -> Effective:
-    """`turn_runs`: its transcript's last mark is the start of a turn (`TurnMark`), so a hook's "working" is not stale,
-    whatever a narrow screen shows of it."""
+    """`turn_runs`: its transcript's last mark is the start of a turn (`TurnMark`), so a hook's "working" is not stale
+    while the input box shows, whatever a narrow screen shows of its work. Without the box the agent may be gone, killed
+    in that turn: the long wait ends it."""
     if failure is None and hook is not None and hook.state == AgentState.ERROR:
         since = on_clock(hook.at).replace(microsecond=0)  # nearly the same at every reading
         failure = FailedTurn(ErrorKind.UNKNOWN, hook.at, hook.detail, since=since)  # stored before failures were
@@ -328,10 +329,11 @@ def merge(
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
         return Effective(hook.state, StateSource.HOOK, None, None)
-    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None and not turn_runs:
+    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
-        wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
-        if wait and now - max(hook.at, screen.since) > wait:
+        box_missing = screen.classification.box_missing
+        wait = busy_stale_hidden if box_missing else busy_stale
+        if (box_missing or not turn_runs) and wait and now - max(hook.at, screen.since) > wait:
             # No Stop ever came (the turn failed or was interrupted), and the screen has long shown nothing at work.
             return Effective(screen_state, StateSource.STALE_HOOK, None, None)
     if hook is not None and hook.state not in ATTENTION_STATES:

@@ -22,7 +22,8 @@ against the installed CLI and its documented interfaces.
    `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins.
    Draw a row as the agent does: one it cuts at the pane's edge is cut in the tests (`cut`), not wrapped. Where little
    is left of a cut row, only a log's turn marks (`TranscriptKind.turn_mark`) or a hook say that it works; Codex has both,
-   and a Codex pane with neither reads idle when its status row is cut before its timer.
+   and a Codex pane with neither reads idle when its status row is cut before its timer
+   shows a number and its unit.
    Name an error's kind in `[errors]`, by the code or the words the agent gives (`runtimes/errors.py`). An error must
    come from a hook, a log or a link too: a screen shows it only until a long draft or a small pane pushes it off. The
    screen is all there is for Antigravity, for OpenCode without its link, and for any pane without hooks: there an error
