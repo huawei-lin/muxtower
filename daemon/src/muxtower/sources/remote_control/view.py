@@ -6,8 +6,10 @@ from typing import Any
 
 from muxtower.agent_text import questions_of
 from muxtower.claude_conversation import ConversationBuilder
+from muxtower.runtimes.errors import Errors
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Option
 from muxtower.sessions.endable import CLOUD, ends_when_archived
+from muxtower.sessions.failures import failed
 from muxtower.sessions.models import Capabilities, PendingAction, Session, StateSource, TurnSummary
 from muxtower.sessions.ports import SessionSource
 from muxtower.sources.remote_control.folder import WorkingFolder
@@ -96,7 +98,7 @@ def pending_action(rc: RcSession) -> PendingAction | None:
     )
 
 
-def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
+def to_session(rc: RcSession, environments: dict[str, str], errors: Errors | None = None) -> Session:
     raw, detail = rc.raw, rc.detail
     pending = pending_action(rc)
     worker = raw.get("worker_status")
@@ -106,6 +108,9 @@ def to_session(rc: RcSession, environments: dict[str, str]) -> Session:
         state = AgentState.NEEDS_PERMISSION
     elif worker == "running":
         state = AgentState.BUSY
+    elif rc.builder.failed is not None:
+        state, (code, text) = AgentState.ERROR, rc.builder.failed
+        pending = failed(errors, 0.0, text, code, "transcript").pending()
     else:
         state = AgentState.IDLE
     raw_turn = detail.get("post_turn_summary")

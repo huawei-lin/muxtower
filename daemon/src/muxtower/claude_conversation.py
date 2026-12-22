@@ -120,6 +120,15 @@ AGENT_KINDS = frozenset(
 )
 
 
+def _api_error(payload: dict[str, Any]) -> tuple[str, str | None] | None:
+    """The code and text of an assistant message that says the API failed (its `error`: SDKAssistantMessageError)."""
+    code = payload.get("error")
+    if not isinstance(code, str) or not code:
+        return None
+    texts = [str(b.get("text") or "").strip() for b in _blocks(payload) if b.get("type") == "text"]
+    return code, "\n".join(t for t in texts if t) or None
+
+
 @dataclass
 class ConversationBuilder(Finding):
     items: dict[int, ConversationItem] = field(default_factory=dict)
@@ -131,6 +140,8 @@ class ConversationBuilder(Finding):
     _images: dict[int, int] = field(default_factory=dict)  # prompt item seq -> pictures sent with it
     _local: set[int] = field(default_factory=set)  # prompts (item seq) that ran a local command: no reply asked
     _last_prompt: int | None = None  # the newest prompt's item seq, while no turn ended since
+    failed: tuple[str, str | None] | None = None  # the last turn ended on an API error: its code, its text
+    _error: tuple[str, str | None] | None = None  # the main thread's newest message is one
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
@@ -210,6 +221,10 @@ class ConversationBuilder(Finding):
         out: list[ConversationItem] = []
         if event.source != "client":
             out += self._went_in(self._taken_in.read(payload))
+        if kind in ("user", "assistant") and not payload.get("parent_tool_use_id"):  # a subagent's say nothing of it
+            self.failed = None  # a later turn, or the same one going on
+            if kind == "assistant":
+                self._error = _api_error(payload)
 
         if kind == "user" and payload.get("isCompactSummary"):
             pass  # the summary a compaction starts the conversation again with: no one typed it
@@ -343,6 +358,7 @@ class ConversationBuilder(Finding):
 
         elif kind == "result":
             self._last_prompt = None  # its turn ended: what comes later says nothing of it
+            self.failed, self._error = self._error, None
             ok = payload.get("subtype") == "success" and not payload.get("is_error")
             out.append(
                 ConversationItem(

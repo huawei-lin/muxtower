@@ -326,8 +326,7 @@ def _stands(failure: FailedTurn | None, hook: HookState | None) -> TypeGuard[Fai
 
 
 def _failed(failure: FailedTurn, rule: str | None, source: StateSource) -> Effective:
-    pending = PendingAction(state=AgentState.ERROR, detail=failure.text, resets_at=failure.resets_at)
-    return Effective(AgentState.ERROR, source, rule, pending)
+    return Effective(AgentState.ERROR, source, rule, failure.pending())
 
 
 def _linked(hook: HookState | None) -> Effective:

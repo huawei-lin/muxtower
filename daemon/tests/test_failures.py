@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from muxtower.agents.codex.turns import error_code
 from muxtower.app import create_app
 from muxtower.config import load_settings
 from muxtower.hooks.events import HookEvent, apply_event
@@ -19,11 +20,18 @@ from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.failures import TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.live import LiveSession, ScreenState, merge
+from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.transcript_cwd import TranscriptCwds
+from muxtower.sources.codex.ports import Message
+from muxtower.sources.codex.thread import Applied, CodexThread, apply, to_session
+from muxtower.sources.remote_control.ports import RawEvent
+from muxtower.sources.remote_control.service import RemoteControlSource
 from tests import screens
 from tests.fakes import FakeTmux
+from tests.rc_fakes import FakeRemoteControl, session, user
 from tests.test_linking import FakeProcesses
+from tests.test_rc_turn_end import result, said
 
 RUNTIMES = load_runtimes(None)
 CODEX_ERROR = "› say hi\n\n■ Your access token could not be refreshed. Please sign in again.\n\n"
@@ -289,3 +297,74 @@ def test_the_daemon_takes_a_rollouts_failure_and_the_turn_after_it(tmp_path: Pat
         f.write(rollout("task_started", time.time(), turn_id="t2"))
     monitor.tick()
     assert app.state.sessions.list()[0].state == S.IDLE
+
+
+# --- sources with no pane ---------------------------------------------------------------------
+
+
+def api_error(seq: int, code: str, text: str, **fields: object) -> RawEvent:
+    message = {"role": "assistant", "content": [{"type": "text", "text": text}]}
+    return RawEvent(seq, None, "worker", {"type": "assistant", "error": code, "message": message, **fields})
+
+
+def test_a_remote_control_turn_that_ended_on_an_api_error_failed(tmp_path: Path) -> None:
+    port = FakeRemoteControl()
+    port.sessions = [session("cse_1", worker_status="idle", last_event_at="2026-01-05T12:00:00Z")]
+    limit = "You've hit your limit · resets 3pm"
+    port.events = {"cse_1": [user(1, "hi"), api_error(2, "rate_limit", limit), result(3, error=True)]}
+    source = RemoteControlSource(port, {})
+    source.errors = RUNTIMES["claude-code"].errors
+
+    def view(*events: RawEvent) -> Session:
+        port.events["cse_1"] += events
+        port.sessions[0]["last_event_at"] = f"2026-01-05T12:00:{len(port.events['cse_1']):02}Z"
+        source.tick()
+        return source.views()[0]
+
+    found = view()
+    assert found.state == S.ERROR and found.needs_attention and found.pending
+    assert found.pending.detail == limit and found.pending.resets_at is not None
+    helper = said(4)
+    helper.payload["parent_tool_use_id"] = "tu_1"
+    assert view(helper).state == S.ERROR  # a subagent's words
+    assert view(user(5, "again")).state == S.IDLE
+    # The error of a try that worked in the end, and a turn the owner stopped, are no failure.
+    assert view(api_error(6, "server_error", "API Error: Overloaded"), said(7), result(8)).state == S.IDLE
+    assert view(user(9, "more"), said(10), result(11, error=True)).state == S.IDLE
+
+
+def test_an_app_server_thread_whose_turn_failed_says_so_until_the_next() -> None:
+    thread = CodexThread(raw={"id": "t"})
+    errors = RUNTIMES["codex"].errors
+
+    def heard(method: str, **params: object) -> Applied:
+        return apply(thread, Message(method=method, params={"threadId": "t", **params}))
+
+    error = {"message": "Usage limit.", "codexErrorInfo": "usageLimitExceeded"}
+    for info in ("usageLimitExceeded", {"responseTooManyFailedAttempts": {"httpStatusCode": 500}}):
+        heard("turn/started", turn={"id": "1"})
+        failed = {"id": "1", "status": "failed", "error": {**error, "codexErrorInfo": info}}
+        ended = heard("turn/completed", turn=failed)
+        found = to_session(thread, errors=errors)
+        assert ended.attention and found.state == S.ERROR and found.pending and found.pending.detail == "Usage limit."
+    heard("turn/started", turn={"id": "2"})
+    assert to_session(thread, errors=errors).state == S.IDLE
+    assert not heard("turn/completed", turn={"id": "2", "status": "interrupted"}).attention
+    assert to_session(thread, errors=errors).state == S.IDLE
+    thread.take({"id": "t"}, [{"id": "3", "status": "failed", "items": [], "error": error}])  # after a restart
+    assert to_session(thread, errors=errors).state == S.ERROR
+
+
+@pytest.mark.parametrize(
+    ("info", "code"),
+    [
+        ("usageLimitExceeded", "usage_limit_exceeded"),
+        ("usage_limit_exceeded", "usage_limit_exceeded"),
+        ({"httpConnectionFailed": {"httpStatusCode": None}}, "http_connection_failed"),
+        (None, None),
+        ({}, None),
+        (3, None),
+    ],
+)
+def test_a_codex_error_code_reads_the_same_from_a_rollout_and_the_app_server(info: object, code: str | None) -> None:
+    assert error_code(info) == code

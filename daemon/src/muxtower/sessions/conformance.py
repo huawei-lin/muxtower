@@ -7,6 +7,7 @@ from muxtower.agents.processes import AgentProcesses
 from muxtower.nodes.source import NodeSource
 from muxtower.sessions import ports
 from muxtower.sessions.claude_processes import ClaudeProcesses
+from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.remote_control.service import RemoteControlSource
 
 SCOPED: tuple[type[ports.ScopedProcesses], ...] = (AgyProcesses,)
@@ -16,4 +17,5 @@ CONVERSATIONS: tuple[type[ports.ConversationLookup], ...] = (ClaudeProcesses, Ag
 PANE_INPUT: tuple[type[ports.PaneInputSource], ...] = (NodeSource,)
 INLINE_MEDIA: tuple[type[ports.InlineMediaSource], ...] = (RemoteControlSource,)
 RETITLING: tuple[type[ports.RetitlingSource], ...] = (RemoteControlSource,)
+ERROR_READING: tuple[type[ports.ErrorReadingSource], ...] = (RemoteControlSource, CodexSource)
 TURN_ENDS: tuple[type[ports.TurnEndSource], ...] = (RemoteControlSource,)

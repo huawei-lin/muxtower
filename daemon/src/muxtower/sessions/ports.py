@@ -17,6 +17,7 @@ from muxtower.terminal.ports import PaneRef
 if TYPE_CHECKING:
     from muxtower.agents.account_models import AccountBinding
     from muxtower.infra.bus import EventBus
+    from muxtower.runtimes.errors import Errors
     from muxtower.runtimes.models import AgentState
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
@@ -249,6 +250,14 @@ class LoopedSource(SessionSourcePort, Protocol):
 
     async def run_loop(self, bus: EventBus) -> None: ...
     def close(self) -> None: ...
+
+
+@runtime_checkable
+class ErrorReadingSource(Protocol):
+    """A source whose sessions can end a turn in an error, read as its runtime says (`runtimes/errors.py`)."""
+
+    runtime: str
+    errors: Errors | None
 
 
 @runtime_checkable

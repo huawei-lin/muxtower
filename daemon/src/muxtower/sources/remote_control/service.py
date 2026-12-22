@@ -20,6 +20,7 @@ from typing import Any
 from muxtower.claude_conversation import SLOTS, ConversationBuilder
 from muxtower.errors import LoginExpired, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.errors import Errors
 from muxtower.sessions.endable import CLOUD
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, Session
 from muxtower.sessions.turn_end import TurnEnd
@@ -51,6 +52,7 @@ class RemoteControlSource(RcActions):
     def __init__(self, port: RemoteControlPort, environments: dict[str, str]) -> None:
         self.port = port
         self.environments = environments
+        self.errors: Errors | None = None  # how its runtime reads a failed turn's error
         self.sessions: dict[str, RcSession] = {}
         self._lock = threading.Lock()
         self._unsent: dict[str, list[ConversationItem]] = {}  # items read outside a poll, for the next tick
@@ -155,7 +157,7 @@ class RemoteControlSource(RcActions):
             rc.builder.feed(events)
             rc.folder.feed(events)
             rc.detail = detail
-            view = self._placed(to_session(rc, self.environments))
+            view = self._placed(to_session(rc, self.environments, self.errors))
         return view, [rc.builder.items[seq] for seq in sorted(rc.builder.items)]
 
     def _events_after(self, session_id: str, seq: int) -> list[RawEvent]:
@@ -180,7 +182,7 @@ class RemoteControlSource(RcActions):
         for key in ("status", "worker_status"):  # the details are newer than the listing
             if key in detail:
                 rc.raw[key] = detail[key]
-        rc.view = self._placed(to_session(rc, self.environments))
+        rc.view = self._placed(to_session(rc, self.environments, self.errors))
         return items
 
     def _placed(self, view: Session) -> Session:

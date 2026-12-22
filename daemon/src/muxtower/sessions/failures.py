@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from muxtower.agent_text import truncate
 from muxtower.runtimes.errors import ErrorKind, Errors
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.models import PendingAction
 
 if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
@@ -32,6 +33,9 @@ class FailedTurn:
     code: str | None = None  # its own code for it
     resets_at: datetime | None = None
     source: str = "hook"  # hook | link | transcript | screen
+
+    def pending(self) -> PendingAction:
+        return PendingAction(state=AgentState.ERROR, detail=self.text, resets_at=self.resets_at)
 
 
 @dataclass(frozen=True)

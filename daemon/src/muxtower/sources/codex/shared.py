@@ -156,7 +156,7 @@ class SharedCodexSource(CodexSource):
 
     def views(self) -> list[Session]:
         with self._lock:
-            return [to_session(t, True) for t in self.threads.values() if self._listed(t)]
+            return [to_session(t, True, self.errors) for t in self.threads.values() if self._listed(t)]
 
     def archive(self, session_id: str) -> None:
         self.get(session_id)  # Codex's own history stays as it is: ending the session ends what muxtower runs

@@ -1,6 +1,7 @@
 """How a Codex rollout marks a turn's start and end, and the failure an end carries (`task_complete.error`, written
 from Codex 0.145 on; a version before leaves the screen alone to say it)."""
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -21,12 +22,12 @@ def failure_of(payload: dict[str, Any]) -> str | None:
     return said.strip() if isinstance(said, str) and said.strip() else "the turn failed"
 
 
-def _code(error: Any) -> str | None:
-    """`codex_error_info`: a name, or an object whose one key is the name ({"http_connection_failed": {…}})."""
-    info = error.get("codex_error_info") if isinstance(error, dict) else None
+def error_code(info: Any) -> str | None:
+    """A CodexErrorInfo's name as rollouts write it: a name, or an object whose one key is the name
+    ({"http_connection_failed": {…}}). The app-server writes it in camel case."""
     if isinstance(info, dict) and len(info) == 1:
         info = next(iter(info))
-    return info if isinstance(info, str) else None
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", info).lower() if isinstance(info, str) else None
 
 
 def _written(line: dict[str, Any]) -> float | None:
@@ -49,4 +50,5 @@ def turn_mark(line: Any) -> TurnMark | None:
     why = failure_of(payload) if sub in TURN_ENDS else None
     if why is None:
         return TurnMark(at, turn_id)
-    return TurnMark(at, turn_id, failed=True, text=why, code=_code(payload.get("error")))
+    info = payload["error"].get("codex_error_info") if isinstance(payload["error"], dict) else None
+    return TurnMark(at, turn_id, failed=True, text=why, code=error_code(info))

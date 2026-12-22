@@ -17,6 +17,7 @@ from typing import Any
 
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.errors import Errors
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Conversation, ConversationNews, Session
 from muxtower.sources.codex.ports import AppServerPort, Message
@@ -40,6 +41,7 @@ class CodexSource:
     def __init__(self, port: AppServerPort, store: FileThreadStore, options: dict[str, Any] | None = None) -> None:
         self.port = port
         self.store = store
+        self.errors: Errors | None = None  # how its runtime reads a failed turn's error
         self.options = {"approvalPolicy": "on-request", "sandbox": "workspace-write", **(options or {})}  # thread/start
         self.threads: dict[str, CodexThread] = {}
         self._lock = threading.Lock()
@@ -62,11 +64,11 @@ class CodexSource:
 
     def views(self) -> list[Session]:
         with self._lock:
-            return [to_session(t, self.shared) for t in self.threads.values()]
+            return [to_session(t, self.shared, self.errors) for t in self.threads.values()]
 
     def get(self, session_id: str) -> Session:
         with self._lock:
-            return to_session(self._thread(session_id), self.shared)
+            return to_session(self._thread(session_id), self.shared, self.errors)
 
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
         with self._lock:
@@ -176,7 +178,7 @@ class CodexSource:
         with self._lock:
             thread = self._adopt(raw, [])
             self.store.save(list(self.threads))
-            return to_session(thread, self.shared)
+            return to_session(thread, self.shared, self.errors)
 
     def _request(self, session_id: str, option: str | None) -> tuple[AgentState, str]:
         with self._lock:

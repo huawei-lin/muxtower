@@ -130,7 +130,7 @@ from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
-from muxtower.sessions.ports import HeadlessStarter, LoopedSource, SessionSourcePort
+from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
 from muxtower.sessions.service import SessionConfig, SessionService
 from muxtower.sessions.stopping import StopEscalation
@@ -258,6 +258,9 @@ def create_app(
     remote_control = remote_control or build_remote_control(settings, home_of(RemoteControlSource.runtime))
     looped = build_sources(settings, home_of) if sources is None else sources
     every_source: list[SessionSourcePort] = [*([remote_control] if remote_control else []), *looped]
+    for reader in every_source:
+        if isinstance(reader, ErrorReadingSource) and (read_by := runtimes.get(reader.runtime)) is not None:
+            reader.errors = read_by.errors
     # Links panes to their agent's session: Remote Control, transcript, name (one plugin per declaring runtime).
     shared_servers = {s.runtime for s in looped if s.shared}
     processes = AgentProcesses(process_plugins(specs, lambda runtime: runtime in shared_servers))
