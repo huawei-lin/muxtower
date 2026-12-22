@@ -56,3 +56,27 @@ def drawn(above: list[str], composer: str, indent: str, tail: int) -> Iterator[t
                             f"draft={draft} status={status} gap={gap} height={height}",
                             cropped("\n".join(lines), height),
                         )
+
+
+BARS = ("", "  one", "  one\n  two\n  three\n  four\n  five\n  six")  # what the owner's own status line adds
+
+
+def boxed(runtime: str, above: list[str], width: int, bar: str, draft: str | None) -> Iterator[tuple[str, str, int]]:
+    """(what it is, the screen, how many lines are under `above`) for a box with an edge, as the runtime draws it:
+    `bar` in its status bar, over every draft (or the one given), gap and lines of the owner's status line."""
+    rule = "─" * width
+    for size in DRAFTS if draft is None else (1,):
+        text = "\n".join(f"draft {n}" for n in range(size)) if draft is None else draft
+        for gap in (0, 12):
+            for own in BARS:
+                if runtime == "opencode":
+                    typed = [f"  ┃  {line}" for line in ["", *text.splitlines(), "", "Build"]]
+                    box = [*typed, "  ╹" + "▀" * (width - 3)]
+                else:
+                    first = "❯ " if runtime == "claude-code" else "> "
+                    lines = wrapped(text, width - 2) or [""]
+                    box = [rule, first + lines[0], *(f"  {line}" for line in lines[1:]), rule]
+                # A status line is cut at the pane's edge, not wrapped.
+                status = [line[:width] for line in [*bar.splitlines(), *own.splitlines()]]
+                under = [*[""] * gap, *box, *status]
+                yield f"draft={size} gap={gap} bar={len(own)}", "\n".join([*above, *under]).rstrip(), len(under)

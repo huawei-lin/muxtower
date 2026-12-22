@@ -88,6 +88,22 @@ busy_stale_hidden_seconds = 600
 # `--`: `--tools`, `--allowedTools`, `--disallowedTools` and `--mcp-config` take several values, and a spaced one
 # would take the prompt too. Checked on Claude Code 2.1.347, interactively; check again when the version moves
 # (print mode does not show integrations attached only to an interactive session).
+[layout]
+# Its input box: "❯" ("!" is its shell mode, where a message would run as a command) between two rules, the draft's
+# other lines indented; under it the status bar, whatever the owner's own shows. A prompt echoed in the conversation
+# opens the same way, with no rule right above it.
+bottom = '[❯!]'
+under = '.|$'
+closing = '─{8,}'
+above = '─{8,}'
+composer = '❯(?![ \t\u00a0]*\d+\.[ \t])'
+# A dialog drawn between rules: a cursor on a choice, or its footer of keys under the lower one.
+not_composer = '^[ \t]*❯[ \t]*\d+\.[ \t]|(?i:enter\s+to\s+(?:submit|confirm|continue|select)|esc\s+to\s+(?:cancel|exit|go\s+back))'
+typed = '❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}'
+item = '[●⏺❯>!]|[·✢✳✶✻✽*][ \t]'
+# "✻ Worked for 1m 48s", drawn once a turn is over, also under its error.
+aside = '[·✢✳✶✻✽*]\s+\S+\s+for\s+\d'
+
 [concierge]
 confine_args = [
   "--tools=", "--strict-mcp-config", "--allowedTools=mcp__muxtower", "--no-chrome",
@@ -292,29 +308,32 @@ detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 [[rules]]
 name = "api-error"
 state = "error"
-# Only the error the agent ended its turn on: its own line (●/⏺), then at most the turn's "✻ … done"
-# line, right above the input box. An older one, followed by a reply or a prompt, or one quoted in a
-# message (❯), is not.
-pattern = '(?m)^[ \t]*[●⏺][ \t]+API\s+Error:[^\n]*(?:\n(?![ \t]*[●⏺✻❯>])[^\n]*)*(?:\n[ \t]*✻[^\n]*)?(?:\n[ \t]*)*\Z'
-last_lines = 12
-above_prompt = true
+# Only the error the agent ended its turn on: the last thing said (`[layout] item`; its "✻ Worked for …" line under it
+# is none). An older one, followed by a reply or a prompt, or one quoted in a message or a reply (indented), is not.
+last_item = true
+pattern = '\A[●⏺]\s+(?P<detail>API\s+Error:[^\n]*(?:\n[ \t]+\S[^\n]*)*)'
 
 [[rules]]
-# The spinner line above the prompt: "✢ Misting… (22s · ↓ 1.9k tokens)". Once the turn is over it says
-# "✻ Worked for 1m 48s", without the "…". At the start of the line (answers are indented) and near the
-# bottom: the conversation may quote such a line.
+# The spinner line above the prompt: "✢ Misting… (22s · ↓ 1.9k tokens)", with what hangs under it. Once the turn is
+# over it says "✻ Worked for 1m 48s", without the "…". Only as the conversation's last item: it may quote such a line.
 name = "working"
 state = "busy"
-pattern = '(?m)^[·✢✳✶✻✽*]\s+[^\n]*?…\s+\(\d'
-last_lines = 40
+last_item = true
+pattern = '\A[·✢✳✶✻✽*]\s+(?s:.*?)…\s+\(\d'
 
 [[rules]]
 # The hint in the status bar under the prompt, cut short ("esc to inter…") in a narrow pane. Only the
 # status bar: an answer that mentions it must not keep the session working.
 name = "working-hint"
 state = "busy"
-pattern = 'esc\s+to\s+inter(?:rupt|…)'
-last_lines = 3
+status_bar = true
+pattern = 'esc\s+to\s+(?:interrupt|i[a-z]*…)'
+
+[[rules]]
+# The same bar with no box known to show above it: the line of the mode, with nothing but its own lines below.
+name = "working-hint-alone"
+state = "busy"
+pattern = '(?m)^[ \t]*[⏵⏸][^\n]*esc\s+to\s+(?:interrupt|i[a-z]*…)[^\n]*(?:\n[ \t]+\S[^\n]*)*\Z'
 
 # What a folder makes Claude Code run once it is trusted (2.1.346: "Skills and commands higher up in this repository
 # can't run shell commands, pre-approve tools, or set hooks until you trust the repository"). muxtower trusts a

@@ -105,7 +105,7 @@ def test_a_real_dialog_under_an_echoed_prompt_keeps_its_own_choices() -> None:
 
 def test_an_error_notification_says_error_not_question() -> None:
     session = notify_session(state=AgentState.ERROR, pending=PendingAction(state=AgentState.ERROR, detail="API Error"))
-    assert attention_text(session)[1].startswith("Error: API Error")
+    assert attention_text(session)[1].startswith("Its turn failed: an error. API Error")
 
 
 def test_codex_an_error_after_a_wrapped_prompt_has_no_options() -> None:

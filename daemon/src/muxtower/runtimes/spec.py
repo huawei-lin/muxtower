@@ -97,6 +97,9 @@ class RuleConfig(BaseModel):
     # sign that only counts as the last thing said or done. With it `last_lines` does nothing.
     # An error's words are the pattern's group "detail", where it has one.
     last_item: StrictBool = False
+    # Look only at what is under the input box's edge (`LayoutConfig.closing`), all of it, while the box shows. With it
+    # `last_lines` does nothing.
+    status_bar: StrictBool = False
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
@@ -166,8 +169,10 @@ class RuleConfig(BaseModel):
             raise ValueError("below_prompt is for a dialog under the input box: a dialog state, not replaces_prompt")
         if self.last_item and (self.above_prompt or self.state in APPROVABLE_STATES):
             raise ValueError("last_item is a place of its own, and not a dialog's: no above_prompt")
-        if self.last_item and self.last_lines:  # an owner's file from when the shipped rule counted lines
-            logger.info("rule %s: last_lines does nothing with last_item", self.name)
+        if self.status_bar and (self.last_item or self.above_prompt or self.state in APPROVABLE_STATES):
+            raise ValueError("status_bar is a place of its own, and not a dialog's: no last_item, no above_prompt")
+        if (self.last_item or self.status_bar) and self.last_lines:  # an owner's file from when it counted lines
+            logger.info("rule %s: last_lines does nothing with last_item or status_bar", self.name)
             self.last_lines = 0
         # A reset time is a detail of the rule: what cannot read one drops (logged), never the rule or its file.
         self.resets_formats = usable_formats(self.resets_formats, f"rule {self.name}")
@@ -1027,6 +1032,8 @@ class Runtime:
             seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
             if rule.last_item:
                 seen = read.last_item if read else None
+            if rule.status_bar:
+                seen = read.status if read else None
             if seen is None:
                 continue
             started = time.perf_counter()
@@ -1246,9 +1253,12 @@ class Runtime:
         found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
         if found is None or found is TIMED_OUT or not self.footer_guard:
             return found
-        # What follows the box's closing rule: a dialog's footer there makes it a cursor row of the dialog.
-        after = found.string[found.end(1) :].split("\n")[2:] if found.re.groups else []
-        return None if self._footer_under_box(after) else found
+        return None if self._footer_under_box(self._under(found)) else found
+
+    @staticmethod
+    def _under(box: re.Match[str]) -> list[str]:
+        """What follows the box's closing rule: a dialog's footer there makes it a cursor row of the dialog."""
+        return box.string[box.end(1) :].split("\n")[2:] if box.re.groups else []
 
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
         """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
@@ -1263,13 +1273,26 @@ class Runtime:
         if self.layout is None or self.layout.typed is None:
             return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
         at = self.layout.block(lines)
-        return (None, 0) if at is None else (self.layout.typed.match("\n".join(lines[at:])), at)
+        found = None if at is None else self.layout.typed.match("\n".join(lines[at:]))
+        if at is None or found is None or found is TIMED_OUT:
+            return found, at or 0
+        if self.layout.closing is not None and self.footer_guard and self._footer_under_box(self._under(found)):
+            return None, at
+        return found, at
 
     def composer_empty(self, ansi: str, cursor: tuple[int, int] | None = None) -> bool:
         """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
-        if self.layout is None or self.typed_text(ansi, cursor) != "":
+        if self.layout is None:
             return False
-        return self.layout.read([ANSI.sub("", line) for line in ansi.rstrip().splitlines()]).composer is not None
+        lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
+        at = self.layout.read(lines).composer
+        if at is None:
+            return False
+        if self.config.submit is not None:
+            return self.typed_text(ansi, cursor) == ""
+        # No placeholder of it is known: whatever is in it counts as typed.
+        found = self.layout.typed.match("\n".join(lines[at:])) if self.layout.typed else None
+        return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
 
     def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:
         """`_typed_match` from the box's match, made from line `offset` on."""

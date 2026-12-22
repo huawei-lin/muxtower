@@ -42,7 +42,7 @@ def test_its_own_transcript_view_hides_work_and_is_no_sign_it_stopped() -> None:
     assert merge(hook, shown(screens.TRANSCRIPT_VIEW, 1), now=10 * STALE, busy_stale=STALE).state == AgentState.BUSY
 
 
-@pytest.mark.parametrize("text", [screens.IDLE_BOX, screens.INTERRUPTED, screens.LOGIN_ESCAPED, screens.IDLE])
+@pytest.mark.parametrize("text", [screens.IDLE_BOX, screens.INTERRUPTED, screens.LOGIN_ESCAPED])
 def test_a_working_hook_no_stop_followed_ends_once_the_box_shows_idle(text: str) -> None:
     hook = apply_event(None, HookEvent(hook_event_name="UserPromptSubmit"))
     assert hook is not None and hook.state == AgentState.BUSY
@@ -52,6 +52,12 @@ def test_a_working_hook_no_stop_followed_ends_once_the_box_shows_idle(text: str)
     assert merge(hook, idle, now=hook.at + STALE, busy_stale=STALE).state == AgentState.BUSY  # not long enough yet
     after = merge(hook, idle, now=hook.at + 1 + STALE + 1, busy_stale=STALE)
     assert (after.state, after.source, after.pending) == (AgentState.IDLE, StateSource.STALE_HOOK, None)
+
+
+def test_an_input_box_of_long_ago_without_its_rules_is_not_known_to_show() -> None:
+    """ "> " over "? for shortcuts": a "working" with nothing after it ends all the same, only later."""
+    found = CLAUDE.classify(screens.IDLE)
+    assert (found.state, found.rule, found.box_missing) == (AgentState.IDLE, None, True)
 
 
 def test_a_dialog_that_ended_the_turn_leaves_no_dialog_behind() -> None:

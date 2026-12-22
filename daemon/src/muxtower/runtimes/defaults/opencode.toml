@@ -31,6 +31,17 @@ default_state = "unknown"
 prompt = '╹▀{20,}'
 prompt_last_lines = 16
 
+[layout]
+# Its input box: lines with an edge at their left ("┃"), as a message of the owner's has, down to its own lower edge.
+bottom = '[ \t]*┃'
+under = '.|$'
+closing = '[ \t]*╹▀'
+above = '(?![ \t]*┃)'
+draft = '[ \t]*┃'
+composer = '[ \t]*┃'
+not_composer = 'Permission\s+required'
+item = '[ \t]*[┃▣]'
+
 # The API its TUI serves: port 0 is 4096, or a free one when that is taken; found through /proc, never guessed.
 [server]
 protocol = "opencode"
@@ -58,11 +69,11 @@ pattern = 'Permission\s+required'
 last_lines = 12
 
 [[rules]]
-# "esc interrupt" in its status line, the last line, while a turn runs (beside "ctrl+p commands").
+# "esc interrupt" in its status line, under the box, while a turn runs (beside "ctrl+p commands").
 name = "working"
 state = "busy"
+status_bar = true
 pattern = 'esc\s+interrupt'
-last_lines = 3
 
 [[rules]]
 # "ctrl+p commands" ends its status line: with nothing at work (the rule above did not match), it waits for the

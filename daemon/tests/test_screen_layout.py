@@ -4,12 +4,14 @@ of the conversation, and the input box, over every width, height, draft and stat
 import pytest
 from pydantic import ValidationError
 
+from muxtower.hooks.events import HookEvent, apply_event
 from muxtower.runtimes.layout import Layout, LayoutConfig
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import RuleConfig, Runtime, load_runtimes
+from muxtower.sessions.live import ScreenState, merge
 from tests import screens
-from tests.layouts import HEIGHTS, WIDTHS, cropped, drawn, reflowed, wrapped
+from tests.layouts import HEIGHTS, WIDTHS, boxed, cropped, drawn, reflowed, wrapped
 
 RUNTIMES = load_runtimes(None)
 SIGNED_OUT = "■ Your access token could not be refreshed. Please sign in again."
@@ -82,22 +84,37 @@ def test_an_error_quoted_in_the_draft_is_none(codex: Runtime) -> None:
         assert codex.classify(screen).state == S.IDLE and codex.classify(screen).box_shown
 
 
-@pytest.mark.parametrize("runtime", [n for n, r in RUNTIMES.items() if r.layout])
+# How each runtime's fixtures are named (the rest are Claude Code's), and how it echoes a message of the owner's.
+OWN = {"codex": "CODEX_", "antigravity": "AGY_", "opencode": "OPENCODE_"}
+ECHO = {"codex": "› ", "antigravity": "> ", "opencode": "  ┃  ", "claude-code": "❯ "}
+# No dialog in the box's place: a draft that quotes one; a panel right above a box that stays.
+WITH_BOX = {"CODEX_QUOTED_CHOICES", "AUTO_MODE_TIP"}
+
+
+def dialogs_of(runtime: str) -> dict[str, str]:
+    prefix = OWN.get(runtime)
+    named = {n: t for n, t in vars(screens).items() if n.isupper() and isinstance(t, str) and n not in WITH_BOX}
+    own = {
+        n: t for n, t in named.items() if (n.startswith(prefix) if prefix else not n.startswith(tuple(OWN.values())))
+    }
+    return {n: t for n, t in own.items() if RUNTIMES[runtime].classify(t).state in APPROVABLE_STATES}
+
+
+def test_every_shipped_runtime_says_where_its_input_box_is() -> None:
+    assert {n for n, r in RUNTIMES.items() if r.layout} == set(ECHO)
+    found = {n: len(dialogs_of(n)) for n in ECHO}
+    assert found == {"codex": 9, "antigravity": 7, "opencode": 1, "claude-code": 35}  # a new fixture: counted here
+
+
+@pytest.mark.parametrize("runtime", ECHO)
 @pytest.mark.parametrize("width", WIDTHS)
 def test_no_dialog_is_read_as_an_input_box(runtime: str, width: int) -> None:
     """Every dialog the tests know of a runtime with a layout, also right under a message of the owner's."""
     rt = RUNTIMES[runtime]
     assert rt.layout is not None
-    dialogs = {
-        name: text
-        for name, text in vars(screens).items()
-        if name.startswith(runtime.upper().replace("-", "_") + "_")
-        and name != "CODEX_QUOTED_CHOICES"  # a draft that quotes one
-        and rt.classify(text).state in APPROVABLE_STATES
-    }
-    assert len(dialogs) >= 8
-    for name, text in dialogs.items():
-        for echoed in ("", "› Plan the launch\n", "› Plan the launch\n\n", "› Plan the launch\n  and more\n\n"):
+    said = f"{ECHO[runtime]}Plan the launch\n"
+    for name, text in dialogs_of(runtime).items():
+        for echoed in ("", said, f"{said}\n", f"{said}  and more\n\n"):
             screen = reflowed((echoed + text).rstrip(), width)
             for height in (6, *HEIGHTS):
                 shown = cropped(screen, height)
@@ -156,3 +173,135 @@ def test_a_draft_that_reads_like_a_dialog_is_still_a_draft(codex: Runtime) -> No
 @pytest.mark.parametrize("screen", ["", "• Done.", "! \n\n  status", "• Done.\n\n› \n\nout of place"])
 def test_an_input_box_not_seen_for_certain_is_not_empty(codex: Runtime, screen: str) -> None:
     assert not codex.composer_empty(screen)
+
+
+# --- boxes with an edge: Claude Code, Antigravity, OpenCode --------------------------------------------------
+
+
+def framed(
+    runtime: str, items: list[str], width: int, bar: str = "", draft: str | None = None
+) -> list[tuple[str, str]]:
+    """(what it is, the screen) with `items` said, over every draft, status bar and height that shows the last item."""
+    above: list[str] = []
+    says = 0  # where the item that says the state starts: before the lines that are none
+    for item in items:
+        says = says if item.startswith(("✻ Worked", "▸")) else len(above)
+        above += [*wrapped(item, width, "" if runtime == "antigravity" else "  "), ""]
+    out = []
+    for how, screen, under in boxed(runtime, above, width, bar, draft):
+        for height in HEIGHTS:
+            if height >= under + len(above) - says:
+                out.append((f"width={width} {how} height={height}", cropped(screen, height)))
+    assert len(out) >= 12
+    return out
+
+
+FAILED = "● API Error: 529 Overloaded. The service is busy now, so please try the same request again in a few minutes."
+DONE = "✻ Worked for 7m 4s · done 6:11 PM"
+SPINNER = "✢ Misting… (22s · ↓ 1.9k tokens)"
+REACHED = "▲ You've reached your Example Starter Quota quota limit. Resets Dec 21 at 10:11 PM."
+GENERATING = "⣯  Generating..."
+CASES = [
+    ("claude-code", ["❯ hi", FAILED], "", S.ERROR),
+    ("claude-code", ["❯ hi", FAILED, DONE], "", S.ERROR),
+    ("claude-code", ["❯ hi", SPINNER], "", S.BUSY),
+    ("claude-code", ["❯ hi", SPINNER + "\n  ⎿  Tip: ask it to plan first"], "", S.BUSY),
+    ("claude-code", ["❯ hi", "● Reading the upload handler"], "esc to interrupt", S.BUSY),
+    ("claude-code", [FAILED, DONE, "❯ again", SPINNER], "", S.BUSY),
+    ("claude-code", [FAILED, DONE, "❯ again"], "", S.IDLE),
+    ("claude-code", [FAILED, DONE, "❯ again", "● Fixed.", DONE], "", S.IDLE),
+    ("claude-code", [FAILED, "❯ again", "● Fixed."], "", S.IDLE),  # stale after recovery
+    ("claude-code", ["❯ why?", "● It printed this:\n\n  " + FAILED + "\n\n  and stopped.", DONE], "", S.IDLE),
+    ("claude-code", ["❯ what is this\n  " + FAILED], "", S.IDLE),
+    ("claude-code", ["● It says so:\n\n  " + SPINNER + "\n  esc to interrupt", DONE], "", S.IDLE),
+    ("antigravity", ["> hi", REACHED], "? for shortcuts", S.ERROR),
+    (
+        "antigravity",
+        ["> hi", REACHED + "\nUpgrade your plan: https://example.com/upgrade\nError ID: 0000"],
+        "",
+        S.ERROR,
+    ),
+    ("antigravity", ["> hi", GENERATING], "esc to cancel", S.BUSY),
+    ("antigravity", ["> hi", GENERATING, "▸ Review the notes"], "  Press up to edit queued messages", S.BUSY),
+    ("antigravity", ["> hi", "Some reply."], "esc to cancel   auto · Example Model", S.BUSY),
+    ("antigravity", [REACHED, "> again", GENERATING], "esc to cancel", S.BUSY),
+    ("antigravity", [REACHED, "> again", "Fixed."], "? for shortcuts", S.IDLE),
+    ("antigravity", [REACHED, "Fixed."], "? for shortcuts", S.IDLE),  # it went on by itself
+    ("antigravity", ["> what is this\n  " + REACHED, "A limit."], "? for shortcuts", S.IDLE),
+    ("antigravity", ["> hi", GENERATING + "\nIt went on to say this."], "? for shortcuts", S.IDLE),
+    ("antigravity", [GENERATING, "> hi", "Hello."], "? for shortcuts · 1 task(s)", S.IDLE),
+    ("opencode", ["  ┃  hi", "     Thinking it over"], "   ⬝⬝⬝⬝  esc interrupt      ctrl+p commands", S.BUSY),
+    ("opencode", ["  ┃  hi", "     Press esc interrupt to stop."], "   ctrl+p commands", S.IDLE),
+]
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize(("runtime", "items", "bar", "state"), CASES)
+def test_a_box_with_an_edge_reads_the_same_however_it_is_laid_out(
+    runtime: str, items: list[str], bar: str, state: S, width: int
+) -> None:
+    rt = RUNTIMES[runtime]
+    found = framed(runtime, items, width, bar)
+    wrong = [(how, c.state.value) for how, screen in found if (c := rt.classify(screen)).state != state]
+    assert wrong == []
+    assert [how for how, screen in found if not rt.classify(screen).box_shown] == []
+    if state == S.ERROR and runtime == "claude-code":
+        said = "".join(FAILED.removeprefix("●").split())
+        assert {"".join((rt.classify(screen).detail or "").split()) for _, screen in found} == {said}
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize("runtime", ["claude-code", "antigravity"])
+def test_an_edged_box_is_empty_only_when_nothing_is_in_it(runtime: str, width: int) -> None:
+    rt = RUNTIMES[runtime]
+    said = [f"{ECHO[runtime]}hi", "● Fine."]
+    for how, screen in framed(runtime, said, width):
+        assert not rt.composer_empty(screen), how
+    for how, screen in framed(runtime, said, width, draft=""):
+        assert rt.composer_empty(screen), how
+    for draft in ("1. fix the login", "press enter to confirm"):
+        for how, screen in framed(runtime, said, width, draft=draft):
+            assert not rt.composer_empty(screen), how
+
+
+def test_what_is_typed_in_a_long_draft_is_read_whole() -> None:
+    draft = "\n".join(f"line {n}" for n in range(80))
+    [(_, screen, _), *_] = boxed("claude-code", ["● Fine.", ""], 80, "", draft)
+    typed = RUNTIMES["claude-code"].typed_in(screen)
+    assert typed is not None and [line.strip() for line in typed.splitlines()] == draft.splitlines()
+
+
+def test_its_own_status_line_with_rules_or_words_of_any_kind_is_no_box_and_no_reply() -> None:
+    claude = RUNTIMES["claude-code"]
+    rule = "─" * 40
+    for bar in ("● main ✔ 3 files", f"{rule}\n  cost 1\n{rule}\n  more", "$ 12% used", "> prod", "\n\n  far below"):
+        screen = f"❯ hi\n\n{FAILED}\n\n{rule}\n❯ \n{rule}\n{bar}"
+        found = claude.classify(screen)
+        assert (found.state, found.box_shown) == (S.ERROR, True), bar
+        assert claude.composer_empty(screen), bar
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        "● Fine.\n\n❯ hi\n  there\n",  # echoed, and no box
+        f"❯ hi\n\n● Fine.\n{'─' * 40}\n  Showing detailed transcript",  # another line's rule under it
+        f"{'─' * 40}\n! \n{'─' * 40}\n  ! for shell mode",
+        f"❯ \n{'─' * 40}\n  status",  # its upper rule scrolled off
+    ],
+)
+def test_what_is_not_the_whole_box_is_not_an_empty_one(screen: str) -> None:
+    assert not RUNTIMES["claude-code"].composer_empty(screen)
+
+
+def test_an_error_pushed_off_the_screen_stays_by_its_hook() -> None:
+    """The screen says nothing of it then; a runtime with no hook, log or link has only the screen."""
+    claude = RUNTIMES["claude-code"]
+    hook = apply_event(None, HookEvent(hook_event_name="StopFailure", message="API Error: 529 Overloaded"))
+    assert hook is not None
+    draft = "\n".join(f"line {n}" for n in range(60))
+    for _, screen, _ in boxed("claude-code", ["❯ hi", "", FAILED, ""], 80, "", draft):
+        for shown in (cropped(screen, 6), cropped(screen, 24)):
+            found = claude.classify(shown)
+            assert found.state == S.IDLE
+            assert merge(hook, ScreenState(found, shown, since=hook.at), now=hook.at + 600).state == S.ERROR
