@@ -15,9 +15,11 @@ import { needsForm, QuestionForm } from './question-form'
 
 import { ink, look } from '@/components/ui/intents'
 
-/** What the agent is waiting for, and a way out of it (Cancel for a question, Deny for a permission: both send Esc). A question the agent's hook told (AskUserQuestion) is
- *  answered from what it asked: its options' text, descriptions and mockups are never read off the screen,
- *  which draws them side by side with other things. Anything else is one button per choice on screen.
+/** What the agent is waiting for, and a way out of it: Cancel for a question, Deny for a permission (how the agent is
+ *  told differs by agent: a key, or a refusal through its server).
+ *  A question the agent's hook told (AskUserQuestion) is answered from what it asked: its options' text, descriptions
+ *  and mockups are never read off the screen, which draws them side by side with other things. Anything else is one
+ *  button per choice on screen.
  *  The way out is in the form's action row, or on the line that says there is nothing to pick; under a list where one
  *  tap answers, it is the last row, as wide as the options, but in another tone and without a number. */
 /** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. `headed`: a line above it
@@ -51,9 +53,10 @@ export function PendingActionCard({
     return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
   if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
-  const asked = !!pending.questions?.length || !!pending.takes_text
-  const out = { title: 'Sends Esc to the agent', disabled: busy, onClick: () => deny.mutate() }
-  const word = dialog ? 'Esc' : asked ? 'Cancel' : 'Deny'
+  // A question read off the screen has choices only; its state says it is one.
+  const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
+  const [word, title] = dialog ? ['Esc', 'Sends Esc to the agent'] : asked ? ['Cancel', 'Leaves it unanswered'] : ['Deny', 'Refuses it']
+  const out = { title, disabled: busy, onClick: () => deny.mutate() }
   const leave = (
     <Button variant="outline" size={size} {...out}>
       <X /> {word}

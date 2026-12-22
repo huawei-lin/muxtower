@@ -84,6 +84,7 @@ describe('a session waiting on a Claude Code dialog', () => {
     expect(screen.getByText('Resume this conversation?')).toBeInTheDocument()
     // Each choice numbered, as on screen (its digit picks it where the prompt is docked).
     expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['1Resume', '2Start a new conversation', 'Esc'])
+    expect(screen.getByRole('button', { name: 'Esc' })).toHaveAccessibleDescription('Sends Esc to the agent')
   })
 
   it('without choices on screen, points at the screen', () => {

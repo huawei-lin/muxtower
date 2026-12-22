@@ -254,6 +254,13 @@ describe('the way out: beside Next or Submit, else a row of its own under the op
   it.each<[string, PendingAction, string, RegExp, 'beside' | 'under']>([
     ['a permission', permission, 'Deny', /^No, and say why$/, 'under'],
     ['one question', { ...base, questions: [question('Size')] }, 'Cancel', /^Large$/, 'under'],
+    [
+      'a question read off the screen (its choices, no hook data)',
+      { ...permission, state: 'needs_answer', tool_name: null },
+      'Cancel',
+      /^No, and say why$/,
+      'under',
+    ],
     ['one question, any answers', { ...base, questions: [question('Size', true)] }, 'Cancel', /^Submit answers$/, 'beside'],
     ['several questions', { ...base, questions: [question('Size'), question('Fruit')] }, 'Cancel', /^Next$/, 'beside'],
   ])('%s', async (_, pending, name, other, where) => {
@@ -272,8 +279,8 @@ describe('the way out: beside Next or Submit, else a row of its own under the op
         <PendingActionCard daemonId={id} sessionId="s1" pending={pending} headed byNumber />
       </Wrapper>,
     )
-    const out = screen.getByRole('button', { name }) // its whole name: what it sends is said apart, in its tooltip
-    expect(out).toHaveAccessibleDescription('Sends Esc to the agent')
+    const out = screen.getByRole('button', { name }) // its whole name: what it does is said apart, in its tooltip
+    expect(out).toHaveAccessibleDescription(name === 'Deny' ? 'Refuses it' : 'Leaves it unanswered')
     const near = screen.getByRole('button', { name: other })
     expect(out.parentElement).toBe(near.parentElement)
     if (where === 'under') {
