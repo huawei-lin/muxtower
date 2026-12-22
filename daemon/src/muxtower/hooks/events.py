@@ -103,6 +103,8 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         if event.last_assistant_message:
             last_message, replied_at = truncate(event.last_assistant_message), time.time()
         return state(AgentState.IDLE)
+    if name == "StopFailure" and (event.model_extra or {}).get("agent_id"):
+        return previous  # a subagent's: the main turn goes on
     if name == "StopFailure":
         return state(AgentState.ERROR, detail=event.message)
     if name in ("SessionStart", "Interrupt"):  # Interrupt: the owner stopped the turn (Codex)

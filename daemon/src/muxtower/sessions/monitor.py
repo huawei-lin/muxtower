@@ -442,7 +442,9 @@ class Monitor(Reconciler):
                 svc.know_agent(record, transcript)
             if (works_in := self.cwds.latest(transcript, key) if transcript else None) != live.works_in:
                 live.works_in, result.sessions_changed = works_in, True
-            if transcript and (mark := self.cwds.turn(transcript)) is not None and not live.shared:
+            mark = self.cwds.turn(transcript) if transcript and not live.shared else None
+            live.turn_runs = mark is not None and not mark.ended
+            if mark is not None:
                 changed, entered = svc.turn_marked(record, live, mark)
                 result.sessions_changed |= changed
                 if entered and record.id not in result.attention:

@@ -9,9 +9,9 @@ from muxtower.runtimes.layout import Layout, LayoutConfig
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.models import AgentState as S
 from muxtower.runtimes.spec import RuleConfig, Runtime, load_runtimes
-from muxtower.sessions.live import ScreenState, merge
+from muxtower.sessions.live import HookState, ScreenState, merge
 from tests import screens
-from tests.layouts import HEIGHTS, WIDTHS, boxed, cropped, drawn, reflowed, wrapped
+from tests.layouts import HEIGHTS, WIDTHS, boxed, cropped, cut, drawn, reflowed, wrapped
 
 RUNTIMES = load_runtimes(None)
 SIGNED_OUT = "■ Your access token could not be refreshed. Please sign in again."
@@ -26,6 +26,9 @@ WAITING = (
 )
 
 
+WORKS = ("• Working (", "◦ Working (", "Working (")  # its status row: one line, cut at the pane's edge
+
+
 @pytest.fixture
 def codex() -> Runtime:
     return RUNTIMES["codex"]
@@ -36,7 +39,8 @@ def all_drawn(items: list[str], width: int, codex_wraps_at: str = "") -> list[tu
     says = 0  # where the item that says the state starts: before what waits to be sent
     for item in items:
         says = says if item in (QUEUED, WAITING) else len(above)
-        above += [*wrapped(item, width, codex_wraps_at), ""]
+        row = item.startswith(WORKS)
+        above += [*([cut(item, width)] if row else wrapped(item, width, codex_wraps_at)), ""]
     tail = len(above) - 1 - says
     return [(f"width={width} {how}", screen) for how, screen in drawn(above[:-1], "› ", "  ", tail)]
 
@@ -62,6 +66,8 @@ def all_drawn(items: list[str], width: int, codex_wraps_at: str = "") -> list[tu
         (["› why?", "• It printed:\n  " + SIGNED_OUT + "\n  and stopped."], S.IDLE),
         (["› what is this\n  " + SIGNED_OUT], S.IDLE),
         (["• It shows (12s • esc to interrupt) while it works.", "› thanks"], S.IDLE),
+        (["› hi", "• It shows (12s • esc to interrupt) while it works."], S.IDLE),
+        (["› hi", "• Fixed (3 files) and ran the tests (42s in all)."], S.IDLE),
         (["› stop", "■ Conversation interrupted - use /feedback if something went wrong"], S.IDLE),
     ],
 )
@@ -76,6 +82,41 @@ def test_codex_s_last_item_says_its_state_however_it_is_laid_out(
         said = "".join(next(i for i in items if i.startswith("■")).removeprefix("■").split())
         assert {"".join((codex.classify(screen).detail or "").split()) for _, screen in found} == {said}
     assert [how for how, screen in found if not codex.classify(screen).box_shown] == []
+
+
+HEADINGS = ["Working", "Checking parse_args()", "Reviewing the diff (part 2)", "Fixing (a) and (b: c) · then more"]
+ENDS = [
+    "(0s • esc to interrupt)",
+    "(1m 02s • esc to interrupt)",
+    "(1h 00m 03s • ctrl + g to interrupt)",
+    "(2m 12s • esc to interrupt) · 1 background terminal running",
+    "(2m 12s • esc to stop)",
+    "(2m 12s • esc: stop)",
+    "(esc to stop)",
+    "(esc: stop)",
+]
+
+
+@pytest.mark.parametrize("end", ENDS)
+@pytest.mark.parametrize("heading", HEADINGS)
+@pytest.mark.parametrize("bullet", ["• ", "◦ ", ""])
+def test_codex_s_status_row_is_read_wherever_it_is_cut(codex: Runtime, bullet: str, heading: str, end: str) -> None:
+    """One line, cut at the pane's edge (never wrapped), whatever the model called what it does."""
+    row = f"{bullet}{heading} {end}"
+    timer = row.index(end) + 2  # it opens, and one character of what is in it shows
+    for width in range(12, len(row) + 3):
+        shown = cut(row, width)
+        found = codex.classify(f"› say hi\n\n{shown}\n\n› draft\n\n  status")
+        under = codex.classify(f"› say hi\n\n{shown}\n  └ make check\n    more\n\n› draft\n\n  status")
+        assert (under.state, under.rule) == (found.state, found.rule), shown
+        if shown == row or len(shown) - 1 >= timer + (2 if end.startswith("(esc") else 0):
+            assert (found.state, found.rule) == (S.BUSY, "working"), shown
+        # Cut before that, the row says nothing for certain: its rollout does.
+        hook = HookState(S.BUSY, at=0)
+        screen = ScreenState(found, shown, since=1)
+        assert merge(hook, screen, now=9999, busy_stale=60, busy_stale_hidden=600, turn_runs=True).state == S.BUSY
+        if found.state == S.IDLE:
+            assert merge(hook, screen, now=9999, busy_stale=60, busy_stale_hidden=600).state == S.IDLE
 
 
 def test_an_error_quoted_in_the_draft_is_none(codex: Runtime) -> None:
@@ -161,6 +202,25 @@ def test_what_is_typed_is_read_however_it_is_laid_out(codex: Runtime, width: int
         if lines == 1:
             empty = screen.replace("› draft 0", f"› {HINT}")
             assert codex.typed_text(empty) == "" and codex.composer_empty(empty), how
+
+
+@pytest.mark.parametrize("status", ["", "\n\n  status", "\n\n  status\n  more of it"])
+@pytest.mark.parametrize("blank", [0, 1, 2, 3])
+def test_a_draft_that_opens_with_blank_lines_is_a_draft(codex: Runtime, blank: int, status: str) -> None:
+    said = "• Done.\n\n"
+    screen = f"{said}› " + "\n" * blank + ("  real text" if blank else "real text") + status
+    ends = (11, 2 + blank)
+    assert (codex.typed_text(screen, ends) or "").strip().endswith("real text")
+    assert not codex.composer_empty(screen, ends) and not codex.composer_empty(screen)
+    for y in range(3, 2 + blank):  # the cursor moved up, on one of its blank lines
+        assert codex.typed_text(screen, (2, y)) and not codex.composer_empty(screen, (2, y))
+    if status and blank:  # moved up to its first line: more is under it than a footer
+        assert codex.typed_text(screen, (2, 2)) and codex.typed_text(screen)
+        assert not codex.composer_empty(screen, (2, 2))
+    empty = f"{said}› {status}"
+    assert codex.composer_empty(empty, (2, 2)) and codex.typed_text(empty, (2, 2)) == ""
+    assert not codex.composer_empty(empty)  # no cursor: not known
+    assert codex.composer_empty(f"{said}› {HINT}{status}")  # its own hint says so by itself
 
 
 def test_a_draft_that_reads_like_a_dialog_is_still_a_draft(codex: Runtime) -> None:

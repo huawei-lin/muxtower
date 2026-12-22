@@ -136,6 +136,8 @@ def failed(
 def after_event(failure: FailedTurn | None, event: "HookEvent", errors: Errors | None, now: float) -> FailedTurn | None:
     name, extra = event.hook_event_name, event.model_extra or {}
     if name == "StopFailure":
+        if extra.get("agent_id"):
+            return failure  # a subagent's: the main turn goes on
         code, details = extra.get("error"), extra.get("error_details")
         text = event.last_assistant_message or event.message or (details if isinstance(details, str) else None)
         return failed(errors, now, text, code if isinstance(code, str) else None, "hook")

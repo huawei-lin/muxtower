@@ -139,6 +139,7 @@ class LiveSession:
     # Its sign-in as it was at that failure (`SignIns.marker`): what differs later may have mended it.
     sign_in: tuple[datetime, tuple[int, ...]] | None = None
     mark: TurnMark | None = None  # its transcript's last turn mark, taken into account
+    turn_runs: bool = False  # the transcript it writes now says a turn started and none ended since
     last_message: str | None = None
     replied: tuple[str, float] | None = None  # that message and when its turn ended, set as one
     effective: Effective | None = None
@@ -244,14 +245,17 @@ def merge(
     busy_stale_hidden: float = 0.0,
     linked: bool = False,
     failure: FailedTurn | None = None,
+    turn_runs: bool = False,
 ) -> Effective:
+    """`turn_runs`: its transcript's last mark is the start of a turn (`TurnMark`), so a hook's "working" is not stale,
+    whatever a narrow screen shows of it."""
     if failure is None and hook is not None and hook.state == AgentState.ERROR:
         since = on_clock(hook.at).replace(microsecond=0)  # nearly the same at every reading
         failure = FailedTurn(ErrorKind.UNKNOWN, hook.at, hook.detail, since=since)  # stored before failures were
     if linked:
         return _failed(failure, None, StateSource.REMOTE) if _stands(failure, hook) else _linked(hook)
     if screen is not None and screen.classification.kind == PANEL:
-        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden, failure)
+        return _with_panel(hook, screen, now, busy_stale, busy_stale_hidden, failure, turn_runs)
     failure = after_screen(failure, hook, screen, None, now)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
@@ -324,7 +328,7 @@ def merge(
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
         return Effective(hook.state, StateSource.HOOK, None, None)
-    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None:
+    if hook is not None and hook.state == AgentState.BUSY and busy_stale and screen is not None and not turn_runs:
         # Without the box the screen may hide work (a view of the agent's own): only a far longer wait ends it.
         wait = busy_stale_hidden if screen.classification.box_missing else busy_stale
         if wait and now - max(hook.at, screen.since) > wait:
@@ -370,13 +374,14 @@ def _with_panel(
     busy_stale: float,
     busy_stale_hidden: float,
     failure: FailedTurn | None,
+    turn_runs: bool,
 ) -> Effective:
     """The agent's own panel the owner opened (`PANEL`: Claude Code's /config, /status…) asks nothing: the state
     is what it would be with no rule matching the screen (its hooks', else the screen's), and the panel is said
     as `pending.kind`, which no "needs you" counts. A prompt of the agent's that a hook still reports wins."""
     c = screen.classification
     plain = replace(screen, classification=replace(c, rule=None, kind=None, menu=None, detail=None))
-    under = merge(hook, plain, now, busy_stale, busy_stale_hidden, failure=failure)
+    under = merge(hook, plain, now, busy_stale, busy_stale_hidden, failure=failure, turn_runs=turn_runs)
     if under.state in ATTENTION_STATES:
         return under
     source = StateSource.SCREEN if under.source == StateSource.DEFAULT else under.source

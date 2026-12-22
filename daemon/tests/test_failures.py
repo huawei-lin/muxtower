@@ -27,7 +27,7 @@ from muxtower.sessions.failures import (
     after_screen,
     on_clock,
 )
-from muxtower.sessions.live import LiveSession, ScreenState, merge
+from muxtower.sessions.live import HookState, LiveSession, ScreenState, merge
 from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.transcript_cwd import TranscriptCwds
@@ -445,3 +445,38 @@ def test_an_app_server_thread_whose_turn_failed_says_so_until_the_next() -> None
 )
 def test_a_codex_error_code_reads_the_same_from_a_rollout_and_the_app_server(info: object, code: str | None) -> None:
     assert error_code(info) == code
+
+
+def test_a_subagents_failure_is_not_the_main_turns() -> None:
+    event = HookEvent.model_validate({"hook_event_name": "StopFailure", "error": "rate_limit", "agent_id": "a1"})
+    busy = HookState(S.BUSY, at=1.0)
+    assert after_event(None, event, None, 2.0) is None and apply_event(busy, event) is busy
+    main = HookEvent.model_validate({"hook_event_name": "StopFailure", "error": "rate_limit"})
+    failed = apply_event(busy, main)
+    assert after_event(None, main, None, 2.0) is not None and failed is not None and failed.state == S.ERROR
+
+
+def test_a_working_hook_is_not_stale_while_its_rollout_says_the_turn_runs(tmp_path: Path) -> None:
+    """Its status row, cut at the edge of a narrow pane before its timer, says nothing."""
+    machine = Machine(tmp_path)
+    machine.pane.screen = "› say hi\n\n• Reviewing the whole…\n\n" + CODEX_BOX
+    machine.writes(rollout("task_started", time.time(), turn_id="t1"))
+    machine.tick()
+    live = machine.sessions.live_of(machine.sessions.list()[0].id)
+
+    def long_after() -> S:
+        live.hook = HookState(S.BUSY, at=time.monotonic() - 9999)
+        assert live.screen is not None
+        live.screen.since = time.monotonic() - 9999
+        machine.tick()
+        return machine.tick()[0]
+
+    assert long_after() == S.BUSY and live.turn_runs
+    machine.writes(rollout("turn_aborted", time.time(), turn_id="t1"))
+    assert long_after() == S.IDLE and not live.turn_runs
+    machine.writes(rollout("task_started", time.time(), turn_id="t2"))
+    assert long_after() == S.BUSY
+    other = tmp_path / "rollout-other.jsonl"  # it goes on in another file, which tells of no turn
+    other.write_text(rollout("session_meta", time.time()))
+    machine.monitor.processes = FakeProcesses({}, {4242: str(other)})
+    assert long_after() == S.IDLE and not live.turn_runs

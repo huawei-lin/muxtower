@@ -32,6 +32,11 @@ def reflowed(screen: str, width: int) -> str:
     return "\n".join(out)
 
 
+def cut(line: str, width: int) -> str:
+    """A line an agent draws as one, whatever the width: cut at the pane's edge."""
+    return line if len(line) <= width else line[: width - 1].rstrip() + "…"
+
+
 def cropped(screen: str, height: int) -> str:
     return "\n".join(screen.splitlines()[-height:])
 

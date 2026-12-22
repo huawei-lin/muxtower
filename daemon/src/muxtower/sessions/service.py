@@ -210,7 +210,7 @@ class SessionService:
         if not live.linked:  # kept: an error can leave the screen (a tall draft) with nothing after it
             live.failure = after_screen(live.failure, live.hook, live.screen, runtime.errors, now)
         stale = c.busy_stale_seconds, c.busy_stale_hidden
-        return merge(live.hook, live.screen, now, *stale, live.linked, live.failure)
+        return merge(live.hook, live.screen, now, *stale, live.linked, live.failure, live.turn_runs)
 
     def view(self, record: SessionRecord) -> Session:
         return session_view(self, record)

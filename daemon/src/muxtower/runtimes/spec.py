@@ -1290,8 +1290,15 @@ class Runtime:
         at = self.layout.read(lines).composer
         if at is None:
             return False
+        if self.config.submit is not None and self.typed_text(ansi, cursor) != "":
+            return False
+        if self.config.submit is not None and self.layout.closing is None:
+            # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with the
+            # cursor on it, as a draft can open with blank lines.
+            typed = self._typed_of(*self._box_match(lines))
+            return typed is not None and bool(typed[0].strip() or (cursor is not None and cursor[1] == typed[1]))
         if self.config.submit is not None:
-            return self.typed_text(ansi, cursor) == ""
+            return True
         # No placeholder of it is known: whatever is in it counts as typed.
         found = self.layout.typed.match("\n".join(lines[at:])) if self.layout.typed else None
         return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
@@ -1324,7 +1331,7 @@ class Runtime:
             return None
         typed, at = matched
         if not typed.strip():
-            return ""
+            return self._typed_below(plain, at, cursor)
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""
@@ -1336,6 +1343,17 @@ class Runtime:
             if ghost_only(ghost, raw, *span, cursor):
                 return ""
         return typed
+
+    def _typed_below(self, lines: list[str], at: int, cursor: tuple[int, int] | None) -> str:
+        """Of a box whose first line, `at`, is blank: with no edge under it, a draft that opens with blank lines reads
+        like an empty box over its footer. It is a draft when the cursor is on a later line (what is there down to it),
+        or when more than one block is under it: the last is the footer. Else it counts as empty."""
+        if self.layout is None or self.layout.closing is not None:
+            return ""
+        if cursor is not None and cursor[1] > at:
+            text = "\n".join(lines[at + 1 : cursor[1] + 1])
+            return text if text.strip() else "\n"
+        return "\n".join(line.strip() for line in lines[at + 1 :]).strip().rpartition("\n\n")[0]
 
     def _box_text_span(self, offset: int, found: re.Match[str]) -> tuple[int, int, int]:
         """Where group 1 of the box's match from line `offset` on lies: its first line, its first character there,
