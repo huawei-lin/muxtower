@@ -25,7 +25,11 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if record.account and runtime and svc.accounts:
         account = svc.accounts.display(runtime.config, record.account)
     if record.interrupted_at:
-        return interrupted_view(record).model_copy(update={"account": account})
+        title = None
+        if not (record.named or record.named_at is not None) and svc.names is not None:
+            title = svc.names.latest_agent(record.id)
+        name = chosen(record, title, None)[0]
+        return interrupted_view(record).model_copy(update={"account": account, "name": name})
     live = svc.live_of(record.id)
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:

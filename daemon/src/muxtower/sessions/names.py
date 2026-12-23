@@ -81,6 +81,7 @@ class SessionNames:
         self._lock = threading.Lock()
         self._written: dict[tuple[str, str], float] = {}  # (session, name) -> when last written
         self._read: set[str] = set()  # sessions whose transcript was read for past names
+        self._latest_agent: dict[str, str | None] = {}
 
     def note(self, session_id: str, name: str | None, source: str, when: datetime | None = None) -> None:
         name = " ".join((name or "").split())[:200]
@@ -91,6 +92,7 @@ class SessionNames:
             if when is None and time.monotonic() - self._written.get(key, -1e9) < WRITE_AGAIN_SECONDS:
                 return
             self._written[key] = time.monotonic()
+            self._latest_agent.pop(session_id, None)
         at = (when or datetime.now(UTC)).isoformat()
         with self.db.connect() as conn:
             conn.execute(
@@ -99,6 +101,23 @@ class SessionNames:
                 " last_seen = MAX(last_seen, excluded.last_seen), first_seen = MIN(first_seen, excluded.first_seen)",
                 (session_id, name, source, at, at),
             )
+
+    def latest_agent(self, session_id: str) -> str | None:
+        """Its most recently seen agent-provided name (excluding muxtower renames), cached in memory."""
+        with self._lock:
+            if session_id in self._latest_agent:
+                return self._latest_agent[session_id]
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT name FROM session_names WHERE session_id = ? AND source != ? ORDER BY last_seen DESC LIMIT 1",
+                (session_id, MUXTOWER),
+            ).fetchone()
+        found = row["name"] if row else None
+        with self._lock:
+            if len(self._latest_agent) >= 2048:
+                self._latest_agent.clear()
+            self._latest_agent[session_id] = found
+        return found
 
     def backfill(self, session_id: str, transcript: str | None, transcript_key: str | None = None) -> None:
         """Blocking. Its past names from its transcript, once, as its format reads them (`transcript_key`:
@@ -115,6 +134,8 @@ class SessionNames:
         """A session that takes over another (resumed under a new id) takes over its names."""
         if old == new:
             return
+        with self._lock:
+            self._latest_agent.pop(new, None)
         with self.db.connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO session_names (session_id, name, source, first_seen, last_seen)"
