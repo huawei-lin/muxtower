@@ -40,7 +40,7 @@ busy_stale_hidden_seconds = 600
 # The box may have a task strip, completions or quota dialog below it. Also guard a wrapped draft whose
 # bottom border has yet to redraw, while never letting a horizontal rule above an older user prompt
 # shadow an active confirmation dialog at the bottom.
-prompt = '^(?:─{8,} *\n>(?=[^\n]*(?:\n(?!─{8,})[^\n]*)*(?:\n─{8,} *(?!\n *Press up to edit queued messages\n)(?:\n(?![ \t]*(?:Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 ))[^\n]*){0,20}\Z|\Z))|>(?=[^\n]*\n─{8,} *(?!\n *Press up to edit queued messages\n)(?:\n[^\n]*){0,6}\Z))'
+prompt = '^(?:─{8,} *\n>(?=[^\n]*(?:\n(?!─{8,})[^\n]*)*(?:\n─{8,} *(?!\n>(?:[^\n]*\n){1,20}─{8,})(?!\n *Press up to edit queued messages\n)(?:\n(?![ \t]*(?:Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 ))[^\n]*){0,20}\Z|\Z))|>(?=[^\n]*\n─{8,} *(?!\n>(?:[^\n]*\n){1,20}─{8,})(?!\n *Press up to edit queued messages\n)(?:\n[^\n]*){0,6}\Z))'
 prompt_last_lines = 1000
 
 [background_tasks]
@@ -203,8 +203,8 @@ state = "needs_answer"
 kind = "dialog"
 below_prompt = true
 choice_lines = 2
-last_lines = 16
-pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] \S[^\n]*\n  \S[^\n]*(?:\n[> ] \S[^\n]*\n  \S[^\n]*){1,3})\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+last_lines = 18
+pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] \S[^\n]*\n  \S[^\n]*(?:\n[> ] \S[^\n]*\n  \S[^\n]*){1,3}(?:\n[> ] Not now)?)\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n\n? *\S[^\n]*)?\Z'
 detail = ['(?m)^(Quota limit reached[^\n]*)$']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
@@ -216,8 +216,8 @@ name = "quota-banner"
 state = "error"
 above_prompt = true
 last_lines = 10
-pattern = '(?m)^▲ You(?:\x27|’)ve reached your [^\n]*(?:\n(?![>▲])[^\n]*){0,6}\Z'
-detail = ['(?m)^▲ ([^\n]+)']
+pattern = '(?m)^[▲⚠] You(?:\x27|’)ve reached your [^\n]*(?:\n(?![>▲⚠])[^\n]*){0,6}\Z'
+detail = ['(?m)^[▲⚠] ([^\n]+)']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
 
@@ -265,7 +265,7 @@ pattern = '^ *(?:[Ee]sc to (?:cancel|interrupt)(?: |$)|Thinking(?:\.\.\.|…) \(
 name = "ready"
 state = "idle"
 last_lines = 14
-pattern = '(?m)^>[^\n]*\n─{8,}\n(?:(?:[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+[^\n]+\n){1,8}─{8,}\n)?\? for shortcuts(?: [^\n]*)?\Z'
+pattern = '(?m)^>[^\n]*\n─{8,}\n(?:(?:[ \t]*[●⏺○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷][ \t]+[^\n]+\n){1,8}─{8,}\n)?(?:[ \t]*press esc again to rewind\n)?\? for shortcuts(?:[ \t][^\n]*)?\Z'
 
 # A queued follow-up replaces the cancel hint. Require the spinner and queued preview directly above the empty box.
 [[rules]]
