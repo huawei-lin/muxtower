@@ -1554,6 +1554,8 @@ class Runtime:
         if sum(row.lstrip().startswith(cursor) for row in rows) != 1:
             return None
         if choice_lines > 1:
+            if choice_lines == 2 and len(rows) % choice_lines == 1:
+                rows = [*rows, ""]
             if len(rows) % choice_lines:
                 return None
             labels = rows[::choice_lines]

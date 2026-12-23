@@ -444,3 +444,70 @@ def test_current_sign_in_stays_manual(runtime: Runtime, indent: str) -> None:
     assert found.state == AgentState.NEEDS_ANSWER
     assert found.login and not found.options
     assert runtime.classify(screen + "\n> /model").rule != "sign-in"
+
+
+def test_prompt_ready_and_quota_1_6_screens_with_earlier_scrollback(runtime: Runtime) -> None:
+    earlier = f"{screens.RULE}\n> earlier user message\n\n○ Thought for 4.2s\n  reply without a full-width rule\n\n"
+    # 1. `prompt` must anchor to the real bottom box (not the earlier scrollback prompt).
+    tab_ready = f"{earlier}{screens.RULE}\n>\n{screens.RULE}\n? for shortcuts\t\t\t auto · Gemini Neon · high\n"
+    lines = tab_ready.rstrip().splitlines()
+    assert runtime.box_at(lines) == len(lines) - 4
+    cls_tab = runtime.classify(tab_ready)
+    assert (cls_tab.state, cls_tab.rule) == (AgentState.IDLE, "ready")
+
+    # 2. `ready` allows the transient `press esc again to rewind` line above `? for shortcuts`.
+    rewind_ready = (
+        f"{earlier}{screens.RULE}\n>\n{screens.RULE}\n"
+        "  press esc again to rewind\n"
+        "? for shortcuts   accept-edits · Gemini Neon · high\n"
+    )
+    cls_rewind = runtime.classify(rewind_ready)
+    assert (cls_rewind.state, cls_rewind.rule) == (AgentState.IDLE, "ready")
+
+    # 3. Antigravity 1.6+ quota dialog with 4th single-line `Not now`, blank line before status, and earlier prompt.
+    quota_1_6 = (
+        f"{earlier}"
+        "⚠ You've reached your Google AI Ultra quota limit. Resets 9:05 PM.\n"
+        "Upgrade your plan:\n"
+        "https://antigravity.google/g1-upgrade?utm_campaign=argon_cli_limit\n"
+        "Error ID: eb031aa4-3c29-4b0b-9df0-8f05b8316ebe-634\n\n"
+        f"{screens.RULE}\n>\n{screens.RULE}\n"
+        "Antigravity CLI  quota limit reached\n"
+        "Quota limit reached  (Google AI Ultra)\n\n"
+        "> Upgrade your plan\n"
+        "  Higher rate limits and faster quota refreshes\n"
+        "  Add AI credits\n"
+        "  Purchase top-up credits in your browser\n"
+        "  Switch model\n"
+        "  Continue with another available model (/model)\n"
+        "  Not now\n\n"
+        "Keyboard: ↑/↓ Navigate  enter Select  esc Close\n\n"
+        "                                         auto · Claude Opus 5.5 · medium\n"
+    )
+    cls_quota = runtime.classify(quota_1_6, NOW)
+    assert (cls_quota.state, cls_quota.rule, cls_quota.kind) == (AgentState.NEEDS_ANSWER, "quota-limit", "dialog")
+    assert cls_quota.detail == "Quota limit reached  (Google AI Ultra)"
+    assert [(o.key, o.label) for o in cls_quota.options] == [
+        ("1", "Upgrade your plan · Higher rate limits and faster quota refreshes"),
+        ("2", "Add AI credits · Purchase top-up credits in your browser"),
+        ("3", "Switch model · Continue with another available model (/model)"),
+        ("4", "Not now"),
+    ]
+    assert cls_quota.menu is not None and cls_quota.menu.cursor == 0
+    # Cursor on the single-line 4th option `> Not now` is also recognized.
+    cls_not_now = runtime.classify(quota_1_6.replace("> Upgrade", "  Upgrade").replace("  Not now", "> Not now"), NOW)
+    assert cls_not_now.menu is not None and cls_not_now.menu.cursor == 3
+
+    # 4. Warning-sign (`⚠`) quota banner alone above the box classifies as `error` with reset time.
+    banner_only = (
+        f"{earlier}"
+        "⚠ You've reached your Google AI Ultra quota limit. Resets 9:05 PM.\n"
+        "Upgrade your plan:\n"
+        "https://antigravity.google/g1-upgrade\n\n"
+        f"{screens.RULE}\n>\n{screens.RULE}\n"
+        "? for shortcuts   auto · Claude Opus 5.5 · medium\n"
+    )
+    cls_banner = runtime.classify(banner_only, NOW)
+    assert (cls_banner.state, cls_banner.rule) == (AgentState.ERROR, "quota-banner")
+    assert cls_banner.detail == "You've reached your Google AI Ultra quota limit. Resets 9:05 PM."
+    assert cls_banner.resets_at is not None and cls_banner.resets_at.hour == 21 and cls_banner.resets_at.minute == 5
