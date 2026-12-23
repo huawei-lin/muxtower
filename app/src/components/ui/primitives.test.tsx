@@ -323,6 +323,53 @@ describe('SwipeActions', () => {
     expect(tray).toHaveAttribute('aria-hidden', 'false')
   })
 
+  it('closes on a swipe right that starts on the actions it shows, running none; a tap on one runs it', () => {
+    const opened = vi.fn()
+    const hide = vi.fn()
+    render(
+      <SwipeActions actions={<SwipeAction icon={() => null} label="Hide" onClick={hide} />}>
+        <button type="button" onClick={opened}>
+          row
+        </button>
+      </SwipeActions>,
+    )
+    const row = screen.getByRole('button', { name: 'row' })
+    row.parentElement!.setPointerCapture = () => {}
+    const tray = document.querySelector('[data-swipe-row]')!.firstElementChild as HTMLElement
+    Object.defineProperty(tray, 'offsetWidth', { value: 64 })
+    const drag = (el: Element, from: number, to: number) => {
+      fireEvent.pointerDown(el, { pointerType: 'touch', clientX: from, clientY: 10, pointerId: 1 })
+      fireEvent.pointerMove(el, { pointerType: 'touch', clientX: to, clientY: 12, pointerId: 1 })
+      fireEvent.pointerUp(el, { pointerType: 'touch', clientX: to, clientY: 12, pointerId: 1 })
+    }
+    const tap = (el: Element) => {
+      fireEvent.pointerDown(el, { pointerType: 'touch', clientX: 50, clientY: 10, pointerId: 2 })
+      fireEvent.pointerUp(el, { pointerType: 'touch', clientX: 50, clientY: 10, pointerId: 2 })
+      fireEvent.click(el)
+    }
+    drag(row, 90, 10)
+    const action = screen.getByRole('button', { name: 'Hide' })
+    drag(action, 40, 120)
+    fireEvent.click(action) // a click the swipe may end with
+    expect(hide).not.toHaveBeenCalled()
+    expect(tray).toHaveAttribute('aria-hidden', 'true')
+    tap(row)
+    expect(opened).toHaveBeenCalledOnce() // the first tap after it
+
+    // Closed again by a swipe on the row: a click with no press before it (a key, a screen reader) counts, later on.
+    drag(row, 90, 10)
+    drag(row, 10, 90)
+    const later = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1000)
+    fireEvent.click(row)
+    later.mockRestore()
+    expect(opened).toHaveBeenCalledTimes(2)
+
+    drag(row, 90, 10)
+    tap(screen.getByRole('button', { name: 'Hide' }))
+    expect(hide).toHaveBeenCalledOnce()
+    expect(tray).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('leaves a swipe right on a closed row to what is around it (the list: the sidebar)', () => {
     const opened = vi.fn()
     render(
