@@ -840,12 +840,18 @@ def test_public_transcript_survives_cli_update(tmp_path: Path, monkeypatch: pyte
         while reader.transcript(pid) != str(log):
             assert time.monotonic() < deadline, "the pane never opened its lock"
             time.sleep(0.05)
-        # The updater renames and unlinks the old binary while the pane keeps running.
+        # The updater renames the old binary to `<binary>.<19-digit-ns>.old` and writes a replacement
+        # binary (either keeping the `.old` backup on disk or unlinking it while the pane keeps running).
         old = tmp_path / "agy.1234567890123456789.old"
         pretend = binary.rename(old.with_name(old.name + " (deleted)"))
         assert reader.transcript(pid) is None  # a literal suffix on a linked file is not kernel evidence
-        pretend.rename(old).unlink()
-        assert reader.transcript(pid) == str(log)
+        pretend.rename(old)
+        assert reader.transcript(pid) is None  # without a replacement `agy` beside it, still rejected
+        binary.touch()
+        assert reader.transcript(pid) == str(log)  # kept `.old` backup beside replacement `agy`
+        assert AgyProcesses(reader.home, reader.proc, "other", reader.runtime).transcript(pid) is None
+        old.unlink()
+        assert reader.transcript(pid) == str(log)  # unlinked `.old (deleted)` after cleanup
         assert AgyProcesses(reader.home, reader.proc, "other", reader.runtime).transcript(pid) is None
     finally:
         _drop(socket)

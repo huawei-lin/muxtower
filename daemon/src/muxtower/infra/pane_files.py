@@ -6,19 +6,29 @@ from pathlib import Path
 from muxtower.infra.libproc import libproc
 
 
-def _updated_executable(folder: Path, name: str, expected: str) -> bool:
-    """A running CLI can outlive an update that renamed and unlinked its executable."""
-    prefix, suffix = expected + ".", ".old (deleted)"
-    if not name.startswith(prefix) or not name.endswith(suffix):
+def _updated_executable(folder: Path, exe_path: str, expected: str) -> bool:
+    """A running CLI can outlive an update that renamed (and optionally unlinked) its executable."""
+    name = Path(exe_path).name
+    prefix = expected + "."
+    if not name.startswith(prefix):
         return False
-    stamp = name[len(prefix) : -len(suffix)]
-    # A literal " (deleted)" is legal in a filename. Verify the kernel's link count
-    # and the original process name as well as the updater's nanosecond timestamp.
+    if name.endswith(".old (deleted)"):
+        stamp = name[len(prefix) : -len(".old (deleted)")]
+        # A literal " (deleted)" is legal in a filename. Verify the kernel's link count
+        # and the original process name as well as the updater's nanosecond timestamp.
+        valid_file = (folder / "exe").stat().st_nlink == 0
+    elif name.endswith(".old"):
+        stamp = name[len(prefix) : -len(".old")]
+        # Updater renamed the running binary to `<expected>.<19-digit-ns>.old` and left it on disk
+        # beside the newly installed `<expected>` binary. Checking `comm` confirms it was exec'd as `expected`.
+        valid_file = Path(exe_path).with_name(expected).is_file()
+    else:
+        return False
     return (
         len(stamp) == 19
         and stamp.isascii()
         and stamp.isdecimal()
-        and (folder / "exe").stat().st_nlink == 0
+        and valid_file
         and (folder / "comm").read_bytes() == os.fsencode(expected) + b"\n"
     )
 
@@ -56,7 +66,7 @@ def pane_files(pid: int, binary: str, proc: Path) -> list[str] | None:
     try:
         original = identity()
         name = Path(original[0]).name
-        if name != expected and not _updated_executable(folder, name, expected):
+        if name != expected and not _updated_executable(folder, original[0], expected):
             return None
         # A descriptor may disappear between enumeration and readlink. Resample the
         # whole set once, never turn a partial set into proof of a unique lock.
