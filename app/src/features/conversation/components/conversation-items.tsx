@@ -1,9 +1,10 @@
 // The conversation's rows: an item (a prompt, a reply, a question or approval, a shared file), a run of tool
 // calls, and the messages on their way (waiting to be taken in, or sent and not in it yet).
 import { Clamp } from '@/components/ui/clamp'
-import { Brain, CircleX, RotateCw, X } from 'lucide-react'
+import { ArrowRightLeft, Brain, CircleX, RotateCw, TriangleAlert, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { Divider } from '@/components/ui/divider'
 import { Markdown } from '@/components/ui/markdown'
 import { MarkdownImageContext, inlineMarkdownImagePaths, localImagePath, type MarkdownImageRenderer } from '@/components/ui/markdown-image'
 import type { ConversationItem } from '@/lib/api/types'
@@ -223,6 +224,60 @@ function visiblePrompt(text?: string | null) {
   return text && /[^\s\p{Cf}\p{Cc}]/u.test(text) ? text : null
 }
 
+function SwitchDivider({ item, opened = false, onToggle }: { item: ConversationItem } & Opened) {
+  const [open, setOpen] = useState(opened)
+  const sw = item.switch
+  if (!sw) return null
+  const syncing = sw.status === 'syncing'
+  const failed = sw.status === 'failed'
+  const pendingWake = sw.status === 'pending_wake'
+  const statusLabel = syncing
+    ? 'Syncing context…'
+    : failed
+      ? 'Context sync failed'
+      : pendingWake
+        ? 'Will sync on wake'
+        : sw.mode === 'delta'
+          ? 'Resumed · delta synced'
+          : sw.mode === 'none'
+            ? 'Switched'
+            : 'Context synced'
+  const detail = failed ? (sw.error ?? sw.summary) : sw.summary
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    onToggle?.(next)
+  }
+  return (
+    <div className="my-2 flex flex-col items-center gap-1.5" data-switch-divider>
+      <div className="flex w-full items-center gap-3">
+        <Divider className="flex-1" />
+        <Button type="button" size="xs" variant="ghost" onClick={detail ? toggle : undefined} disabled={!detail}>
+          {syncing ? (
+            <Spinner className="size-3 shrink-0" />
+          ) : failed ? (
+            <TriangleAlert aria-hidden className={cn('size-3 shrink-0', ink.danger)} />
+          ) : (
+            <ArrowRightLeft aria-hidden className="size-3 shrink-0" />
+          )}
+          <span className={ink.strong}>
+            {sw.from_label} → {sw.to_label}
+          </span>
+          <span aria-hidden className={ink.quiet}>
+            ·
+          </span>
+          <span className={failed ? ink.noteDanger : ink.meta}>{statusLabel}</span>
+          {detail ? <Chevron open={open} /> : null}
+        </Button>
+        <Divider className="flex-1" />
+      </div>
+      {open && detail ? (
+        <div className={cn(look.alertCard, ink.meta, 'w-full max-w-2xl px-3 py-2 whitespace-pre-wrap')}>{detail}</div>
+      ) : null}
+    </div>
+  )
+}
+
 export const ItemView = memo(function ItemView({
   item,
   source,
@@ -236,6 +291,7 @@ export const ItemView = memo(function ItemView({
   focused?: boolean
   hideThinking?: boolean
 } & Opened) {
+  if (item.kind === 'switch' && item.switch) return <SwitchDivider item={item} opened={opened} onToggle={onToggle} />
   if (item.kind === 'prompt') {
     const text = visiblePrompt(item.text) ?? (source && itemMedia(item).length ? null : '(no text)')
     return (

@@ -12,6 +12,7 @@ daemon/src/muxtower/recovery/service.py	RecoveryService.deliver_continues	head: 
 daemon/src/muxtower/mcp/fresh_start.py	fresh_start	head: head (the teammate prompt follows the owner handover in the same message)
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts._step	none: the owner's handover, then an optional teammate prompt already headed in mcp/fresh_start.py
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts.start	none: a slash command (the runtime's clear_command) the agent's own CLI takes, never a prompt
+daemon/src/muxtower/sessions/reconfigure.py	ReconfigureService._deliver_handoff	none: cross-agent handoff prompt framed with [muxtower:handoff] and collapsed behind the switch divider
 # Launcher.create: only the owner's prompt reaches it headless today. Should start_session ever start one headless,
 # its prompt is headed already there (start_session heads it before _start): say "headed already from start_session".
 daemon/src/muxtower/sessions/launcher.py	Launcher.create	none: a headless thread's first prompt, as SessionService.create passes one on: the owner's own from POST /v1/sessions

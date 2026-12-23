@@ -155,6 +155,7 @@ export function useReconfigureSession(daemonId: string, sessionId: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData<Session[]>(daemonKey(daemonId, 'sessions'), (list) => list?.map((s) => (s.id === updated.id ? updated : s)))
       void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'conversation', sessionId) })
     },
   })
 }

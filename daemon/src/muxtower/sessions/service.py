@@ -56,6 +56,7 @@ from muxtower.terminal.ports import PaneInfo, TmuxPort
 
 if TYPE_CHECKING:
     from muxtower.sessions.fresh_start import FreshStarts
+    from muxtower.sessions.segments import SessionSegmentStore
 
 logger = logging.getLogger("muxtower.sessions")
 AccountInfos = list[AccountInfo]
@@ -158,6 +159,7 @@ class SessionService:
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
         self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)
+        self.segments: SessionSegmentStore | None = None  # set by the app (`sessions/segments.py`)
         # Ignores a parent's conversation id while a TUI fork_command pane is still switching to its new branch.
         self.ignore_agent_id: Callable[[str, str], bool] = lambda _sid, _aid: False
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
@@ -579,10 +581,14 @@ class SessionService:
     def terminate(self, session_id: str) -> None:
         if self.record(session_id).interrupted_at:  # nothing runs: only its record goes
             self.forget(session_id)
+            if self.segments is not None:
+                self.segments.delete_session(session_id)
             return
         if self.record(session_id).source != SessionSource.LAUNCHED:
             raise Conflict("this session was not started by muxtower; stop it from its own terminal")
         self.close(session_id)
+        if self.segments is not None:
+            self.segments.delete_session(session_id)
 
     def close(self, session_id: str) -> None:
         """Ends the agent: muxtower's own tmux session, or the pane it was found running in. A runtime that

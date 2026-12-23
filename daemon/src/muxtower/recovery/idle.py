@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -37,6 +39,7 @@ def eligible(session: Session, cutoff: datetime) -> bool:
             session.terminal_attached,
             session.in_background,
             session.fresh_start,
+            session.handoff_status == "syncing",
             session.held_inputs,
             session.unsent,
             session.unanswered,
@@ -84,6 +87,7 @@ class IdleSessions:
         self.recovery = recovery
         self.monitor = monitor
         self.hours = hours
+        self.on_woke: Callable[[str], None] | None = None
 
     def _available(self, record: SessionRecord) -> bool:
         return bool(
@@ -147,17 +151,23 @@ class IdleSessions:
         if record is None or not record.sleeping:
             return
         runtime = self.local.runtime_of(record)
-        if not runtime or not runtime.config.resume or not self._available(record):
+        if not runtime:
+            raise Conflict("The sleeping session's runtime is unavailable")
+        if record.agent_id is not None and (not runtime.config.resume or not self._available(record)):
             raise Conflict("The sleeping session's original conversation or folder is unavailable")
+        if record.agent_id is None and not os.path.isdir(record.cwd):
+            raise Conflict("The sleeping session's working folder is unavailable")
         self.recovery.recover([sid])
         self.monitor.sessions_changed()
         deadline = time.monotonic() + WAKE_SECONDS
         while time.monotonic() < deadline:
             current = self.local.record(sid)
-            if current.interrupted_at or current.agent_id != record.agent_id:
+            if current.interrupted_at or (record.agent_id is not None and current.agent_id != record.agent_id):
                 break
             if self._ready(current):
                 self.local.repo.screen_activity(sid, datetime.now(UTC))
+                if self.on_woke is not None:
+                    self.on_woke(sid)
                 return
             time.sleep(0.15)
         raise Conflict("Session could not resume at an empty prompt. Your message was not sent.")

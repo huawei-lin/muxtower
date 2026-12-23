@@ -85,6 +85,10 @@ class Resumability:
         raw = relaunch_of(record).get("account")
         return self._lookup(agent, AccountBinding.model_validate(raw) if raw else None)
 
+    def transcript_for(self, agent: str, account: AccountBinding | None = None) -> str | None:
+        """Resolves a conversation's transcript path on disk for `agent` (and optional `account`)."""
+        return self._lookup(agent, account)
+
     def _lookup(self, agent: str, account: AccountBinding | None) -> str | None:
         if account:
             readers = self.sessions.account_readers
