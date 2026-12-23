@@ -2,7 +2,9 @@
 
 import json
 import logging
+import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +18,11 @@ from muxtower.subscriptions.parse import limited_by
 from muxtower.subscriptions.sources import Keep
 
 NOW = datetime(2026, 1, 5, 9, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def asked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(antigravity_client, "RETRY_SECONDS", 0.0)
 
 
 def reply(*buckets: object) -> dict[str, object]:
@@ -108,7 +115,7 @@ def test_no_unbounded_or_raw_output(tmp_path: Path, body: str, caplog: pytest.Lo
 
 def test_timeout_even_with_a_descendant_holding_the_pipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(antigravity_client, "TIMEOUT_SECONDS", 0.3)
-    assert fake(tmp_path, "if os.fork()==0: time.sleep(3)\nprint(" + repr(json.dumps(reply())) + ")")(NOW) is None
+    assert fake(tmp_path, "if os.fork()==0: time.sleep(3)\nprint('{', flush=True)")(NOW) is None
 
 
 def test_missing_executable_does_not_search_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,51 +134,87 @@ def test_same_binary_under_distinct_homes_has_distinct_profile_keys(tmp_path: Pa
     assert a and b and a.account != b.account
 
 
-def test_a_slow_reply_keeps_the_last_reading_for_a_while_and_a_failed_one_does_not(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+OK = "print(" + repr(json.dumps(reply())) + ", flush=True)"
+SIGNED_OUT = "sys.exit('Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.')"
+# What 1.6.3 was seen to say, 20 s on, while signed in; the last one: it hangs and says nothing.
+UNANSWERED = {
+    "auth": "sys.exit('Error: timed out waiting for authentication')",
+    "quota": "sys.exit('Error: retrieving quota summary: context deadline exceeded')",
+    "crash": "sys.exit(1)",
+    "hangs": "time.sleep(5)",
+}
+
+
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(antigravity_client, "TIMEOUT_SECONDS", 0.5)
-    ok = "print(" + repr(json.dumps(reply())) + ")"
-    source = fake(tmp_path, ok)
+
+
+@pytest.mark.usefixtures("quick")
+@pytest.mark.parametrize("body", UNANSWERED.values(), ids=UNANSWERED)
+def test_no_answer_keeps_the_last_reading_for_a_while(tmp_path: Path, body: str) -> None:
+    source = fake(tmp_path, OK)
     assert source(NOW)
-    fake(tmp_path, "time.sleep(5)")
+    fake(tmp_path, body)
     with pytest.raises(Keep):
         source(NOW + timedelta(seconds=antigravity_client.KEEP_SECONDS - 1))
     assert source(NOW + timedelta(seconds=antigravity_client.KEEP_SECONDS)) is None  # too old to stand
-    fake(tmp_path, ok)
+    assert source(NOW) is None  # and it does not come back
+
+
+@pytest.mark.usefixtures("quick")
+@pytest.mark.parametrize("body", [SIGNED_OUT, 'print(\'{"status": "FAILED"}\')', "print('not json')"])
+def test_signed_out_or_an_answer_not_understood_drops_the_reading(tmp_path: Path, body: str) -> None:
+    source = fake(tmp_path, OK)
     assert source(NOW)
-    fake(tmp_path, "sys.exit(1)")  # it may have signed out
-    assert source(NOW) is None
-    fake(tmp_path, "time.sleep(5)")
+    fake(tmp_path, body)
     assert source(NOW) is None
 
 
-def test_its_own_time_out_keeps_the_last_reading_and_signed_out_does_not(tmp_path: Path) -> None:
-    source = fake(tmp_path, "print(" + repr(json.dumps(reply())) + ")")
+def test_a_whole_answer_is_taken_from_a_process_that_then_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(antigravity_client, "EXIT_SECONDS", 0.2)
+    source = fake(tmp_path, f"open({str(tmp_path / 'pid')!r}, 'w').write(str(os.getpid()))\n{OK}\ntime.sleep(60)")
+    started = time.monotonic()
     assert source(NOW)
-    fake(tmp_path, "sys.exit('Error: timed out waiting for authentication')")
-    with pytest.raises(Keep):
-        source(NOW)
-    fake(tmp_path, "sys.exit('Error: Please sign in to view account usage.')")
-    assert source(NOW) is None
+    assert time.monotonic() - started < 10
+    with pytest.raises(ProcessLookupError):  # and it is not left behind
+        os.kill(int((tmp_path / "pid").read_text()), 0)
 
 
-def test_with_nothing_read_yet_a_slow_reply_is_asked_for_once_more(tmp_path: Path) -> None:
-    body = "print(" + repr(json.dumps(reply())) + ")"
+def test_with_nothing_read_yet_it_is_asked_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(antigravity_client, "RETRY_SECONDS", 30.0)
+    monkeypatch.setattr(antigravity_client, "RETRY_PAUSE", 0.0)
+    count = tmp_path / "count"
     source = fake(
         tmp_path,
         f"""
 from pathlib import Path
-tried = Path({str(tmp_path / "tried")!r})
-if not tried.exists():
-    tried.touch()
-    sys.exit('Error: timed out waiting for authentication')
-{body}
+seen = Path({str(count)!r})
+seen.write_text((seen.read_text() if seen.exists() else "") + "x")
+if len(seen.read_text()) < 3:
+    {UNANSWERED["quota"]}
+{OK}
 """,
     )
     assert source(NOW)
+    assert count.read_text() == "xxx"
 
 
-def test_a_first_reply_that_is_slow_reports_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(antigravity_client, "TIMEOUT_SECONDS", 0.3)
-    assert fake(tmp_path, "time.sleep(5)")(NOW) is None
+@pytest.mark.usefixtures("quick")
+def test_a_first_read_never_answered_reports_nothing(tmp_path: Path) -> None:
+    assert fake(tmp_path, UNANSWERED["hangs"])(NOW) is None
+
+
+def test_only_the_first_failure_is_asked_about_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One that stays broken is asked once a poll: it holds up the plans read after it."""
+    monkeypatch.setattr(antigravity_client, "RETRY_SECONDS", 0.5)
+    monkeypatch.setattr(antigravity_client, "RETRY_PAUSE", 0.0)
+    count = tmp_path / "count"
+    source = fake(tmp_path, f"open({str(count)!r}, 'a').write('x')\nsys.exit(1)")
+    assert source(NOW) is None
+    first = len(count.read_text())
+    assert first > 1
+    assert source(NOW) is None
+    assert len(count.read_text()) == first + 1

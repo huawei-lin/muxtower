@@ -79,7 +79,7 @@ def test_native_usage_from_config_to_phone_then_signed_out(
     assert "private" not in result.text and str(tmp_path) not in result.text
     (plan,) = result.json()["accounts"]
     assert plan["provider_label"] == "Antigravity" and plan["windows"][0]["percent"] == 42
-    binary.write_text(f"#!{sys.executable} -I\nraise SystemExit(1)\n")
+    binary.write_text(f"#!{sys.executable} -I\nraise SystemExit('Error: Please sign in to view account usage.')\n")
     reader.clock = lambda: NOW + timedelta(seconds=POLL_SECONDS)
     reader.tick()
     assert phone.get("/v1/plan-usage").json()["accounts"] == []
@@ -132,10 +132,14 @@ def test_app_cannot_enable_native_polling(make_app: Callable[..., FastAPI], tmp_
     assert app.state.plan_reader.native is None
 
 
-def test_headless_failure_is_not_retried_on_other_wakeups(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_headless_failure_is_not_retried_on_other_wakeups(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from muxtower.subscriptions import antigravity_client
     from muxtower.subscriptions.antigravity_client import NativeUsage
     from tests.plan_fakes import NoLogins
 
+    monkeypatch.setattr(antigravity_client, "RETRY_SECONDS", 0.0)
     binary = tmp_path / "agy"
     ran = tmp_path / "calls"
     binary.write_text(f"#!{sys.executable} -I\nwith open({str(ran)!r},'a') as f: f.write('x')\nraise SystemExit(1)\n")
