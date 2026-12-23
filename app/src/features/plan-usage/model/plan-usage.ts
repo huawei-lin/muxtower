@@ -47,21 +47,10 @@ export const windowsOf = (account: PlanAccount) => account.windows ?? []
 
 /** Its percent as a whole figure, or null when the reply had none ("—"). */
 export const percentOf = (w: UsageWindow) => (w.percent === null || w.percent === undefined ? null : Math.round(w.percent))
-
-/** Antigravity's own screens count what is left of a limit, not what is used: its figures read the same way. */
-export const countsDown = (account: Pick<PlanAccount, 'provider'>) => account.provider === 'antigravity'
-
-/** The figure shown for a window: used, or what is left where the account counts down; null when not said. Tones,
- *  thresholds and order go by what is used (`percentOf`). */
-export const figureOf = (account: PlanAccount, w: UsageWindow) =>
-  w.percent === null || w.percent === undefined ? null : Math.round(countsDown(account) ? 100 - w.percent : w.percent)
-export const figureText = (account: PlanAccount, w: UsageWindow) => {
-  const p = figureOf(account, w)
+export const percentText = (w: UsageWindow) => {
+  const p = percentOf(w)
   return p === null ? '—' : `${p}%`
 }
-/** The figure where no heading says which way it counts: "46% left", else "54%". */
-export const figureSaid = (account: PlanAccount, w: UsageWindow) =>
-  `${figureText(account, w)}${countsDown(account) && figureOf(account, w) !== null ? ' left' : ''}`
 
 /** Its short name in the chip; only the 5-hour and the week's windows have one (the chip shows only them). */
 export const windowShort = (w: UsageWindow) => (w.kind === 'session' ? '5h' : w.kind === 'weekly' ? 'wk' : null)
@@ -222,5 +211,5 @@ export function pressingText(account: PlanAccount, now: number) {
   const [w] = windowsOf(account)
     .filter((x) => percentOf(x) !== null)
     .sort((x, y) => percentOf(y)! - percentOf(x)!)
-  return w ? `${windowShort(w) ?? w.label} ${figureSaid(account, w)}` : ''
+  return w ? `${windowShort(w) ?? w.label} ${percentText(w)}` : ''
 }

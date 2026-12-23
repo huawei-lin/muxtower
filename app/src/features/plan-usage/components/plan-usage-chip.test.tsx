@@ -224,15 +224,14 @@ it("shows both of Antigravity's quota pools in the chip, and the fuller one besi
   roomy()
   const { unmount } = renderChip({ enabled: true, accounts: [antigravity()] })
   const text = (await chip()).textContent
-  // What is left, as Antigravity's own screen counts: used 1 and 4, then 3 and 54.
-  expect(text).toMatch(/^Antigravity · leftGemini5h 99%wk 96%Claude & GPT5h 97%wk 46%$/)
+  expect(text).toMatch(/^AntigravityGemini5h 1%wk 4%Claude & GPT5h 3%wk 54%$/) // used, as every other plan's
   fireEvent.click(await chip())
   const details = within(await screen.findByRole('dialog'))
-  expect(details.getByText('46% left')).toBeInTheDocument()
-  expect(details.getByRole('meter', { name: 'Week, Claude & GPT' })).toHaveAttribute('aria-valuenow', '46')
+  expect(details.getByText('54%')).toBeInTheDocument()
+  expect(details.getByRole('meter', { name: 'Week, Claude & GPT' })).toHaveAttribute('aria-valuenow', '54')
   unmount()
   renderChip({ enabled: true, accounts: [antigravity()] }, 'compact')
-  expect(await chip()).toHaveTextContent(/^wk 46% left$/) // the fullest, said as what is left
+  expect(await chip()).toHaveTextContent(/^wk 54%$/)
 })
 
 it("keeps Gemini's figures while Antigravity's other pool is used up, and says when that one is back", async () => {
@@ -242,6 +241,6 @@ it("keeps Gemini's figures while Antigravity's other pool is used up, and says w
   account.limited_until = account.windows![2]!.resets_at
   renderChip({ enabled: true, accounts: [account] })
   const shown = await chip()
-  expect(shown.textContent).toMatch(/^Antigravity · leftGemini5h 99%wk 96%Claude & GPT5h 0%\u2009·\u20094h\d+m$/)
+  expect(shown.textContent).toMatch(/^AntigravityGemini5h 1%wk 4%Claude & GPT5h 100%\u2009·\u20094h\d+m$/)
   expect(shown.textContent).not.toContain('limited')
 })

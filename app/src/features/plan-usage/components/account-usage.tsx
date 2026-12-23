@@ -10,8 +10,8 @@ import {
   machineNames,
   mainWindows,
   modelWindows,
-  figureOf,
-  figureSaid,
+  percentOf,
+  percentText,
   planName,
   providerName,
   resetsAt,
@@ -101,8 +101,8 @@ function WindowRow({ account, w, now, threshold }: { account: PlanAccount; w: Us
   return (
     <li className="grid grid-cols-[1fr_auto] items-baseline gap-x-2 gap-y-1">
       <span className={ink.body}>{label}</span>
-      <span className={`${toneInk[tone]} ${ink.count}`}>{figureSaid(account, w)}</span>
-      <Meter className="col-span-2" value={figureOf(account, w)} tone={tone} label={label} />
+      <span className={`${toneInk[tone]} ${ink.count}`}>{percentText(w)}</span>
+      <Meter className="col-span-2" value={percentOf(w)} tone={tone} label={label} />
       {reset === null ? null : (
         <span className={`${ink.meta} col-span-2`}>
           Resets {clockAt(reset, now)} · in {timeLeft(reset, now, true)}

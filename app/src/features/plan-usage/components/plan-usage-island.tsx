@@ -10,8 +10,6 @@ import {
   accountsOf,
   clockAt,
   islandSubjects,
-  figureOf,
-  figureSaid,
   percentOf,
   resetsAt,
   subjectKey,
@@ -111,17 +109,17 @@ function SubjectIsland({
   }
   const w = subject.window
   const label = w.label
-  const figure = figureOf(subject.account, w)
+  const percent = percentOf(w)
   const reset = resetsAt(w)
   return (
     <Island
       shape="float"
       name={ISLAND}
       onPress={onPress}
-      label={`${name} ${label} at ${figureSaid(subject.account, w)}. Dismiss`}
+      label={`${name} ${label} at ${percent}%. Dismiss`}
       lead={
-        <Ring value={figure} tone="warning" label={label}>
-          {figure}%
+        <Ring value={percent} tone="warning" label={label}>
+          {percent}%
         </Ring>
       }
       title={`${name} · ${label}`}

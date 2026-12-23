@@ -16,14 +16,13 @@ import {
   chipLines,
   chipShort,
   chipWindows,
-  countsDown,
-  figureSaid,
-  figureText,
   groupName,
   limitedUntil,
   loginsOf,
+  modelPools,
   nearestAccount,
   otherAccountsOf,
+  percentText,
   resetsAt,
   staleMinutes,
   timeLeft,
@@ -130,7 +129,7 @@ export function PlanUsageChip({ density }: { density: 'full' | 'compact' }) {
 
 /** An account's cells in the chip's columns: "Claude · 5h 44% · 2h10m · wk 68% · 2d"; `only`, its fullest
  *  window alone. Limited, it says so and for how long. A reading that is old is quieter. Antigravity's groups of
- *  models each have a row, as what is left. */
+ *  models each have a row. */
 function ChipLine({
   account,
   accounts,
@@ -146,15 +145,13 @@ function ChipLine({
 }) {
   const name = <span className={ink.strong}>{accountName(account, accounts)}</span>
   const quiet = staleMinutes(account, now) !== null ? ink.quiet : ''
-  // Counting down, as its own screens do: a heading says so, then a row for each group of models. A row spans the
+  // With a pool of quota per group of models (Antigravity), a row for each under its name. A row spans the
   // columns, so a long group name widens none of them; the resets are in the details. A group
   // used up shows that window alone and when it is back; the others keep their figures, still there to use.
-  if (countsDown(account))
+  if (modelPools(account).length)
     return (
       <>
-        <span className={`${quiet} col-span-full`}>
-          {name} <span className={ink.meta}>· left</span>
-        </span>
+        <span className={`${quiet} col-span-full`}>{name}</span>
         {chipLines(account, only).map(({ model, windows }) => (
           <span key={model ?? ''} className={`${quiet} col-span-full flex items-baseline gap-x-1.5 pl-2`}>
             <span className={ink.meta}>{model ?? groupName(windows[0])}</span>
@@ -193,7 +190,7 @@ function CompactLine({ account, now, threshold }: { account: PlanAccount; now: n
   if (!w) return null
   return (
     <span className={staleMinutes(account, now) !== null ? ink.quiet : undefined}>
-      {chipShort(w)} <span className={toneInk[windowTone(account, w, threshold)]}>{figureSaid(account, w)}</span>
+      {chipShort(w)} <span className={toneInk[windowTone(account, w, threshold)]}>{percentText(w)}</span>
     </span>
   )
 }
@@ -215,7 +212,7 @@ function ChipFigure({
   const reset = brief ? null : resetsAt(w)
   return (
     <span>
-      {chipShort(w)} <span className={toneInk[windowTone(account, w, threshold)]}>{figureText(account, w)}</span>
+      {chipShort(w)} <span className={toneInk[windowTone(account, w, threshold)]}>{percentText(w)}</span>
       {reset === null ? null : ` · ${timeLeft(reset, now)}`}
     </span>
   )
