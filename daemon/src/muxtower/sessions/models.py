@@ -500,6 +500,14 @@ class Session(BaseModel):
     last_message: str | None
     auto_approve: bool
     can_auto_approve: bool
+    handoff_status: Literal["pending_wake", "syncing", "synced", "failed"] | None = Field(
+        default=None,
+        description="cross-agent switch context handoff status when switching agents in place (absent when none)",
+    )
+    runtime_history: list[str] = Field(
+        default_factory=list,
+        description="other runtimes this session previously ran on and can natively resume when switching back",
+    )
     created_at: datetime
     updated_at: datetime
 
@@ -632,6 +640,11 @@ class UpdateSession(BaseModel):
 
 class ReconfigureSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    runtime: str | None = Field(
+        default=None,
+        max_length=64,
+        description="target runtime name to switch this session to in place with context handoff; null keeps current",
+    )
     permission_mode: str | None = Field(
         default=None,
         description='one of its runtime\'s `permission_modes`, or "agent" (its own settings); null keeps current',
@@ -661,6 +674,21 @@ class ConversationItemKind(StrEnum):
     RESULT = "result"  # the end of a turn
     NEXT_STEP = "next_step"  # the agent's closing recap, its question and replies to pick (Claude desktop)
     SHARED = "shared"  # a file the agent shared with the owner (`share_file`): `shared`, its caption as `text`
+    SWITCH = "switch"  # an in-place switch between agent runtimes, with collapsible handoff summary
+
+
+class AgentSwitch(BaseModel):
+    """Metadata for an in-place cross-agent switch divider item in a session's conversation."""
+
+    from_runtime: str
+    from_label: str
+    to_runtime: str
+    to_label: str
+    mode: Literal["full", "delta", "none"]
+    status: Literal["pending_wake", "syncing", "synced", "failed"]
+    summary: str | None = None
+    error: str | None = None
+    handoff_file: str | None = None
 
 
 class ItemStatus(StrEnum):
@@ -778,6 +806,10 @@ class ConversationItem(BaseModel):
         description="prompt: not the owner's own words (a teammate's task or message, muxtower's event, a "
         "trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their "
         "Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn",
+    )
+    switch: AgentSwitch | None = Field(
+        default=None,
+        description="switch: metadata about an in-place cross-agent switch and its context handoff status",
     )
 
     @model_validator(mode="after")

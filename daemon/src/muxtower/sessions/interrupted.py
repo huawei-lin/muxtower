@@ -146,10 +146,17 @@ def abnormal_exit(pane: PaneInfo, *, resumable: bool) -> bool:
     return pane.dead_status is not None and pane.dead_status != 0 and resumable
 
 
-def interrupted_view(record: SessionRecord, *, runtime: Runtime | None = None, concierge: bool = False) -> Session:
+def interrupted_view(
+    record: SessionRecord,
+    *,
+    runtime: Runtime | None = None,
+    concierge: bool = False,
+    can_switch_runtime: bool = False,
+    has_segments: bool = False,
+) -> Session:
     cfg = runtime.config if runtime else None
     has_opts = bool(cfg and (cfg.permission_modes or cfg.model_args or cfg.effort_levels))
-    can_reconfig = bool(record.sleeping and not concierge and has_opts)
+    can_reconfig = bool(record.sleeping and not concierge and (has_opts or can_switch_runtime))
     return Session(
         id=record.id, name=record.name, runtime=record.runtime, cwd=record.cwd, source=record.source,
         account_id=record.account.id if record.account else None,
@@ -161,7 +168,7 @@ def interrupted_view(record: SessionRecord, *, runtime: Runtime | None = None, c
         tmux_socket=record.pane.socket,
         # Its conversation, read from where it is kept (its transcript, its agent's store) by its own id.
         capabilities=STOPPED.model_copy(
-            update={"conversation": record.agent_id is not None, "reconfigure": can_reconfig}
+            update={"conversation": record.agent_id is not None or has_segments, "reconfigure": can_reconfig}
         ),
         state=AgentState.IDLE if record.sleeping else AgentState.UNKNOWN, sleeping=record.sleeping,
         state_source=StateSource.DEFAULT, matched_rule=None, needs_attention=False, pending=None, last_message=None,

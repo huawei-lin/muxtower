@@ -138,6 +138,7 @@ from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import HeadlessStarter, LoopedSource, SessionSourcePort
 from muxtower.sessions.reconfigure import ReconfigureService
 from muxtower.sessions.repository import SqliteSessionRepository
+from muxtower.sessions.segments import SessionSegmentStore
 from muxtower.sessions.service import SessionConfig, SessionService
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.titles import Titles
@@ -320,6 +321,12 @@ def create_app(
         sessions, terminal, approvals, every_source, summaries, daemon_name, processes,
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
+    handoff_dir = settings.state_dir / "handoffs"
+    segments = SessionSegmentStore(db, handoff_dir)
+    segments.settle_interrupted_syncs()
+    sessions.segments = segments
+    directory.segments = segments
+    transcripts.segments = segments
     monitor.input_lock = directory.input_lock
     terminal.submits.key = InstallKey(settings.state_dir / "typed_input_key", "the typed messages' key")
     terminal.submits.read_back(SqliteTypedInputs(db))
@@ -355,8 +362,16 @@ def create_app(
         publish=bus.publish,
     )  # fmt: skip
     reconfigurer = ReconfigureService(
-        directory, recovery, ask_node=node_sessions.reconfigure, node_online=node_sessions.online
+        directory,
+        recovery,
+        ask_node=node_sessions.reconfigure,
+        node_online=node_sessions.online,
+        segments=segments,
+        handoff_dir=handoff_dir,
+        summarizer=lambda: summaries.summarizer,
+        publish=bus.publish,
     )
+    idle_sessions.on_woke = reconfigurer.deliver_pending_wake_handoff
     sessions.ignore_agent_id = forker.is_parent_agent
     usage = UsageSampler(
         daemon_name, settings.usage, lambda: list(monitor.timings),
@@ -576,6 +591,7 @@ def create_app(
             await asyncio.to_thread(account_logins.close)
             await asyncio.to_thread(linker.close_all)
             forker.close()
+            reconfigurer.close()
         for source in looped:
             source.close()
         if restarter.requested.is_set():  # about to exec: none of its own subprocesses left behind

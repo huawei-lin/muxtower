@@ -34,6 +34,25 @@ const RUNTIME: RuntimeInfo = {
   default_effort: 'high',
 }
 
+const OTHER_RUNTIME: RuntimeInfo = {
+  name: 'antigravity',
+  label: 'Antigravity CLI',
+  binary: 'agy',
+  available: true,
+  has_hooks: true,
+  headless: false,
+  permission_modes: [
+    { id: 'plan', label: 'Plan', dangerous: false },
+    { id: 'auto', label: 'Auto', dangerous: false },
+  ],
+  default_mode: 'auto',
+  supports_model: true,
+  models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon' }],
+  default_model: 'gemini-4-neon-high',
+  effort_levels: [{ id: 'high', label: 'High' }],
+  default_effort: 'high',
+}
+
 function sessionWith(overrides: Partial<Session> = {}): Session {
   const base = wholeSession({
     id: 's1',
@@ -110,5 +129,51 @@ describe('SessionOptionsButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Session options' }))
     await screen.findByRole('combobox', { name: 'Permission mode' })
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('switches agent runtime in place and marks previously used runtimes as resumable', async () => {
+    const daemon = addDaemon()
+    const sent: unknown[] = []
+    server.use(
+      http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json([RUNTIME, OTHER_RUNTIME])),
+      http.post(`${DAEMON_URL}/v1/sessions/s1/reconfigure`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(sessionWith({ runtime: 'antigravity', runtime_label: 'Antigravity CLI', handoff_status: 'syncing' }))
+      }),
+    )
+
+    const Wrapper = wrapper()
+    render(<SessionOptionsButton daemonId={daemon.id} session={sessionWith({ runtime_history: ['antigravity'] })} />, { wrapper: Wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'Session options' }))
+
+    const agentSelect = await screen.findByRole('combobox', { name: 'Agent' })
+    expect(agentSelect).toHaveValue('claude-code')
+    expect(screen.getByRole('option', { name: /Antigravity CLI \(resume previous\)/i })).toBeInTheDocument()
+
+    fireEvent.change(agentSelect, { target: { value: 'antigravity' } })
+    expect(screen.getByText(/resumes its previous thread/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Switch & sync' }))
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          runtime: 'antigravity',
+          permission_mode: 'auto',
+          model: 'gemini-4-neon-high',
+          effort: 'high',
+          args: [],
+        },
+      ]),
+    )
+  })
+
+  it('disables submit while context handoff is syncing', async () => {
+    const daemon = addDaemon()
+    server.use(http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json([RUNTIME, OTHER_RUNTIME])))
+    const Wrapper = wrapper()
+    render(<SessionOptionsButton daemonId={daemon.id} session={sessionWith({ handoff_status: 'syncing' })} />, { wrapper: Wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'Session options' }))
+    expect(await screen.findByText(/currently syncing context/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply & restart' })).toBeDisabled()
   })
 })

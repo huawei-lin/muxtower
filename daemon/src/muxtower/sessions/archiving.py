@@ -86,7 +86,11 @@ class Archiver:
         relaunch = None
         if own is None:
             key = directory.local.transcript_key(session.runtime)
-            relaunch = relaunch_of(directory.local.repo.get(session.id), transcript, key)
+            local_rec = directory.local.repo.get(session.id)
+            relaunch = relaunch_of(local_rec, transcript, key)
+            if directory.segments is not None and directory.segments.has_segments(session.id):
+                aid = (local_rec.agent_id if local_rec else None) or agent_id_of(transcript, key)
+                directory.segments.update_active_ref(session.id, agent_id=aid, transcript_path=transcript)
             finder = directory.stored_finder
             if relaunch is not None and finder is not None and finder.kind(session.runtime) is not None:
                 # Looked for now (`stored_locator`), so never again at start; and whether its pane was linked.

@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from muxtower.claude_conversation import ConversationBuilder, RawEvent
 from muxtower.errors import Unavailable
@@ -29,9 +29,13 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
+from muxtower.sessions.stitched import map_live_news, stitched_thread
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, TranscriptKind, kind_of
 from muxtower.sessions.transcript_reads import TAILS as TAILS
 from muxtower.sessions.transcript_reads import TranscriptReads, read_before
+
+if TYPE_CHECKING:
+    from muxtower.sessions.segments import SessionSegmentStore
 
 logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
@@ -139,7 +143,15 @@ class ClaudeTranscript(ConversationBuilder):
 class Transcripts(TranscriptReads):
     def __init__(self) -> None:
         self._followed: dict[str, _Followed] = {}
+        self._suppressing: dict[str, bool] = {}
         self._lock = threading.Lock()
+        self.segments: SessionSegmentStore | None = None
+
+    def forget(self, session_id: str) -> None:
+        """Drops follower state for `session_id` (e.g. after switching runtimes in place)."""
+        with self._lock:
+            self._followed.pop(session_id, None)
+            self._suppressing.pop(session_id, None)
 
     def _read(self, followed: _Followed) -> list[ConversationItem]:
         """Blocking: the lines appended since the last read, into the builder; returns new items."""
@@ -284,10 +296,12 @@ class Transcripts(TranscriptReads):
                 followed, path = self._followed[session_id], paths.get(session_id)
                 if path is None:
                     del self._followed[session_id]
+                    self._suppressing.pop(session_id, None)
                     continue
                 moved = path != followed.path
                 if moved:
                     followed = self._followed[session_id] = _Followed(path, followed.key)
+                    self._suppressing.pop(session_id, None)
                 if items := self._read(followed):  # the first read of another: its latest, as a first read is
                     news[session_id] = items[-FIRST_ITEMS:] if moved else items
         return news
@@ -297,7 +311,18 @@ class Transcripts(TranscriptReads):
             try:
                 now = paths()
                 for session_id, items in (await asyncio.to_thread(self.poll, now)).items():
-                    bus.publish(f"conversation:{session_id}", ConversationNews(items, thread_of(now[session_id])))
+                    active = self.segments.active(session_id) if self.segments is not None else None
+                    if active is not None and active.segment_index > 0:
+                        mapped, suppressing = map_live_news(
+                            active, items, suppress_until_prompt=self._suppressing.get(session_id, False)
+                        )
+                        self._suppressing[session_id] = suppressing
+                        if mapped:
+                            bus.publish(
+                                f"conversation:{session_id}", ConversationNews(mapped, stitched_thread(session_id))
+                            )
+                    else:
+                        bus.publish(f"conversation:{session_id}", ConversationNews(items, thread_of(now[session_id])))
             except Exception:
                 logger.exception("transcript poll failed")
             await asyncio.sleep(POLL_SECONDS)

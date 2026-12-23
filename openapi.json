@@ -138,6 +138,89 @@
         "title": "AgentState",
         "type": "string"
       },
+      "AgentSwitch": {
+        "description": "Metadata for an in-place cross-agent switch divider item in a session's conversation.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "from_label": {
+            "title": "From Label",
+            "type": "string"
+          },
+          "from_runtime": {
+            "title": "From Runtime",
+            "type": "string"
+          },
+          "handoff_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff File"
+          },
+          "mode": {
+            "enum": [
+              "full",
+              "delta",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending_wake",
+              "syncing",
+              "synced",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "to_label": {
+            "title": "To Label",
+            "type": "string"
+          },
+          "to_runtime": {
+            "title": "To Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_runtime",
+          "from_label",
+          "to_runtime",
+          "to_label",
+          "mode",
+          "status"
+        ],
+        "title": "AgentSwitch",
+        "type": "object"
+      },
       "AlsoWriting": {
         "description": "Another session of this machine that wrote in the same git worktree lately (`writes/`).",
         "properties": {
@@ -1495,6 +1578,17 @@
               }
             ]
           },
+          "switch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSwitch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "switch: metadata about an in-place cross-agent switch and its context handoff status"
+          },
           "team": {
             "anyOf": [
               {
@@ -1557,7 +1651,8 @@
           "question",
           "result",
           "next_step",
-          "shared"
+          "shared",
+          "switch"
         ],
         "title": "ConversationItemKind",
         "type": "string"
@@ -5704,6 +5799,19 @@
             ],
             "description": "one of its runtime's `permission_modes`, or \"agent\" (its own settings); null keeps current",
             "title": "Permission Mode"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target runtime name to switch this session to in place with context handoff; null keeps current",
+            "title": "Runtime"
           }
         },
         "title": "ReconfigureSession",
@@ -6900,6 +7008,24 @@
             "description": "current session goal or its visible status, for display only",
             "title": "Goal"
           },
+          "handoff_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending_wake",
+                  "syncing",
+                  "synced",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cross-agent switch context handoff status when switching agents in place (absent when none)",
+            "title": "Handoff Status"
+          },
           "held_inputs": {
             "description": "the owner's messages held for a dialog",
             "items": {
@@ -7226,6 +7352,14 @@
           "runtime": {
             "title": "Runtime",
             "type": "string"
+          },
+          "runtime_history": {
+            "description": "other runtimes this session previously ran on and can natively resume when switching back",
+            "items": {
+              "type": "string"
+            },
+            "title": "Runtime History",
+            "type": "array"
           },
           "runtime_icon": {
             "anyOf": [

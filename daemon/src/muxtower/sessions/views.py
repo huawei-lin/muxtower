@@ -26,10 +26,28 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if record.account and runtime and svc.accounts:
         account = svc.accounts.display(runtime.config, record.account)
     if record.interrupted_at:
-        return interrupted_view(record, runtime=runtime, concierge=svc.is_concierge(record.id)).model_copy(
-            update={"account": account}
+        seg_active = svc.segments.active(record.id) if svc.segments else None
+        h_status = (
+            seg_active.handoff_status
+            if seg_active and seg_active.handoff_status in ("pending_wake", "syncing", "failed")
+            else None
         )
+        history = svc.segments.runtime_history(record.id, exclude_runtime=record.runtime) if svc.segments else []
+        return interrupted_view(
+            record,
+            runtime=runtime,
+            concierge=svc.is_concierge(record.id),
+            can_switch_runtime=len(svc.runtimes) > 1,
+            has_segments=seg_active is not None,
+        ).model_copy(update={"account": account, "handoff_status": h_status, "runtime_history": history})
     live = svc.live_of(record.id)
+    seg_active = svc.segments.active(record.id) if svc.segments else None
+    handoff_status = (
+        seg_active.handoff_status
+        if seg_active and seg_active.handoff_status in ("pending_wake", "syncing", "failed")
+        else None
+    )
+    runtime_history = svc.segments.runtime_history(record.id, exclude_runtime=record.runtime) if svc.segments else []
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
@@ -66,9 +84,14 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         background_tasks=[*live.background_tasks, live.timer] if live.timer else list(live.background_tasks),
         capabilities=Capabilities(
             screen=True,
-            # its transcript, or its server's (offered from its launch on: empty until its first message)
+            # its transcript, its prior switched segments, or its server's (offered from its launch on)
             conversation=not live.conflict
-            and (live.transcript is not None or live.linked_id is not None or _offered(svc, record, runtime)),
+            and (
+                live.transcript is not None
+                or live.linked_id is not None
+                or seg_active is not None
+                or _offered(svc, record, runtime)
+            ),
             keys=[],
             resize=True,
             rename=True,
@@ -92,6 +115,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             reconfigure=_can_reconfigure(svc, record, runtime, live),
         ),  # fmt: skip
         fork_of=record.fork_of,
+        handoff_status=handoff_status,
+        runtime_history=runtime_history,
         fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
         state=eff.state,
         state_source=eff.source,
@@ -128,17 +153,15 @@ def _has_options(runtime: "Runtime | None") -> bool:
 
 
 def _can_reconfigure(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None", live: object) -> bool:
-    """Whether launch options (permission mode, model, effort, extra args) can be changed mid-session."""
-    if (
-        runtime is None
-        or record.source != SessionSource.LAUNCHED
-        or svc.is_concierge(record.id)
-        or not _has_options(runtime)
-    ):
+    """Whether launch options or runtime can be changed mid-session."""
+    if runtime is None or record.source != SessionSource.LAUNCHED or svc.is_concierge(record.id):
+        return False
+    can_switch = len(svc.runtimes) > 1
+    if not _has_options(runtime) and not can_switch:
         return False
     linked_id = getattr(live, "linked_id", None)
     transcript = getattr(live, "transcript", None)
     has_agent = bool(record.agent_id or linked_id or agent_id_of(transcript, runtime.config.transcript))
     if has_agent:
-        return bool(runtime.config.resume)
-    return record.conversed_at is None and transcript is None
+        return bool(runtime.config.resume) or can_switch
+    return (record.conversed_at is None and transcript is None) or can_switch

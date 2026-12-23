@@ -2754,6 +2754,36 @@ export interface components {
          */
         AgentState: "needs_permission" | "needs_answer" | "needs_trust" | "plan_review" | "error" | "busy" | "idle" | "unknown";
         /**
+         * AgentSwitch
+         * @description Metadata for an in-place cross-agent switch divider item in a session's conversation.
+         */
+        AgentSwitch: {
+            /** Error */
+            error?: string | null;
+            /** From Label */
+            from_label: string;
+            /** From Runtime */
+            from_runtime: string;
+            /** Handoff File */
+            handoff_file?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "full" | "delta" | "none";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_wake" | "syncing" | "synced" | "failed";
+            /** Summary */
+            summary?: string | null;
+            /** To Label */
+            to_label: string;
+            /** To Runtime */
+            to_runtime: string;
+        };
+        /**
          * AlsoWriting
          * @description Another session of this machine that wrote in the same git worktree lately (`writes/`).
          */
@@ -3448,6 +3478,8 @@ export interface components {
             /** @description shared: the file, for GET /v1/sessions/{id}/shared/{file_id} */
             shared?: components["schemas"]["SharedFile"] | null;
             status?: components["schemas"]["ItemStatus"] | null;
+            /** @description switch: metadata about an in-place cross-agent switch and its context handoff status */
+            switch?: components["schemas"]["AgentSwitch"] | null;
             /** @description prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn */
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
@@ -3464,7 +3496,7 @@ export interface components {
          * ConversationItemKind
          * @enum {string}
          */
-        ConversationItemKind: "prompt" | "reply" | "tool" | "approval" | "question" | "result" | "next_step" | "shared";
+        ConversationItemKind: "prompt" | "reply" | "tool" | "approval" | "question" | "result" | "next_step" | "shared" | "switch";
         /** Correction */
         Correction: {
             /**
@@ -5356,6 +5388,11 @@ export interface components {
              * @description one of its runtime's `permission_modes`, or "agent" (its own settings); null keeps current
              */
             permission_mode?: string | null;
+            /**
+             * Runtime
+             * @description target runtime name to switch this session to in place with context handoff; null keeps current
+             */
+            runtime?: string | null;
         };
         /** Recover */
         Recover: {
@@ -5919,6 +5956,11 @@ export interface components {
              */
             goal?: string | null;
             /**
+             * Handoff Status
+             * @description cross-agent switch context handoff status when switching agents in place (absent when none)
+             */
+            handoff_status?: ("pending_wake" | "syncing" | "synced" | "failed") | null;
+            /**
              * Held Inputs
              * @description the owner's messages held for a dialog
              */
@@ -6070,6 +6112,11 @@ export interface components {
             role?: components["schemas"]["SessionRole"] | null;
             /** Runtime */
             runtime: string;
+            /**
+             * Runtime History
+             * @description other runtimes this session previously ran on and can natively resume when switching back
+             */
+            runtime_history?: string[];
             /**
              * Runtime Icon
              * @description its runtime's mark (RuntimeInfo.icon), copied like runtime_label: GET /v1/runtimes/icons/{id} on the daemon that listed it; none: a generic mark

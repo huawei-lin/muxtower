@@ -4,6 +4,8 @@ import { Banner } from '@/components/ui/banner'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { ink } from '@/components/ui/intents'
+import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
 import type { Session } from '@/lib/api/types'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { AGENTS_OWN } from '@/lib/permission-modes'
@@ -16,15 +18,16 @@ function formatExtraArgs(args: string[] | undefined): string {
 }
 
 function optionsSummary(session: Session): string {
-  const parts = [session.permission_mode, session.model, session.effort].filter(Boolean)
+  const parts = [session.runtime_label ?? session.runtime, session.permission_mode, session.model, session.effort].filter(Boolean)
   return parts.length ? `Session options (${parts.join(' · ')})` : 'Session options'
 }
 
-/** Session header button + dialog to change launch options (permission mode, model, effort, extra args)
- *  mid-session. Restarts live sessions in place while resuming their conversation, or updates sleeping
- *  sessions in place for their next wake. */
+/** Session header button + dialog to change launch options (agent runtime, permission mode, model, effort,
+ *  extra args) mid-session. Restarts live sessions in place while resuming or handing off conversation
+ *  context, or updates sleeping sessions in place for their next wake. */
 export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemonId: string; session: Session; size?: ControlSize }) {
   const [open, setOpen] = useState(false)
+  const [selectedRuntime, setSelectedRuntime] = useState<string>(session.runtime)
   const [mode, setMode] = useState<string | null>(null)
   const [model, setModel] = useState<string | null>(null)
   const [effort, setEffort] = useState<string | null>(null)
@@ -33,15 +36,20 @@ export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemo
   const nodes = useNodes(daemonId, open && Boolean(session.node))
   const here = useRuntimes(daemonId, open && !session.node)
   const runtimes = session.node ? (nodes.data?.find((n) => n.name === session.node)?.runtimes ?? []) : (here.data ?? [])
-  const runtime = runtimes.find((r) => r.name === session.runtime)
+  const runtime = runtimes.find((r) => r.name === selectedRuntime) ?? runtimes.find((r) => r.name === session.runtime)
+  const currentRuntime = runtimes.find((r) => r.name === session.runtime)
   const reconfigure = useReconfigureSession(daemonId, session.id)
 
-  const busy = !session.sleeping && session.state === 'busy'
+  const switching = Boolean(runtime && runtime.name !== session.runtime)
+  const resumesPrior = switching && Boolean(runtime && session.runtime_history?.includes(runtime.name))
+  const syncing = session.handoff_status === 'syncing'
+  const busy = (!session.sleeping && session.state === 'busy') || syncing
   const title = optionsSummary(session)
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       reconfigure.reset()
+      setSelectedRuntime(session.runtime)
       setMode(session.permission_mode ?? AGENTS_OWN)
       setModel(session.model ?? null)
       setEffort(session.effort ?? null)
@@ -50,19 +58,36 @@ export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemo
     setOpen(next)
   }
 
+  const handleRuntimeChange = (nextRuntime: string) => {
+    setSelectedRuntime(nextRuntime)
+    if (nextRuntime === session.runtime) {
+      setMode(session.permission_mode ?? AGENTS_OWN)
+      setModel(session.model ?? null)
+      setEffort(session.effort ?? null)
+      setExtra(formatExtraArgs(session.extra_args))
+    } else {
+      const target = runtimes.find((r) => r.name === nextRuntime)
+      setMode(target?.default_mode ?? AGENTS_OWN)
+      setModel(null)
+      setEffort(null)
+      setExtra('')
+    }
+  }
+
   const apply = () => {
-    if (reconfigure.isPending || busy) return
-    const fallbackMode = runtime?.default_mode ?? AGENTS_OWN
+    if (reconfigure.isPending || busy || !runtime) return
+    const fallbackMode = runtime.default_mode ?? AGENTS_OWN
     const chosenMode = mode ?? fallbackMode
-    const chosenModel = runtime?.supports_model
+    const chosenModel = runtime.supports_model
       ? (model ?? runtime.default_model ?? runtime.models?.[0]?.id ?? '').trim() || AGENTS_OWN
       : undefined
-    const chosenEffort = runtime?.effort_levels?.length
+    const chosenEffort = runtime.effort_levels?.length
       ? (effort ?? runtime.default_effort ?? runtime.effort_levels[0]?.id ?? '').trim() || AGENTS_OWN
       : undefined
     reconfigure.mutate(
       {
-        ...(runtime?.permission_modes?.length ? { permission_mode: chosenMode } : {}),
+        ...(switching ? { runtime: runtime.name } : {}),
+        ...(runtime.permission_modes?.length ? { permission_mode: chosenMode } : {}),
         ...(chosenModel !== undefined ? { model: chosenModel } : {}),
         ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
         args: splitArgs(extra),
@@ -70,6 +95,30 @@ export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemo
       { onSuccess: () => setOpen(false) },
     )
   }
+
+  const currentLabel = currentRuntime?.label ?? session.runtime_label ?? session.runtime
+  const targetLabel = runtime?.label ?? selectedRuntime
+  const hint = session.sleeping
+    ? switching
+      ? `Saves the switch to ${targetLabel}; context will sync automatically the next time this session wakes.`
+      : 'Saved immediately and applied the next time this sleeping session wakes.'
+    : switching
+      ? resumesPrior
+        ? `Switches to ${targetLabel}, resumes its previous thread in this session, and syncs the new turns from ${currentLabel}.`
+        : `Switches to ${targetLabel} in place and syncs this session’s conversation context from ${currentLabel}.`
+      : 'Restarts the agent in place and resumes this conversation with the new options.'
+
+  const submitLabel = reconfigure.isPending
+    ? session.sleeping
+      ? 'Saving…'
+      : switching
+        ? 'Switching…'
+        : 'Restarting…'
+    : session.sleeping
+      ? 'Save'
+      : switching
+        ? 'Switch & sync'
+        : 'Apply & restart'
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -88,16 +137,31 @@ export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemo
         >
           {busy ? (
             <Banner tone="warning">
-              This session is currently working. Interrupt it or wait for it to finish before applying new options.
+              {syncing
+                ? 'This session is currently syncing context after an agent switch. Wait for it to finish before changing options.'
+                : 'This session is currently working. Interrupt it or wait for it to finish before applying new options.'}
             </Banner>
           ) : (
-            <p className={ink.hint}>
-              {session.sleeping
-                ? 'Saved immediately and applied the next time this sleeping session wakes.'
-                : 'Restarts the agent in place and resumes this conversation with the new options.'}
-            </p>
+            <p className={ink.hint}>{hint}</p>
           )}
+          {runtimes.length > 1 ? (
+            <Label>
+              Agent
+              <Select value={runtime?.name ?? selectedRuntime} onChange={(e) => handleRuntimeChange(e.target.value)} aria-label="Agent">
+                {runtimes.map((r) => {
+                  const seenBefore = r.name !== session.runtime && Boolean(session.runtime_history?.includes(r.name))
+                  return (
+                    <option key={r.name} value={r.name}>
+                      {r.label}
+                      {r.name === session.runtime ? ' (current)' : seenBefore ? ' (resume previous)' : ''}
+                    </option>
+                  )
+                })}
+              </Select>
+            </Label>
+          ) : null}
           <LaunchOptions
+            key={runtime?.name ?? 'none'}
             runtime={runtime}
             advancedOpen
             mode={mode}
@@ -115,7 +179,7 @@ export function SessionOptionsButton({ daemonId, session, size = 'sm' }: { daemo
               Cancel
             </Button>
             <Button type="submit" disabled={reconfigure.isPending || busy || !runtime}>
-              {reconfigure.isPending ? (session.sleeping ? 'Saving…' : 'Restarting…') : session.sleeping ? 'Save' : 'Apply & restart'}
+              {submitLabel}
             </Button>
           </div>
         </form>

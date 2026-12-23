@@ -42,6 +42,7 @@ from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
     AlsoWriting,
     Conversation,
+    ConversationItem,
     FreshStartMessage,
     HeldInputDelivery,
     HeldInputView,
@@ -66,8 +67,10 @@ from muxtower.sessions.ports import (
     TurnEndSource,
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
+from muxtower.sessions.segments import SessionSegmentStore
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.shell_prefix import refuse, refuse_slash, session_prefixes
+from muxtower.sessions.stitched import resolve_segment_inline, stitched_conversation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
@@ -151,6 +154,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
     ) -> None:
         self.side_chat_clear: Callable[[str], None] | None = None
         self.wake_for_input: Callable[[str], None] | None = None
+        self.segments: SessionSegmentStore | None = None
         self.local = local
         self.terminal = terminal
         self.approvals = approvals
@@ -509,6 +513,29 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
             raise NotFound("no token usage is read for this session")
         return self.token_detail(session, zone)
 
+    def _segmented_live_sources(
+        self, session: Session
+    ) -> tuple[str | None, Callable[[], builtins.list[ConversationItem]] | None]:
+        """Returns `(live_path, live_reader)` for the active segment of a multi-segment session."""
+        if session.archived_at:
+            record = self.archive_store.record(session.id) if self.archive_store else None
+            return (record.transcript if record else None), None
+        if self.source_of(session.id) is not None:
+            return None, None
+        if session.pane_stopped:
+            kept = self.interrupted_transcript(session.id) or self.stored_locator(session.id, session.runtime)
+            return kept, None
+        path = self.local.transcript_of(session.id)
+        linker = self.local.linker
+        if not path and linker is not None and linker.offers_conversation(session.id):
+
+            def _read_linked() -> builtins.list[ConversationItem]:
+                said = linker.conversation(session.id, 0, MAX_ITEMS)
+                return said.items if said is not None else []
+
+            return None, _read_linked
+        return path, None
+
     def conversation(
         self, session_id: str, after: int, limit: int, around: int | None = None, before: int | None = None
     ) -> Conversation:
@@ -517,6 +544,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         where they are (a search led there): a transcript's, else as `after`. `before`: the latest `limit` before
         that seq, in the latest's numbering."""
         session = self.require(session_id, "conversation")
+        if self.segments is not None and self.source_of(session_id) is None:
+            segs = self.segments.list(session_id)
+            if segs:
+                live_path, live_reader = self._segmented_live_sources(session)
+                return stitched_conversation(
+                    session_id,
+                    segs,
+                    after=after,
+                    limit=limit,
+                    around=around,
+                    before=before,
+                    live_path=live_path,
+                    live_reader=live_reader,
+                    transcripts=self.transcripts,
+                )
         if before is not None:
             return self._before(session, before, limit)
         if session.archived_at and self.archive_store:
@@ -577,12 +619,26 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
 
     def _shown_earlier(self, session_id: str, written: str) -> bool:
         session = self.get(session_id)
+        if self.segments is not None and self.transcripts and (segs := self.segments.list(session_id)):
+            live_path = self._transcript_of(session)
+            for seg in segs:
+                seg_path = live_path if (seg.end_seq is None and live_path) else seg.transcript_path
+                if seg_path and self.transcripts.shows(seg_path, written, seg.transcript_key):
+                    return True
+            return False
         path = self._transcript_of(session)
         key = self.local.transcript_key(session.runtime)
         return bool(path and self.transcripts and self.transcripts.shows(path, written, key))
 
     def _linked_earlier(self, session_id: str, target: str) -> bool:
         session = self.get(session_id)
+        if self.segments is not None and self.transcripts and (segs := self.segments.list(session_id)):
+            live_path = self._transcript_of(session)
+            for seg in segs:
+                seg_path = live_path if (seg.end_seq is None and live_path) else seg.transcript_path
+                if seg_path and self.transcripts.links(seg_path, target, seg.transcript_key):
+                    return True
+            return False
         path = self._transcript_of(session)
         key = self.local.transcript_key(session.runtime)
         return bool(path and self.transcripts and self.transcripts.links(path, target, key))
@@ -598,6 +654,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """The base64 of an image inside a tool's result, read again where the conversation is: its transcript (a
         pane's, or an archived session's), else its source's log (Remote Control)."""
         session = self.require(session_id, "conversation")
+        if self.segments is not None and self.transcripts and (segs := self.segments.list(session_id)):
+            seg, seg_path, local_seq = resolve_segment_inline(segs, seq, self._transcript_of(session))
+            return self.transcripts.inline(seg_path, local_seq, index, seg.transcript_key, inline_id)
         path = self._transcript_of(session)
         if path and self.transcripts:
             return self.transcripts.inline(path, seq, index, self.local.transcript_key(session.runtime), inline_id)
@@ -639,6 +698,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         """Stops it; an archived session is deleted from the archive instead."""
         if self.archive_store and self.archive_store.get(session_id):
             self.archive_store.delete(session_id)
+            if self.segments is not None:
+                self.segments.delete_session(session_id)
             if self.side_chat_clear:
                 self.side_chat_clear(session_id)
             self.forget_input(session_id)
