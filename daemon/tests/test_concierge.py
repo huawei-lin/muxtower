@@ -20,6 +20,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.live import HookState
 from muxtower.sessions.models import Conversation, CreateSession, Session, UpdateSession
+from tests import screens
 from tests.fakes import FakeTmux, is_concierge, mcp_bearer, mcp_config
 
 pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
@@ -160,6 +161,29 @@ def test_a_busy_concierge_gets_its_updates_after_a_while(
     monkeypatch.setattr("muxtower.concierge.service.time.monotonic", lambda: clock)
     concierge.deliver()
     assert ("paste", "[muxtower event #1 · …] one") in concierge_pane.sent
+
+
+def test_a_dialog_only_the_screen_shows_yet_keeps_the_concierges_updates_back(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    app, concierge = _concierge(make_app, tmp_path)
+    concierge.ensure()
+    assert concierge.session_id is not None
+    live = app.state.sessions.live_of(concierge.session_id)
+    live.hook = HookState(AgentState.IDLE, at=time.monotonic())
+    live.effective = None
+    pane = next(p for p in tmux.panes.values() if is_concierge(p))
+    concierge.events.add(1, datetime.now().astimezone(), "s1", "[muxtower event #1 · …] one")
+    pane.screen = screens.PERMISSION  # up since the last capture; no hook told of it
+    assert not app.state.sessions.get(concierge.session_id).on_prompt
+    concierge.deliver()
+    assert pane.sent == []
+    assert [e.number for e in concierge.events.undelivered()] == [1]
+    pane.screen = screens.IDLE
+    concierge.deliver()
+    concierge.deliver()
+    assert [sent for sent in pane.sent if "[muxtower event" in sent[1]] == [("paste", "[muxtower event #1 · …] one")]
+    assert concierge.events.undelivered() == []
 
 
 def test_an_ended_session_is_told_by_the_name_it_was_watched_as(

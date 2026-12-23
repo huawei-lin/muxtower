@@ -65,9 +65,9 @@ class WatchTools:
 
 def watch_tools(tools: WatchTools, session_arg: type, events_arg: type) -> list[Tool]:
     return [
-        Tool("watch_session", "Be told (a [muxtower event #N · time] line with its id, state and where its new "
-             "items start, typed into your session once you show no prompt) when this session finishes a turn, "
-             "needs the owner or ends.", session_arg, lambda a: tools.watch(a.session_id)),
+        Tool("watch_session", "Be told when this session finishes a turn, needs the owner or ends: a [muxtower event "
+             "#N · time] line (id, state, where new items start) once you show no prompt (can take 2 minutes while "
+             "you work).", session_arg, lambda a: tools.watch(a.session_id)),
         Tool("unwatch_session", "Stop being told about this session.", session_arg,
              lambda a: tools.unwatch(a.session_id)),
         Tool("list_events", "The [muxtower event] lines recorded for you after an event number, to catch up when "
