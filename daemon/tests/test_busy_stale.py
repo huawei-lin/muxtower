@@ -430,3 +430,26 @@ def test_antigravity_background_wait_stays_busy_past_stale_and_survives_panel_an
     pane.screen = f"{rule}\n>\n{rule}\n? for shortcuts\n"
     app.state.monitor.tick()
     assert app.state.directory.get(session.id).state == AgentState.IDLE
+
+
+def test_ready_idle_rule_yields_to_background_keeps_busy_without_hooks() -> None:
+    """When a runtime's explicit idle rule matches (e.g. Antigravity `ready` or OpenCode `idle`),
+    a visible task matching `background_tasks.keeps_busy_patterns` must still keep the session BUSY
+    even with no hook state (adopted pane or pre-hook startup)."""
+    agy = RUNTIMES["antigravity"]
+    rule = "─" * 24
+    subagent_screen = f"{rule}\n> \n{rule}\n  ● Agent(Researcher) · scanning\n{rule}\n? for shortcuts\n"
+    cls = agy.classify(subagent_screen)
+    assert (cls.state, cls.rule) == (AgentState.IDLE, "ready")
+    tasks = agy.background_tasks_of(subagent_screen)
+    assert agy.background_tasks_keep_busy(tasks)
+    eff = merge(
+        None,
+        ScreenState(cls, subagent_screen, since=0.0, dialog_authoritative=False),
+        now=5.0,
+        busy_stale=20.0,
+        busy_stale_hidden=600.0,
+        has_background_tasks=bool(tasks),
+        background_keeps_busy=True,
+    )
+    assert (eff.state, eff.matched_rule) == (AgentState.BUSY, "background-tasks")

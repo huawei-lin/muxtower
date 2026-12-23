@@ -147,3 +147,49 @@ def test_concurrent_edits(state: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         bridge.configure("hook", False, state)
     assert json.loads(path.read_text()) == {"owner": True}
     assert not bridge.enabled(state, "hook")
+
+
+def test_sibling_venv_python_alias_matches_and_other_venv_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Installing with `.venv/bin/python` must remain enabled when the daemon runs as `.venv/bin/python3`
+    (a sibling symlink to the same interpreter), while a different venv's interpreter is still rejected."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state_dir = tmp_path / "state"
+    real_py = tmp_path / "real-python"
+    real_py.write_text("#!/bin/sh\n")
+    venv_a = tmp_path / "venv-a" / "bin"
+    venv_b = tmp_path / "venv-b" / "bin"
+    venv_a.mkdir(parents=True)
+    venv_b.mkdir(parents=True)
+    py_a = venv_a / "python"
+    py3_a = venv_a / "python3"
+    py3_b = venv_b / "python3"
+    py_a.symlink_to(real_py)
+    py3_a.symlink_to(real_py)
+    py3_b.symlink_to(real_py)
+
+    monkeypatch.setattr(bridge, "stable_python", lambda: str(py_a))
+    bridge.configure("hook", False, state_dir)
+    bridge.configure("mcp", False, state_dir)
+    assert bridge.enabled(state_dir, "hook")
+    assert bridge.enabled(state_dir, "mcp")
+
+    # Daemon running as sibling python3 in the same venv recognizes both bridges.
+    monkeypatch.setattr(bridge, "stable_python", lambda: str(py3_a))
+    assert bridge.enabled(state_dir, "hook")
+    assert bridge.enabled(state_dir, "mcp")
+
+    # A different venv pointing at the same base interpreter is still rejected.
+    monkeypatch.setattr(bridge, "stable_python", lambda: str(py3_b))
+    assert not bridge.enabled(state_dir, "hook")
+    assert not bridge.enabled(state_dir, "mcp")
+    with pytest.raises(ValueError):
+        bridge.configure("hook", True, state_dir)
+
+    # Removal from the sibling alias in the same venv succeeds cleanly.
+    monkeypatch.setattr(bridge, "stable_python", lambda: str(py3_a))
+    bridge.configure("hook", True, state_dir)
+    bridge.configure("mcp", True, state_dir)
+    assert not bridge.enabled(state_dir, "hook")
+    assert not bridge.enabled(state_dir, "mcp")
