@@ -48,6 +48,7 @@ from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge
 from muxtower.sessions.models import CreateSession, Session, StateSource, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
+from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
@@ -666,6 +667,15 @@ class SessionService:
             _hook_wall(raw_hook),
             record.created_at,
         )
+        title = live.title if live else None
+        origin = as_seen(record, title, live.title_origin) if live else None
+        if title:
+            resolved, _ = chosen(record, title, origin)
+            if resolved:
+                record.name = resolved
+        elif not (record.named or record.named_at is not None) and self.names is not None:
+            if fallback := self.names.latest_agent(record.id):
+                record.name = fallback
         record.interrupted_at = datetime.now(UTC)
         if not record.agent_id and self.find_agent is not None:  # never linked: its store asked, to read and resume
             try:

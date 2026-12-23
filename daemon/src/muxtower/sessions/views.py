@@ -33,13 +33,17 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             else None
         )
         history = svc.segments.runtime_history(record.id, exclude_runtime=record.runtime) if svc.segments else []
+        title = None
+        if not (record.named or record.named_at is not None) and svc.names is not None:
+            title = svc.names.latest_agent(record.id)
+        name = chosen(record, title, None)[0]
         return interrupted_view(
             record,
             runtime=runtime,
             concierge=svc.is_concierge(record.id),
             can_switch_runtime=len(svc.runtimes) > 1,
             has_segments=seg_active is not None,
-        ).model_copy(update={"account": account, "handoff_status": h_status, "runtime_history": history})
+        ).model_copy(update={"account": account, "name": name, "handoff_status": h_status, "runtime_history": history})
     live = svc.live_of(record.id)
     seg_active = svc.segments.active(record.id) if svc.segments else None
     handoff_status = (

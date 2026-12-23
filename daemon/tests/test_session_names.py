@@ -94,3 +94,40 @@ def test_a_nodes_session_names_come_through_its_hub(make_app: Callable[..., Fast
 
     (seen,) = Link().names("mac~" + made.id)
     assert (seen.name, seen.source) == ("first", MUXTOWER)
+
+
+def test_interrupt_preserves_agent_title_and_recovers_previously_interrupted_titles(
+    make_app: Callable[..., FastAPI], tmp_path: Path
+) -> None:
+    app = make_app()
+    svc = app.state.sessions
+    # 1. Unnamed session across runtimes keeps its live agent title on interrupt without locking `named=True`.
+    for runtime in ("antigravity", "claude-code", "codex", "opencode"):
+        made = svc.create(CreateSession(runtime=runtime, cwd=str(tmp_path)))
+        rec = svc.record(made.id)
+        assert not rec.named
+        svc.live_of(made.id).title = f"{runtime} real title"
+        svc.interrupt(rec)
+        stored = svc.record(made.id)
+        assert stored.name == f"{runtime} real title"
+        assert not stored.named and stored.named_at is None
+        assert svc.view(stored).name == f"{runtime} real title"
+
+    # 2. Explicitly named session keeps its muxtower name over a derived agent title on interrupt.
+    explicit = svc.create(CreateSession(runtime="antigravity", cwd=str(tmp_path), name="Owner Name"))
+    erec = svc.record(explicit.id)
+    svc.live_of(explicit.id).title = "Derived Agent Title"
+    svc.interrupt(erec)
+    assert svc.record(explicit.id).name == "Owner Name"
+    assert svc.view(svc.record(explicit.id)).name == "Owner Name"
+
+    # 3. Already-interrupted unnamed session whose DB name stayed the folder name recovers its latest agent title.
+    legacy = svc.create(CreateSession(runtime="antigravity", cwd=str(tmp_path)))
+    lrec = svc.record(legacy.id)
+    lrec.interrupted_at = T0
+    svc.repo.upsert(lrec)
+    svc.live.pop(legacy.id, None)
+    assert svc.names is not None
+    svc.names.note(legacy.id, "Recovered Sleep Title", AGENT, T0)
+    svc.names.note(legacy.id, tmp_path.name, MUXTOWER, T0 + timedelta(minutes=1))
+    assert svc.view(svc.record(legacy.id)).name == "Recovered Sleep Title"
