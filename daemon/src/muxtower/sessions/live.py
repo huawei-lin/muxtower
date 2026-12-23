@@ -389,7 +389,13 @@ def merge(
         pending = _enrich_async_pending(screen.classification, options, async_questions)
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
 
-    if screen is not None and rule is not None and not overruled and not dismissed_async:
+    if (
+        screen is not None
+        and rule is not None
+        and not overruled
+        and not dismissed_async
+        and not (screen_state == AgentState.IDLE and has_background_tasks and background_keeps_busy)
+    ):
         return Effective(screen_state, StateSource.SCREEN, rule, None)
     if hook and screen and screen.dialog_authoritative and screen_state == hook.state:
         return Effective(hook.state, StateSource.HOOK, None, None)
