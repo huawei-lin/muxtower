@@ -154,7 +154,7 @@ it("speaks in the hub's voice when it has one", async () => {
   })
   server.use(
     http.get(`${DAEMON_URL}/v1/tts`, () => HttpResponse.json({ available: true })),
-    http.post(`${DAEMON_URL}/v1/tts`, () => new HttpResponse(new Blob(['mp3']), { headers: { 'Content-Type': 'audio/mpeg' } })),
+    http.post(`${DAEMON_URL}/v1/tts`, () => new HttpResponse('mp3', { headers: { 'Content-Type': 'audio/mpeg' } })),
   )
   hub('hv', { text: 'Merged.' })
   page('hv', 'Merged the branch.')

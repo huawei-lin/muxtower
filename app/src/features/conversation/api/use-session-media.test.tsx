@@ -33,8 +33,11 @@ it('fetches a file by its path as written and an inline image by item and place;
     }),
     { wrapper: wrapper() },
   )
-  await waitFor(() => expect(result.current.file.data).toBeInstanceOf(Blob))
-  await waitFor(() => expect(result.current.inline.data).toBeInstanceOf(Blob))
+  // By what they hold: fetch's Blob is Node's own class, not the page's (jsdom's).
+  await waitFor(() => expect(result.current.file.data?.type).toBe('image/png'))
+  await waitFor(() => expect(result.current.inline.data?.type).toBe('image/png'))
+  expect([...new Uint8Array(await result.current.file.data!.arrayBuffer())]).toEqual([1])
+  expect([...new Uint8Array(await result.current.inline.data!.arrayBuffer())]).toEqual([2])
   await waitFor(() => expect([...result.current.unshown]).toEqual(['file:gone.png']))
   expect(result.current.none.fetchStatus).toBe('idle')
   expect(asked.sort()).toEqual(['7/1', '~/a b.png', 'gone.png'].sort())
@@ -122,7 +125,8 @@ it('keeps colliding inline images separate and never retries an identified image
     }),
     { wrapper: wrapper() },
   )
-  await waitFor(() => expect(result.current.early.data).toBeInstanceOf(Blob))
+  await waitFor(() => expect(result.current.early.data?.size).toBe(1))
+  expect([...new Uint8Array(await result.current.early.data!.arrayBuffer())]).toEqual([1])
   await waitFor(() => expect([...result.current.hidden]).toEqual([tail.key]))
   expect(early.key).not.toBe(tail.key)
   expect(asked.sort()).toEqual(['early', 'tail'])
