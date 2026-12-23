@@ -3,7 +3,7 @@
 import json
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +13,7 @@ from muxtower.subscriptions.antigravity import antigravity_windows
 from muxtower.subscriptions.antigravity_client import NativeUsage
 from muxtower.subscriptions.models import WindowKind
 from muxtower.subscriptions.parse import limited_by
+from muxtower.subscriptions.sources import Keep
 
 NOW = datetime(2026, 1, 5, 9, tzinfo=UTC)
 
@@ -124,3 +125,53 @@ def test_same_binary_under_distinct_homes_has_distinct_profile_keys(tmp_path: Pa
     a = source(NOW)
     b = NativeUsage(source.binary, other)(NOW)
     assert a and b and a.account != b.account
+
+
+def test_a_slow_reply_keeps_the_last_reading_for_a_while_and_a_failed_one_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(antigravity_client, "TIMEOUT_SECONDS", 0.5)
+    ok = "print(" + repr(json.dumps(reply())) + ")"
+    source = fake(tmp_path, ok)
+    assert source(NOW)
+    fake(tmp_path, "time.sleep(5)")
+    with pytest.raises(Keep):
+        source(NOW + timedelta(seconds=antigravity_client.KEEP_SECONDS - 1))
+    assert source(NOW + timedelta(seconds=antigravity_client.KEEP_SECONDS)) is None  # too old to stand
+    fake(tmp_path, ok)
+    assert source(NOW)
+    fake(tmp_path, "sys.exit(1)")  # it may have signed out
+    assert source(NOW) is None
+    fake(tmp_path, "time.sleep(5)")
+    assert source(NOW) is None
+
+
+def test_its_own_time_out_keeps_the_last_reading_and_signed_out_does_not(tmp_path: Path) -> None:
+    source = fake(tmp_path, "print(" + repr(json.dumps(reply())) + ")")
+    assert source(NOW)
+    fake(tmp_path, "sys.exit('Error: timed out waiting for authentication')")
+    with pytest.raises(Keep):
+        source(NOW)
+    fake(tmp_path, "sys.exit('Error: Please sign in to view account usage.')")
+    assert source(NOW) is None
+
+
+def test_with_nothing_read_yet_a_slow_reply_is_asked_for_once_more(tmp_path: Path) -> None:
+    body = "print(" + repr(json.dumps(reply())) + ")"
+    source = fake(
+        tmp_path,
+        f"""
+from pathlib import Path
+tried = Path({str(tmp_path / "tried")!r})
+if not tried.exists():
+    tried.touch()
+    sys.exit('Error: timed out waiting for authentication')
+{body}
+""",
+    )
+    assert source(NOW)
+
+
+def test_a_first_reply_that_is_slow_reports_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(antigravity_client, "TIMEOUT_SECONDS", 0.3)
+    assert fake(tmp_path, "time.sleep(5)")(NOW) is None

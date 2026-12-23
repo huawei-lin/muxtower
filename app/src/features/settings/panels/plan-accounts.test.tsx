@@ -56,7 +56,8 @@ it('shows native plan windows and groups the second five-hour limit by model', a
   section()
   const plan = within(await screen.findByRole('region', { name: 'Antigravity' }))
   expect(screen.getByText(/set its CLI path in config.toml/)).toBeInTheDocument()
-  expect(plan.getByRole('meter', { name: '5-hour, Gemini' })).toHaveAttribute('aria-valuenow', '42')
+  // Used 42 and 61: said as what is left, as Antigravity's own screen does.
+  expect(plan.getByRole('meter', { name: '5-hour, Gemini' })).toHaveAttribute('aria-valuenow', '58')
   expect(plan.getByText('Per model')).toBeInTheDocument()
-  expect(plan.getByRole('meter', { name: '5-hour, Claude & GPT' })).toHaveAttribute('aria-valuenow', '61')
+  expect(plan.getByRole('meter', { name: '5-hour, Claude & GPT' })).toHaveAttribute('aria-valuenow', '39')
 })

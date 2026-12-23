@@ -47,10 +47,21 @@ export const windowsOf = (account: PlanAccount) => account.windows ?? []
 
 /** Its percent as a whole figure, or null when the reply had none ("—"). */
 export const percentOf = (w: UsageWindow) => (w.percent === null || w.percent === undefined ? null : Math.round(w.percent))
-export const percentText = (w: UsageWindow) => {
-  const p = percentOf(w)
+
+/** Antigravity's own screens count what is left of a limit, not what is used: its figures read the same way. */
+export const countsDown = (account: Pick<PlanAccount, 'provider'>) => account.provider === 'antigravity'
+
+/** The figure shown for a window: used, or what is left where the account counts down; null when not said. Tones,
+ *  thresholds and order go by what is used (`percentOf`). */
+export const figureOf = (account: PlanAccount, w: UsageWindow) =>
+  w.percent === null || w.percent === undefined ? null : Math.round(countsDown(account) ? 100 - w.percent : w.percent)
+export const figureText = (account: PlanAccount, w: UsageWindow) => {
+  const p = figureOf(account, w)
   return p === null ? '—' : `${p}%`
 }
+/** The figure where no heading says which way it counts: "46% left", else "54%". */
+export const figureSaid = (account: PlanAccount, w: UsageWindow) =>
+  `${figureText(account, w)}${countsDown(account) && figureOf(account, w) !== null ? ' left' : ''}`
 
 /** Its short name in the chip; only the 5-hour and the week's windows have one (the chip shows only them). */
 export const windowShort = (w: UsageWindow) => (w.kind === 'session' ? '5h' : w.kind === 'weekly' ? 'wk' : null)
@@ -69,6 +80,20 @@ export const mainWindows = (account: PlanAccount) =>
     .filter((w) => !scoped(w))
     .sort((a, b) => ORDER[a.kind] - ORDER[b.kind])
 export const modelWindows = (account: PlanAccount) => windowsOf(account).filter(scoped)
+
+/** A model's own pool of quota (Antigravity's "Claude & GPT"): it counts its own 5 hours, not only a weekly cap
+ *  inside the plan's. Each is a line of its own in the chip. */
+export function modelPools(account: PlanAccount) {
+  const scopedWindows = modelWindows(account)
+  const names = new Set(scopedWindows.filter((w) => w.kind === 'session').map((w) => w.model!))
+  return [...names].map((model) => ({
+    model,
+    windows: scopedWindows.filter((w) => w.model === model && chipShort(w) !== null).sort((a, b) => ORDER[a.kind] - ORDER[b.kind]),
+  }))
+}
+
+/** A window's short name in the chip: a pool's weekly one is "wk" too. */
+export const chipShort = (w: UsageWindow) => windowShort(w) ?? (w.kind === 'weekly_scoped' ? 'wk' : null)
 
 /** A plan as named ("max" → "Max"); null when not said. */
 export const planName = (account: PlanAccount) => (account.plan ? account.plan.charAt(0).toUpperCase() + account.plan.slice(1) : null)
@@ -113,17 +138,42 @@ export function accountName(account: PlanAccount, all: PlanAccount[]) {
 
 export { clockAt, timeLeft }
 
+const fullest = (windows: UsageWindow[]) => windows.reduce((a, b) => ((percentOf(b) ?? -1) > (percentOf(a) ?? -1) ? b : a))
+
 /** The chip's windows of an account (the 5 hours, the week), or (`only`) the fuller of them. */
 export function chipWindows(account: PlanAccount, only = false) {
   const all = mainWindows(account).filter((w) => windowShort(w) !== null)
-  if (!only || all.length < 2) return all
-  return [all.reduce((a, b) => ((percentOf(b) ?? -1) > (percentOf(a) ?? -1) ? b : a))]
+  return !only || all.length < 2 ? all : [fullest(all)]
+}
+
+/** What the provider calls the group a window belongs to ("5-hour, Gemini" → "Gemini"); null when not said. */
+export const groupName = (w: UsageWindow | undefined) => w?.label.split(', ')[1] ?? null
+
+/** The chip's lines for an account: its own windows, then each model pool's (`model` null for the first). */
+export const chipLines = (account: PlanAccount, only = false) => [
+  { model: null as string | null, windows: chipWindows(account, only) },
+  ...modelPools(account).map((p) => ({
+    model: p.model as string | null,
+    windows: only && p.windows.length > 1 ? [fullest(p.windows)] : p.windows,
+  })),
+]
+
+/** Of a group's windows, the one used up that is back last, alone; null with none used up. */
+export function usedUp(windows: UsageWindow[]) {
+  const [last] = windows.filter((w) => (percentOf(w) ?? 0) >= 100).sort((a, b) => (resetsAt(b) ?? 0) - (resetsAt(a) ?? 0))
+  return last ? [last] : null
+}
+
+/** The fullest window the chip knows of an account, a model pool's included; undefined with none. */
+export function chipFullest(account: PlanAccount) {
+  const all = chipLines(account, true).flatMap((l) => l.windows)
+  return all.length ? fullest(all) : undefined
 }
 
 /** The account nearest a limit: a limited one, else the one with the fullest 5-hour or weekly window. */
 export function nearestAccount(accounts: PlanAccount[], threshold: number) {
   const rank = (a: PlanAccount) =>
-    (accountTone(a, threshold) === 'danger' ? 1000 : 0) + Math.max(-1, ...chipWindows(a).map((w) => percentOf(w) ?? -1))
+    (accountTone(a, threshold) === 'danger' ? 1000 : 0) + (percentOf(chipFullest(a) ?? ({} as UsageWindow)) ?? -1)
   return accounts.reduce((a, b) => (rank(b) > rank(a) ? b : a))
 }
 
@@ -172,5 +222,5 @@ export function pressingText(account: PlanAccount, now: number) {
   const [w] = windowsOf(account)
     .filter((x) => percentOf(x) !== null)
     .sort((x, y) => percentOf(y)! - percentOf(x)!)
-  return w ? `${windowShort(w) ?? w.label} ${percentText(w)}` : ''
+  return w ? `${windowShort(w) ?? w.label} ${figureSaid(account, w)}` : ''
 }

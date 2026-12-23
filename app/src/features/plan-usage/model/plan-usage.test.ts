@@ -11,7 +11,8 @@ import {
   modelWindows,
   nearestAccount,
   providerName,
-  percentText,
+  figureSaid,
+  figureText,
   planName,
   staleMinutes,
   subjectKey,
@@ -59,9 +60,21 @@ describe('windows and accounts', () => {
   })
 
   it('rounds a percent, and a missing one is "—"', () => {
-    expect(percentText(win('session', 81.6, 10))).toBe('82%')
-    expect(percentText(win('session', null, null))).toBe('—')
-    expect(percentText({ id: 'x', kind: 'other', label: 'X' })).toBe('—')
+    expect(figureText(claude(), win('session', 81.6, 10))).toBe('82%')
+    expect(figureText(claude(), win('session', null, null))).toBe('—')
+    expect(figureText(claude(), { id: 'x', kind: 'other', label: 'X' })).toBe('—')
+  })
+
+  it("says what is left of Antigravity's limits, as its own screen does, and what is used of the others'", () => {
+    const agy = claude({ provider: 'antigravity' })
+    expect([1.5, 4, 54, 100].map((p) => figureText(agy, win('session', p, 10)))).toEqual(['99%', '96%', '46%', '0%'])
+    expect(figureSaid(agy, win('weekly', 54, 10))).toBe('46% left')
+    expect(figureSaid(agy, win('weekly', null, null))).toBe('—')
+    expect(['claude', 'codex'].map((provider) => figureSaid(claude({ provider: provider as 'claude' }), win('weekly', 54, 10)))).toEqual([
+      '54%',
+      '54%',
+    ])
+    expect(windowTone(agy, win('weekly', 85, 10), 80)).toBe('warning') // still by what is used
   })
 
   it('tones a window from the threshold, and a limited account as danger', () => {

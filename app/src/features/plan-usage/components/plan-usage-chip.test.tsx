@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { focusManager } from '@tanstack/react-query'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ink } from '@/components/ui/intents'
 import { HOLD_MS, HOVER_LEAVE_MS, TIP_HOVER_MS } from '@/components/ui/press'
 import { wrapper } from '@/test/render'
@@ -9,11 +9,20 @@ import type { PlanUsage } from '@/lib/api/types'
 import { useIsland, usePlanUsagePrefs } from '../store'
 import { claude, codex, fakeHub, minutes, win, workClaude } from '../test/hub'
 import { PlanUsageChip } from './plan-usage-chip'
+import { chipFullest, chipLines } from '../model/plan-usage'
 
 beforeEach(() => {
   usePlanUsagePrefs.setState({ threshold: 80, seen: [] })
   useIsland.setState({ shown: null })
 })
+
+afterEach(() => vi.unstubAllGlobals())
+
+/** A window wide enough for the sidebar to show both of an account's windows. */
+const roomy = () =>
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 80rem)', media: query, addEventListener: () => {}, removeEventListener: () => {},
+  })) // prettier-ignore
 
 function renderChip(usage: PlanUsage, density: 'full' | 'compact' = 'full') {
   const hub = fakeHub(usage)
@@ -187,4 +196,52 @@ it('every account under the threshold: no dot, the plain tone, Other accounts as
   fireEvent.click(it)
   const details = await screen.findByRole('dialog', { name: 'Plan usage' })
   expect(within(details).getByRole('button', { name: 'Other accounts' })).toHaveAttribute('aria-expanded', 'false')
+})
+
+/** Antigravity as its daemon reports it: its own windows, and a pool of another vendor's models. */
+const antigravity = () =>
+  claude({
+    provider: 'antigravity', provider_label: 'Antigravity', account: 'f00d', plan: null,
+    windows: [
+      win('session', 1, 240, { id: 'gemini-5h', label: '5-hour, Gemini' }),
+      win('weekly', 4, 9000, { id: 'gemini-weekly', label: 'Week, Gemini' }),
+      win('session', 3, 290, { id: '3p-5h', label: '5-hour, Claude & GPT', model: 'Claude & GPT' }),
+      win('weekly_scoped', 54, 8000, { id: '3p-weekly', label: 'Week, Claude & GPT', model: 'Claude & GPT' }),
+    ],
+  }) // prettier-ignore
+
+it("gives a model pool its own line under the account's, and only a pool with its own 5 hours", () => {
+  expect(chipLines(antigravity()).map((l) => [l.model, l.windows.map((w) => w.id)])).toEqual([
+    [null, ['gemini-5h', 'gemini-weekly']],
+    ['Claude & GPT', ['3p-5h', '3p-weekly']],
+  ])
+  expect(chipLines(antigravity(), true).map((l) => l.windows.map((w) => w.id))).toEqual([['gemini-weekly'], ['3p-weekly']])
+  expect(chipFullest(antigravity())?.id).toBe('3p-weekly')
+  expect(chipLines(claude()).map((l) => l.model)).toEqual([null]) // a weekly cap per model is no pool
+})
+
+it("shows both of Antigravity's quota pools in the chip, and the fuller one beside the search", async () => {
+  roomy()
+  const { unmount } = renderChip({ enabled: true, accounts: [antigravity()] })
+  const text = (await chip()).textContent
+  // What is left, as Antigravity's own screen counts: used 1 and 4, then 3 and 54.
+  expect(text).toMatch(/^Antigravity · leftGemini5h 99%wk 96%Claude & GPT5h 97%wk 46%$/)
+  fireEvent.click(await chip())
+  const details = within(await screen.findByRole('dialog'))
+  expect(details.getByText('46% left')).toBeInTheDocument()
+  expect(details.getByRole('meter', { name: 'Week, Claude & GPT' })).toHaveAttribute('aria-valuenow', '46')
+  unmount()
+  renderChip({ enabled: true, accounts: [antigravity()] }, 'compact')
+  expect(await chip()).toHaveTextContent(/^wk 46% left$/) // the fullest, said as what is left
+})
+
+it("keeps Gemini's figures while Antigravity's other pool is used up, and says when that one is back", async () => {
+  const account = antigravity()
+  roomy()
+  account.windows![2]!.percent = 100
+  account.limited_until = account.windows![2]!.resets_at
+  renderChip({ enabled: true, accounts: [account] })
+  const shown = await chip()
+  expect(shown.textContent).toMatch(/^Antigravity · leftGemini5h 99%wk 96%Claude & GPT5h 0%\u2009·\u20094h\d+m$/)
+  expect(shown.textContent).not.toContain('limited')
 })

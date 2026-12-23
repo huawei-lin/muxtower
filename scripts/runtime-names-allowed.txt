@@ -17,4 +17,5 @@ daemon/src/muxtower/sources/remote_control/view.py	RUNTIME = "claude-code"  # th
 daemon/src/muxtower/subscriptions/models.py	CODEX = "codex"	Plan-usage Provider enum value (whose plan), not a runtime.
 daemon/src/muxtower/subscriptions/models.py	ANTIGRAVITY = "antigravity"	Plan-usage Provider enum value (whose plan), not a runtime.
 app/src/features/plan-usage/model/plan-usage.ts	export const PROVIDER_NAME: Record<PlanProvider, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }	Older-daemon fallback keyed by the plan-usage PlanProvider enum (whose plan), not a runtime; for a daemon that sends no provider_label.
+app/src/features/plan-usage/model/plan-usage.ts	export const countsDown = (account: Pick<PlanAccount, 'provider'>) => account.provider === 'antigravity'	Plan-usage PlanProvider enum value (whose plan counts what is left), not a runtime.
 app/src/features/sessions/components/rename-dialog.tsx	codex: "Codex's name",	Older-daemon fallback keyed by a stored name provenance ("codex", as daemon/sessions/names.py ALIASES reads it), not a runtime; for a daemon that sends no source_label.
