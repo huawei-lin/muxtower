@@ -20,8 +20,7 @@ PNG = {
 }
 RULE = "─" * 60
 CJK = (
-    "请帮我检查一下这个项目里面的发送逻辑是否正确，"
-    "尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
+    "请帮我检查一下这个项目里面的发送逻辑是否正确，尤其是长消息在终端里面输入之后有没有被正确提交，如果没有请告诉我原因"
 )
 ASCII = "Please check whether the upload handler retries a failed chunk, and add a test for the case where it gives up"
 
@@ -437,3 +436,13 @@ def test_codex_image_never_retries_without_matching_words_and_images(
     after(app, clock, 3)
     after(app, clock, 3)
     assert pane.sent == original and unsent(client, auth, sid) is None
+
+
+def test_is_faint_allows_trailing_spaces_after_sgr_reset() -> None:
+    from muxtower.runtimes.faint import is_faint
+
+    assert is_faint("\x1b[2mAsk Codex to do anything\x1b[0m          ")
+    assert is_faint("\x1b[7mA\x1b[0;2msk Codex\x1b[0m   ")
+    assert not is_faint("\x1b[2mAsk\x1b[0m typed")
+    assert not is_faint("\x1b[0m      ")
+    assert not is_faint("\x1b[7mA\x1b[0m   ")

@@ -43,7 +43,8 @@ def is_faint(span: str) -> bool:
                 return False
             cursor = True
         elif not dim:
-            return False
+            if text.strip():
+                return False
         elif text.strip():
             seen = True
     return seen

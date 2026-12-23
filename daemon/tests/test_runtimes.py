@@ -371,3 +371,34 @@ def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
     assert config.slash_via_terminal  # its /compact, /new are its TUI's
     assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
     assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)
+
+
+def test_codex_prompt_detected_with_wrapped_footer_and_multiline_draft() -> None:
+    codex = load_runtimes(None)["codex"]
+    rule = "─" * 60
+    # Wrapped 2-line status bar pushes `›` to 5 lines from bottom (past the old prompt_last_lines = 4).
+    wrapped_footer = (
+        "› earlier question\n"
+        "• Done.\n\n"
+        f"{rule}\n"
+        "› Ask Codex to do anything\n"
+        f"{rule}\n"
+        "  GPT-6.3-Astra high · ~/projects/muxtower_dev · /home/huaweilin/projects/muxtower_dev/\n"
+        "  INCIDENT_REPORT_2026-…\n"
+        "  ← for agents · ? for shortcuts                                ⚠ 4 warnings · f2 to view\n"
+    )
+    lines = wrapped_footer.rstrip().splitlines()
+    assert codex.box_at(lines) == len(lines) - 5
+    cls = codex.classify(wrapped_footer)
+    assert cls.state == AgentState.IDLE and not cls.box_missing and cls.box_shown
+
+    # Wrapped 2-line draft + wrapped footer (6 lines from bottom) still anchors to the real composer.
+    draft_screen = wrapped_footer.replace("› Ask Codex to do anything", "› first line\n  second line")
+    dlines = draft_screen.rstrip().splitlines()
+    assert codex.box_at(dlines) == len(dlines) - 6
+    assert not codex.classify(draft_screen).box_missing
+
+    # Earlier scrollback `›` above a dialog must never shadow the dialog.
+    dialog_after_prompt = "› run pytest\n\n" + screens.CODEX_PERMISSIONS
+    assert codex.box_at(dialog_after_prompt.rstrip().splitlines()) is None
+    assert codex.classify(dialog_after_prompt).state == AgentState.NEEDS_PERMISSION

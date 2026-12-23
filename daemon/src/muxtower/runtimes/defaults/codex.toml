@@ -62,9 +62,10 @@ option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
 ]
-# Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
-prompt = '^›(?!\s*\d+\.)'
-prompt_last_lines = 4
+# Its composer ("› " and what is typed, not a "› 1." choice). Anchored to the bottom footer so a wrapped
+# status bar or multi-line draft stays detected without matching earlier scrollback prompts above a dialog.
+prompt = '^›(?![ \t]*\d+\.)[^\n]*(?=(?:\n(?!›|[ \t]*[›>][ \t]*\d+\.)(?!(?:[ \t]*|[ \t]*[^\n]*[·|][ \t]*)(?i:(?:press[ \t]+)?enter[ \t]+(?:to[ \t]+)?(?:confirm|continue|select|submit)))[^\n]*){0,8}\Z)'
+prompt_last_lines = 16
 
 [layout]
 # Its composer opens with "›" ("»" at one effort level; "!" is its shell mode, where a message would run as a command)
