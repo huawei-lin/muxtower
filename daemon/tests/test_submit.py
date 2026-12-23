@@ -520,3 +520,13 @@ def test_agy_submit_box_ignores_earlier_scrollback_prompt(app: FastAPI) -> None:
         )
         is None
     )
+
+
+def test_is_faint_allows_trailing_spaces_after_sgr_reset() -> None:
+    from muxtower.runtimes.faint import is_faint
+
+    assert is_faint("\x1b[2mAsk Codex to do anything\x1b[0m          ")
+    assert is_faint("\x1b[7mA\x1b[0;2msk Codex\x1b[0m   ")
+    assert not is_faint("\x1b[2mAsk\x1b[0m typed")
+    assert not is_faint("\x1b[0m      ")
+    assert not is_faint("\x1b[7mA\x1b[0m   ")
