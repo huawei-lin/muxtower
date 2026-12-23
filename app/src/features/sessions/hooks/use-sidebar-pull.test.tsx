@@ -61,6 +61,22 @@ describe('where a swipe right may pull the sidebar', () => {
   })
 })
 
+describe('the browser’s own scroll, under a swipe', () => {
+  const touchMove = (el: Element, x: number, y: number) => fireEvent.touchMove(el, { touches: [{ clientX: x, clientY: y }] })
+
+  it('is held from the very move that tells the swipe: let through, it flings and swallows the next tap', () => {
+    pullSpy()
+    const { getByTestId } = render(<List />)
+    const row = getByTestId('row')
+    fireEvent.touchStart(row, { touches: [{ clientX: 60, clientY: 100 }] })
+    expect(touchMove(row, 85, 101)).toBe(false) // prevented
+    expect(touchMove(row, 110, 102)).toBe(false)
+    fireEvent.touchEnd(row, { changedTouches: [{ clientX: 110, clientY: 102 }] })
+    fireEvent.touchStart(row, { touches: [{ clientX: 60, clientY: 100 }] })
+    expect(touchMove(row, 62, 130)).toBe(true) // a scroll is the browser's
+  })
+})
+
 describe('on a phone, from the list’s drawer', () => {
   it('a swipe right pulls the sidebar over it (its own pull), not the list’s drawer', () => {
     const list = pullSpy()

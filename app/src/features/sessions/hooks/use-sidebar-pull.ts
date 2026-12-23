@@ -71,14 +71,17 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
     // (`startsPullBeside`) has its events go to what it began on.
     const doc = root.ownerDocument
     doc.addEventListener('touchstart', down, { passive: true })
-    doc.addEventListener('touchmove', move, { passive: true })
+    // Capturing: before `holdScroll` on the list, which then holds from the very move that tells the swipe. Let
+    // through, that move starts the browser's own scroll; flicked, it flings, and the next tap only stops the
+    // fling: no click comes of it for about half a second.
+    doc.addEventListener('touchmove', move, { passive: true, capture: true })
     doc.addEventListener('touchend', up)
     doc.addEventListener('touchcancel', up)
     const release = holdScroll(root, () => g?.axis === 'x')
     return () => {
       release()
       doc.removeEventListener('touchstart', down)
-      doc.removeEventListener('touchmove', move)
+      doc.removeEventListener('touchmove', move, { capture: true })
       doc.removeEventListener('touchend', up)
       doc.removeEventListener('touchcancel', up)
     }
