@@ -93,7 +93,7 @@ needs_answer = []
 # with a task tray under a rule of its own. A dialog under it means no box: an Enter pressed again for a
 # message still shown there would answer the dialog. No `hook_events`: PreInvocation comes before every model
 # call of a turn, so it does not say a queued message went in.
-box = '^─{8,}[^\n]*\n>[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,}[^\n]*\n>)(?![^\n]*↑/↓(?![^\n]*tab Complete))(?![ \t]*(?:Do you trust|Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 |Question \d|Antigravity CLI[ \t]+quota))[^\n]*){0,10}\Z'
+box = '^─{8,}[^\n]*\n>[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?!\n>(?:[^\n]*\n){1,10}─{8,})(?:\n(?!─{8,}[^\n]*\n>)(?![^\n]*↑/↓(?![^\n]*tab Complete))(?![ \t]*(?:Do you trust|Requesting permission|Accept this file edit\?|Allow (?:calling|creation|access|sandbox|administrator)|Run this command\?|Grant requested permission\?|Do you want to proceed\?|🔓 |Question \d|Antigravity CLI[ \t]+quota))[^\n]*){0,10}\Z'
 image = '\[Image(?: #\d+)?\]|\(attached media\)'
 # Empty box renders a bright-black (SGR 90) mode hint after "> ", or dim ghost text (SGR 2).
 # A long paste shows as a token: one line by its characters, many by their number (one more than the new lines, the
