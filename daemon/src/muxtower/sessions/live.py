@@ -288,6 +288,8 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState, now: float) 
     return False
 
 
+# A hook's "working" this fresh outlasts a screen still showing an earlier stopped turn (the redraw lags).
+STOPPED_TURN_GRACE_SECONDS = 2.0
 # How long a hook's prompt stands with neither the input box nor a known dialog on screen, for a runtime whose
 # busy_stale_hidden is 0 ("always" for a hook's busy, never for a prompt).
 HOOK_PROMPT_HIDDEN_SECONDS = 600.0
@@ -389,6 +391,16 @@ def merge(
         pending = _enrich_async_pending(screen.classification, options, async_questions)
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
 
+    if (
+        screen is not None
+        and screen.classification.ends_turn
+        and hook is not None
+        and hook.state == AgentState.BUSY
+        and now - hook.at > STOPPED_TURN_GRACE_SECONDS
+        and not (has_background_tasks and (hook.background or background_keeps_busy))
+    ):
+        # The screen says the owner stopped the turn and no hook will. As a stale "working": no finished turn.
+        return Effective(screen_state, StateSource.STALE_HOOK, rule, None)
     if (
         screen is not None
         and rule is not None

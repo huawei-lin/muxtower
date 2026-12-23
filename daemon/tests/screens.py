@@ -1369,6 +1369,33 @@ WATCH_EVENT_WRAPPED = textwrap.fill(
 )[2:]
 
 
+# Antigravity 1.6.3, a turn stopped with Escape (no hook is sent): as captured in a throwaway pane, text made up.
+AGY_STOPPED_TURN = """\
+> please write a story
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?"""
+AGY_STATUS = "                                        plan · Some Model · low"
+AGY_INTERRUPTED = f"{AGY_STOPPED_TURN}\n{RULE}\n>\n{RULE}\n? for shortcuts{AGY_STATUS}"
+# Anything in the box takes the "? for shortcuts" hint away.
+AGY_INTERRUPTED_DRAFT = f"{AGY_STOPPED_TURN}\n{RULE}\n> a draft\n{RULE}\n{AGY_STATUS}"
+# Escape twice more opens the rewind menu under the box.
+AGY_REWIND = f"""\
+{AGY_STOPPED_TURN}
+{RULE}
+>
+{RULE}
+Rewind Conversation (chat only)
+Workspace and artifact files are left untouched.
+
+  please write a story
+    (just now)
+
+> (current)
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Cancel
+
+{AGY_STATUS}"""
+
 # Claude Code 2.1.353 asking several questions at once (AskUserQuestion), as captured live in a throwaway pane (text
 # made up): a row of tabs under the top rule (no ☐/✔ before Submit), the question, numbered choices each with its
 # description on the lines under it, "Type something else", and a footer whose hints it drops as the pane narrows.

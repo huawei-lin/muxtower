@@ -12,7 +12,7 @@ import time
 import tomllib
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
@@ -677,6 +677,11 @@ class RuntimeConfig(BaseModel):
         hidden = self.busy_stale_hidden_seconds
         return self.busy_stale_seconds if hidden is None else hidden
 
+    # The screen itself saying the last turn was stopped, though no hook will (Antigravity sends none on Escape):
+    # searched in what is above the input box when the screen shows no work and no dialog. It ends a "working" the
+    # hooks still hold, whatever is typed in the box since.
+    stopped_turn: Annotated[str | None, SHIPPED] = None
+
     # A message sent while one of its dialogs shows waits until it closes (typed in, it would answer it).
     hold_dialog_input: Annotated[StrictBool, SHIPPED] = True
     # Its own command that retitles the conversation (Claude Code: `/rename <name>`): typed in, idle, when
@@ -860,6 +865,8 @@ class Classification:
     # The input box shows at the bottom (True), does not (False), or the runtime names none (None): what tells the
     # merge with hooks that a prompt they reported is over (`sessions/live.py`).
     box_shown: bool | None = None
+    # The turn was stopped and no hook says so (`stopped_turn`): the screen's word ends the hooks' "working".
+    ends_turn: bool = False
 
     # Matched an approvable rule shown above the still-visible input box (e.g. a queued async question banner
     # while the agent keeps working): the composer remains focused, and active-work hooks do not clear it.
@@ -1000,6 +1007,7 @@ class Runtime:
         self.prompt = maybe("prompt", config.prompt, MULTILINE)
         self.has_dialogs = self.prompt is not None or any(r.state in APPROVABLE_STATES for r, _ in self.rules)
         self.panel_rule = maybe("panel_rule", config.panel_rule)
+        self.stopped_turn = maybe("stopped_turn", config.stopped_turn, MULTILINE)
         self.prefer = {state: each(f"approve.prefer.{state}", ps) for state, ps in config.approve.prefer.items()}
         self.default = each("approve.default", config.approve.default)
         said = config.suggestion
@@ -1234,7 +1242,7 @@ class Runtime:
                 detail = None
                 if rule.state == AgentState.ERROR and rule.name in self.details:  # what the error says, its own way
                     detail = self.context_of(found.group().splitlines(), self.details[rule.name])[1]
-                return Classification(
+                outcome = Classification(
                     rule.state,
                     rule.name,
                     menu,
@@ -1244,9 +1252,24 @@ class Runtime:
                     box_missing=missing,
                     resets_at=resets_at,
                 )
+                return self._stopped(outcome, above if isinstance(box, int) else None)
         if self.interaction_at >= len(self.rules) and (live := self._interaction(screen, framed_dialog, missing)):
             return live
-        return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
+        found_none = Classification(self.config.default_state, None, None, slowest, box_missing=missing)
+        return self._stopped(found_none, above if isinstance(box, int) else None)
+
+    def _stopped(self, found: Classification, above: list[str] | None) -> Classification:
+        """`found`, or idle with `ends_turn` when the last thing above the box says the turn was stopped. Only over a
+        screen that reads idle or as nothing: a busy hint, an error or a dialog stands."""
+        if (
+            self.stopped_turn is None
+            or above is None
+            or found.kind is not None
+            or found.state not in (AgentState.IDLE, AgentState.UNKNOWN)
+            or not self.stopped_turn.search("\n".join(above))
+        ):
+            return found
+        return replace(found, state=AgentState.IDLE, rule=found.rule or "stopped-turn", ends_turn=True)
 
     def _interaction(self, screen: str, dialog: list[str] | None, missing: bool) -> Classification | None:
         """A live interaction area where a dialog can be (`[interaction]`), tried after every rule that asks

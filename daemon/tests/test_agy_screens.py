@@ -511,3 +511,59 @@ def test_prompt_ready_and_quota_1_6_screens_with_earlier_scrollback(runtime: Run
     assert (cls_banner.state, cls_banner.rule) == (AgentState.ERROR, "quota-banner")
     assert cls_banner.detail == "You've reached your Google AI Ultra quota limit. Resets 9:05 PM."
     assert cls_banner.resets_at is not None and cls_banner.resets_at.hour == 21 and cls_banner.resets_at.minute == 5
+
+
+# --- a turn stopped with Escape: Antigravity sends no hook, so the screen alone says it ended ---------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        screens.AGY_INTERRUPTED,
+        screens.AGY_INTERRUPTED_DRAFT,
+        screens.AGY_INTERRUPTED_DRAFT.replace("> a draft", "> a draft\nof two lines"),
+        screens.AGY_INTERRUPTED_DRAFT.replace("Antigravity CLI do", "Antigravity\n     CLI do"),
+        screens.AGY_INTERRUPTED_DRAFT.replace("do instead?", "do inste"),  # a narrow pane cuts it short
+    ],
+)
+def test_an_interrupted_turn_is_idle_with_anything_in_the_box(runtime: Runtime, text: str) -> None:
+    assert runtime.classify(text).state == AgentState.IDLE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A new turn under the stopped one.
+        screens.AGY_INTERRUPTED_DRAFT.replace(
+            "do instead?", f"do instead?\n{screens.RULE}\n> go on\n⣯  Generating..."
+        ).replace(screens.AGY_STATUS, "esc to cancel" + screens.AGY_STATUS),
+        # Still working, with a draft typed over it: the hint under the box wins.
+        screens.AGY_INTERRUPTED_DRAFT.replace(screens.AGY_STATUS, "esc to cancel" + screens.AGY_STATUS),
+    ],
+)
+def test_an_earlier_interrupted_turn_does_not_hide_work(runtime: Runtime, text: str) -> None:
+    assert runtime.classify(text).state == AgentState.BUSY
+
+
+def test_quoted_interrupted_words_are_not_a_stopped_turn(runtime: Runtime) -> None:
+    text = screens.AGY_INTERRUPTED_DRAFT.replace("do instead?", "do instead?\n  is what the footer printed.")
+    assert not runtime.classify(text).ends_turn
+
+
+@pytest.mark.parametrize("keys", ["enter Select  esc Cancel", "enter Select  es"])  # a narrow pane cuts it short
+def test_the_rewind_menu_is_a_dialog_without_choices_to_press(runtime: Runtime, keys: str) -> None:
+    found = runtime.classify(screens.AGY_REWIND.replace("enter Select  esc Cancel", keys))
+    assert (found.state, found.rule, found.kind) == (AgentState.NEEDS_ANSWER, "rewind-menu", "dialog")
+    assert found.detail == "Rewind Conversation (chat only)"
+    assert found.menu is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        screens.AGY_REWIND + f"\n{screens.RULE}\n>\n{screens.RULE}\n? for shortcuts",
+        "> explain\n" + "Rewind Conversation\n",
+    ],
+)
+def test_a_closed_or_quoted_rewind_menu_is_no_dialog(runtime: Runtime, text: str) -> None:
+    assert runtime.classify(text).rule != "rewind-menu"

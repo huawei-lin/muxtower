@@ -1085,3 +1085,37 @@ def test_antigravity_approval_detected_with_user_history_in_real_tmux(tmp_path: 
         assert "APPROVED:" in pane_text and "\\x1b[B" in pane_text
     finally:
         _drop(socket)
+
+
+def test_antigravity_stopped_turn_screens_survive_a_real_pane(tmp_path: Path) -> None:
+    """What Escape leaves on screen, drawn in a real pane and captured back: a stopped turn (also with a draft in
+    the box) reads as ended, and the rewind menu as a dialog."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.models import AgentState
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.terminal.ports import PaneRef
+    from tests import screens
+
+    runtime = load_runtimes(None)["antigravity"]
+    cases = {
+        "interrupted": (screens.AGY_INTERRUPTED, AgentState.IDLE, True),
+        "draft": (screens.AGY_INTERRUPTED_DRAFT, AgentState.IDLE, True),
+        "rewind": (screens.AGY_REWIND, AgentState.NEEDS_ANSWER, False),
+    }
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        for name, (text, state, ends_turn) in cases.items():
+            shown = tmp_path / f"{name}.txt"
+            shown.write_text(text)
+            argv = ["sh", "-c", f"cat {shown}; exec sleep 30"]
+            made = tmux.new_session(socket, name, str(tmp_path), argv, {"LANG": "C.UTF-8"}, 100, 40)
+            pane = PaneRef(socket=socket, pane_id=made.pane_id)
+            deadline = time.monotonic() + 5
+            while "Some Model" not in (captured := tmux.capture(pane) or ""):
+                assert time.monotonic() < deadline, f"{name} was never drawn"
+                time.sleep(0.1)
+            found = runtime.classify(captured)
+            assert (found.state, found.ends_turn) == (state, ends_turn), name
+    finally:
+        _drop(socket)

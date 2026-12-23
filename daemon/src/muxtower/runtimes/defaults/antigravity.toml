@@ -36,6 +36,9 @@ default_effort = "high"
 auto_approve_states = ["needs_permission"]
 busy_stale_seconds = 20
 busy_stale_hidden_seconds = 600
+# Escape sends no hook: without this the hooks' "working" stands until busy_stale_seconds. A narrow pane cuts
+# the line short, so only its opening words are asked for.
+stopped_turn = '(?m)^[ \t]*⎿[ \t]+Interrupted[ \t]+·[^\n]*(?:\n[ \t]{5,}[^\n]*)?(?:\n(?:[ \t]*|─{8,}[^\n]*))*\Z'
 
 # The box may have a task strip, completions or quota dialog below it. Also guard a wrapped draft whose
 # bottom border has yet to redraw, while never letting a horizontal rule above an older user prompt
@@ -208,6 +211,15 @@ pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reach
 detail = ['(?m)^(Quota limit reached[^\n]*)$']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
+# Escape twice on an idle composer (e.g. pressed again to be sure a turn stopped) opens this under the box.
+[[rules]]
+name = "rewind-menu"
+state = "needs_answer"
+kind = "dialog"
+below_prompt = true
+pattern = '(?m)^─{8,}\nRewind Conversation[^\n]*\n(?:[^\n]*\n)+?Keyboard: ↑/↓ Navigate[^\n]*(?:\n\n? *\S[^\n]*)?\Z'
+detail = ['(?m)^(Rewind Conversation[^\n]*)$']
 
 # The turn ended on the quota banner (the dialog closed, or not yet drawn): the last thing above the box.
 # A prompt typed after it (">") is a new turn.

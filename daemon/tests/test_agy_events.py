@@ -146,3 +146,57 @@ def test_http_hooks_deduplicate_persisted_transcript_hints(
     lines = events_file.read_text().splitlines()
     assert len(lines) == 2
     assert json.loads(lines[1])["conversationId"] == cid2
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        (screens.AGY_INTERRUPTED, AgentState.IDLE),
+        (screens.AGY_INTERRUPTED_DRAFT, AgentState.IDLE),
+        (screens.AGY_REWIND, AgentState.NEEDS_ANSWER),
+    ],
+)
+def test_escape_without_a_hook_does_not_stay_busy(
+    app: FastAPI,
+    client: TestClient,
+    tmp_path: Path,
+    tmux: FakeTmux,
+    monkeypatch: pytest.MonkeyPatch,
+    screen: str,
+    state: AgentState,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    agy_install.configure("hook", False, tmp_path / "state")
+    sessions = app.state.sessions
+    sid = sessions.create(CreateSession(runtime="antigravity", cwd=str(tmp_path))).id
+    pane = tmux.pane(sessions.record(sid).pane)
+    headers = {"X-Muxtower-Session": sid, "Authorization": "Bearer " + pane.env[HOOK_TOKEN_ENV]}
+    pane.screen = screens.AGY_BUSY
+    app.state.monitor.tick()
+    body = {"hookEventName": "PreInvocation"}
+    assert client.post(agy_bridge.HOOK_PATH, json=body, headers=headers).status_code == 200
+    assert sessions.get(sid).state == AgentState.BUSY
+    pane.screen = screen  # Escape: the hooks say nothing more
+    app.state.monitor.tick()
+    live = sessions.live_of(sid)
+    assert live.hook is not None
+    live.hook.at -= 5  # past the redraw lag, well inside busy_stale_seconds
+    app.state.monitor.tick()
+    assert sessions.get(sid).state == state
+
+
+def test_a_stopped_turn_still_drawn_does_not_hide_the_next_one(
+    app: FastAPI, client: TestClient, tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    agy_install.configure("hook", False, tmp_path / "state")
+    sessions = app.state.sessions
+    sid = sessions.create(CreateSession(runtime="antigravity", cwd=str(tmp_path))).id
+    pane = tmux.pane(sessions.record(sid).pane)
+    headers = {"X-Muxtower-Session": sid, "Authorization": "Bearer " + pane.env[HOOK_TOKEN_ENV]}
+    pane.screen = screens.AGY_INTERRUPTED  # not yet redrawn when the next turn's hook comes
+    app.state.monitor.tick()
+    body = {"hookEventName": "PreInvocation"}
+    assert client.post(agy_bridge.HOOK_PATH, json=body, headers=headers).status_code == 200
+    app.state.monitor.tick()
+    assert sessions.get(sid).state == AgentState.BUSY
