@@ -473,3 +473,44 @@ def test_agy_placeholder_vs_typed_and_swallowed_enter_retry(
     pane.screen = agy_box("")
     after(app, clock, 2.5)
     assert unsent(client, auth, sid) is None
+
+
+def test_agy_submit_box_ignores_earlier_scrollback_prompt(app: FastAPI) -> None:
+    """An earlier user prompt (`─{8,}\\n> ...`) followed by a reply without a full-width rule must never
+    be mistaken for a draft typed inside the active input box at the bottom."""
+    agy = app.state.sessions.runtimes["antigravity"]
+    earlier = (
+        f"{RULE}\n"
+        "> 你可以查到 micro center 这个显卡的价格吗\n\n"
+        "○ Thought for 6.8s\n"
+        "  查到了：\n"
+        "  ──────\n"
+        "   SKU │ Price\n"
+        "  ─────┼──────\n"
+        "   900399 │ $13,499.99\n\n"
+    )
+    # Empty bottom box -> must report "" (not the earlier prompt + reply!).
+    assert agy.typed_text(f"{earlier}{RULE}\n> \n{RULE}\n? for shortcuts\n") == ""
+    # Wrapped multi-line draft in the bottom box -> must extract ONLY the bottom draft.
+    assert (
+        agy.typed_text(f"{earlier}{RULE}\n> 这两个有什么区别\n  继续说明\n{RULE}\n? for shortcuts\n")
+        == "这两个有什么区别\n  继续说明"
+    )
+    # Empty bottom box with a task tray below it -> must still report "".
+    assert (
+        agy.typed_text(f"{earlier}{RULE}\n> \n{RULE}\n  ● [12:34:56] pytest running\n{RULE}\n? for shortcuts\n") == ""
+    )
+    # Completions below the bottom box -> must still extract the bottom box's `/model`.
+    assert (
+        agy.typed_text(
+            f"{earlier}{RULE}\n> /mo\n{RULE}\n> /model  Switch model\n  ↑/↓ Navigate · enter Select · tab Complete\n"
+        )
+        == "/mo"
+    )
+    # Active approval dialog below the bottom box -> must report None (no submittable box).
+    assert (
+        agy.typed_text(
+            f"{earlier}{RULE}\n> \n{RULE}\n  Run this command?\n  > 1. Yes\n    2. No\n  ↑/↓ Navigate · enter Select\n"
+        )
+        is None
+    )
