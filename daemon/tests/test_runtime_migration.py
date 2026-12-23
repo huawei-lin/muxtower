@@ -99,7 +99,7 @@ def _sub(old: str, new: str) -> Callable[[str], str]:
 
 
 STALE = {
-    "D1": _sub("prompt_last_lines = 16\n", ""),
+    "D1": _sub("prompt_last_lines = 1000\n", ""),
     "D2": _drop_rule("question"),
     "D3": _sub('auto_approve_states = ["needs_permission"]', "auto_approve_states = []"),
     "D4": _sub('name = "rate-limit-model"', 'name = "rate-limit-old"'),

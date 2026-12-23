@@ -1119,3 +1119,39 @@ def test_antigravity_stopped_turn_screens_survive_a_real_pane(tmp_path: Path) ->
             assert (found.state, found.ends_turn) == (state, ends_turn), name
     finally:
         _drop(socket)
+
+
+def test_codex_drafts_and_approvals_are_told_apart_in_a_real_pane(tmp_path: Path) -> None:
+    """A draft quoting Codex's own approval is never one, a real approval under the owner's message is: both as a
+    real pane gives them back."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.models import AgentState
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.terminal.ports import PaneRef
+    from tests import screens
+
+    runtime = load_runtimes(None)["codex"]
+    cases = {
+        "draft": (screens.CODEX_FRAMED_DRAFT, AgentState.IDLE, 0),
+        "numbered": (screens.CODEX_FRAMED_DRAFT.replace("› Review", "› 1. Review"), AgentState.IDLE, 0),
+        "scrolled": (screens.CODEX_FRAMED_SCROLLED_DRAFT, AgentState.IDLE, 0),
+        "approval": (screens.CODEX_COMMAND_UNDER_MESSAGE, AgentState.NEEDS_PERMISSION, 3),
+    }
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        for name, (text, state, choices) in cases.items():
+            shown = tmp_path / f"{name}.txt"
+            shown.write_text(text + "drawn")
+            argv = ["sh", "-c", f"cat {shown}; printf '\\r\\033[K'; touch {shown}.done; exec sleep 30"]
+            made = tmux.new_session(socket, name, str(tmp_path), argv, {"LANG": "C.UTF-8"}, 60, 40)
+            pane = PaneRef(socket=socket, pane_id=made.pane_id)
+            deadline = time.monotonic() + 5
+            while not Path(f"{shown}.done").exists() or "›" not in (captured := tmux.capture(pane) or ""):
+                assert time.monotonic() < deadline, f"{name} was never drawn"
+                time.sleep(0.1)
+            found = runtime.classify(captured)
+            assert (found.state, len(found.options), found.box_shown) == (state, choices, not choices), name
+            assert bool(runtime.parse_menu(captured)) == bool(choices), name
+    finally:
+        _drop(socket)

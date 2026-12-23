@@ -780,6 +780,9 @@ class RuntimeConfig(BaseModel):
     sleep_empty_box: Annotated[str | None, SHIPPED] = None  # a visibly empty editor for runtimes without submit rules
     prompt: str | None = None
     prompt_last_lines: int = Field(default=12, ge=1)
+    # Says that a draft is on the screen where `prompt` does not make the box out: searched in the whole screen, and
+    # then nothing in the draft is read as a dialog. None: `prompt` itself is looked for there.
+    prompt_start: str | None = None
     panel_rule: str | None = None  # a line that frames the box and a panel above it, e.g. '^─{8,}\s*$'
     panel_lines: int = Field(default=25, ge=1)  # the tallest such panel
     menu: Annotated[MenuConfig, MERGE_TABLE] = Field(default_factory=MenuConfig)
@@ -1005,6 +1008,7 @@ class Runtime:
         }
         self.sleep_empty_box = maybe("sleep_empty_box", config.sleep_empty_box, MULTILINE)
         self.prompt = maybe("prompt", config.prompt, MULTILINE)
+        self.prompt_start = maybe("prompt_start", config.prompt_start, MULTILINE) or self.prompt
         self.has_dialogs = self.prompt is not None or any(r.state in APPROVABLE_STATES for r, _ in self.rules)
         self.panel_rule = maybe("panel_rule", config.panel_rule)
         self.stopped_turn = maybe("stopped_turn", config.stopped_turn, MULTILINE)
@@ -1109,11 +1113,11 @@ class Runtime:
             return lines
         if self._submit_match(lines) is not None:  # includes timeout
             return None
-        if self.prompt is None:
+        if self.prompt_start is None:
             return lines
         # A quoted cursor can break the submit grammar, or the opener can be above
         # its window. Look for prompt evidence throughout the visible capture.
-        prompt = self.prompt.search("\n".join(lines))
+        prompt = self.prompt_start.search("\n".join(lines))
         if prompt is None:
             return lines
         if prompt is TIMED_OUT:
@@ -1134,7 +1138,7 @@ class Runtime:
             if lines[i - 1].strip() or lines[i + 1].strip() or not any(c.isalnum() for c in line):
                 continue
             tail = lines[i + 2 :]
-            return tail if self.prompt.search("\n".join(tail)) is None else None
+            return tail if self.prompt_start.search("\n".join(tail)) is None else None
         return None
 
     def _panel_top(self, lines: list[str], box: int | None | Unfinished) -> int | None:

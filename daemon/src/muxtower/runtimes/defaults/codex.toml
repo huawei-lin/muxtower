@@ -71,10 +71,16 @@ models_command = ["app-server"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 effort_options = ["model_reasoning_effort"]
 default_effort = "high"
-# Its composer ("› " and what is typed, not a "› 1." choice). Anchored to the bottom footer so a wrapped
-# status bar or multi-line draft stays detected without matching earlier scrollback prompts above a dialog.
-prompt = '^›(?![ \t]*\d+\.)[^\n]*(?=(?:\n(?!›|[ \t]*[›>][ \t]*\d+\.)(?!(?:[ \t]*|[ \t]*[^\n]*[·|][ \t]*)(?i:(?:press[ \t]+)?enter[ \t]+(?:to[ \t]+)?(?:confirm|continue|select|submit)))[^\n]*){0,8}\Z)'
-prompt_last_lines = 16
+# Its composer: "› " at the line's start and what is typed, its other lines indented. Codex 0.179 frames it with two
+# rules (seen there: a dialog has none, and nothing else puts a "›" right under a rule), so whatever the draft says
+# is the draft's, a quoted dialog or a first line "1. …" too. Without the frame (older ones): not a "› 1." choice,
+# and only the draft, its status bar and blank lines follow, none a choice or a dialog's footer.
+prompt = '(?<=─\n)^›[^\n]*(?:\n(?:[ \t][^\n]*)?)*\n─{8,}[ \t]*(?:\n(?:[ \t][^\n]*)?)*\Z|^›(?![ \t]*\d+\.)[^\n]*(?=(?:\n(?![ \t]*[›>][ \t]*\d+\.)(?!(?:[ \t]*|[ \t]*[^\n]*[·|][ \t]*)(?i:(?:press[ \t]+)?enter[ \t]+(?:to[ \t]+)?(?:confirm|continue|select|submit)))(?:[ \t][^\n]*|─{4,}[ \t]*)?){0,8}\Z)'
+prompt_last_lines = 1000
+# A draft that is up although the composer is not made out (an older Codex, a dialog quoted in the draft): a "›" with
+# no choice at a line's start below it, where a live dialog's cursor is and a draft's lines never are, and no
+# question's own footer as the screen's last line.
+prompt_start = '^›(?![ \t]*\d+\.)(?![\s\S]*\n[›>][ \t]*\d+\.)(?![\s\S]*(?i:enter[ \t]+(?:to[ \t]+)?submit[ \t]+answer)[^\n]*\s*\Z)'
 
 [[rules]]
 # Codex asks at startup to trust hooks it does not know yet; muxtower trusts its own, so this means a
@@ -109,31 +115,33 @@ deny = [{ key = "C-c" }]
 hold_input = true
 
 [[rules]]
+# This and the other permissions: not with a plan's or a question's own words further down. Those are the dialog
+# then, and these words a past message's, which would approve the plan as if it were a command.
 name = "command-approval"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?(?![\s\S]*\n[ \t]*(?:Implement\s+this\s+plan\?|Question\s+\d+/\d+))'
 
 [[rules]]
 name = "edit-approval"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?(?![\s\S]*\n[ \t]*(?:Implement\s+this\s+plan\?|Question\s+\d+/\d+))'
 
 [[rules]]
 # Extra permissions for a turn or the session (a sandbox widening the agent asks for).
 name = "permissions-approval"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?'
+pattern = '(?m)^[ \t]*Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?(?![\s\S]*\n[ \t]*(?:Implement\s+this\s+plan\?|Question\s+\d+/\d+))'
 
 [[rules]]
 # A tool of an MCP server or an app, run only after the owner allows it.
 name = "tool-approval"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*Approve\s+app\s+tool\s+call\?'
+pattern = '(?m)^[ \t]*Approve\s+app\s+tool\s+call\?(?![\s\S]*\n[ \t]*(?:Implement\s+this\s+plan\?|Question\s+\d+/\d+))'
 
 [[rules]]
 name = "network-approval"
 state = "needs_permission"
-pattern = '(?m)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access'
+pattern = '(?m)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access(?![\s\S]*\n[ \t]*(?:Implement\s+this\s+plan\?|Question\s+\d+/\d+))'
 
 [[rules]]
 name = "question"

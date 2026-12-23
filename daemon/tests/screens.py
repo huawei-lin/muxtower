@@ -139,6 +139,68 @@ CODEX_QUOTED_CHOICES = """\
   default
 """
 
+# Captured from Codex 0.179.0 (paths and the first lines changed): its composer in its frame, the draft quoting a whole
+# dialog, and one taller than its box, scrolled ("↑"), in a pane too short for the status bar.
+CODEX_FRAMED_DRAFT = """\
+• Done.
+
+────────────────────────────────────────────────────────────
+› Review this example
+  Would you like to run the following command?
+
+  $ echo hi
+
+  › 1. Yes, proceed (y)
+    2. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+────────────────────────────────────────────────────────────
+  gpt-5.5 default · ~/projects/web
+                                  ⚠ 2 warnings · f2 to view
+"""
+
+CODEX_FRAMED_SCROLLED_DRAFT = """\
+────────────────────────────────────────────────────────────
+› 14. item                                                 ↑
+  15. item
+  Would you like to run the following command?
+
+  $ echo hi
+
+  › 1. Yes, proceed (y)
+    2. No, and tell Codex what to do differently (esc)
+────────────────────────────────────────────────────────────
+"""
+
+# Its approval, captured the same way: no frame, and nothing at a line's start between the owner's message and it.
+CODEX_COMMAND_UNDER_MESSAGE = """\
+  >_ OpenAI Codex (v0.179.0)
+     ~/projects/web
+
+› please touch it
+
+
+    ▸ Running touch /etc/probe
+
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: probe
+
+  $ touch /etc/probe
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that
+     start with `touch /etc/probe` (p)
+  3. No, and tell Codex what to do differently
+     (esc)
+
+  Press enter to confirm or esc to cancel
+"""
+
 CODEX_IMAGE_DRAFT = """\
 ────────────────────────────────────────────────────────────
 › [Image #1] 请检查图表
