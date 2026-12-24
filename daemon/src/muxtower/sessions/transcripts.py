@@ -19,7 +19,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -41,7 +41,8 @@ logger = logging.getLogger("muxtower.transcripts")
 WARN_EVERY = 3600.0  # seconds: a transcript that stays unreadable is told of once an hour, not each read
 
 FIRST_ITEMS = 150
-POLL_SECONDS = 1.5
+POLL_SECONDS = 0.5  # how often the followed transcripts are looked at
+PATHS_SECONDS = 1.5  # how often the sessions are listed, to see which transcript each has now
 KINDS = {"user", "assistant"}
 
 
@@ -80,6 +81,8 @@ class _Followed:
     version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
     start: int = 0  # the byte its first line read is at: a seq counts the lines from there
+    # Items a request read (`conversation`, `earlier`) before the stream was told of them: `poll` takes them.
+    untold: dict[int, ConversationItem] = field(default_factory=dict)
     builder: TranscriptFormat = field(init=False)
 
     def __post_init__(self) -> None:
@@ -160,6 +163,7 @@ class Transcripts(TranscriptReads):
             if kind.public and not kind.public(followed.path):
                 followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
                 followed.builder = kind.builder()
+                followed.untold.clear()
                 return []
             st = kind.stat(followed.path)
             size = st.st_size
@@ -169,6 +173,7 @@ class Transcripts(TranscriptReads):
             if rewritten or size < followed.offset:  # rewritten: start over
                 followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
                 followed.builder = builder_for(followed.path, followed.key)
+                followed.untold.clear()
             if size == followed.offset:
                 return []
             if followed.offset == 0:
@@ -243,6 +248,23 @@ class Transcripts(TranscriptReads):
             followed.builder.byte_offset = followed.base_bytes + followed.offset - len(chunk)
         return followed.builder.feed_lines(lines)
 
+    def _follow(self, session_id: str, path: str, key: str | None) -> _Followed:
+        """The session's follower, read up to now for a request (under the lock). The one follower serves the
+        stream too, so what this read finds is kept for `poll` to tell; only the read that starts following tells
+        nothing, its caller being the first to look. A move to another transcript (/clear) is news as well."""
+        followed = self._followed.get(session_id)
+        if followed is not None and followed.path == path and followed.key == key:
+            items = self._read(followed)  # first: a rewritten file drops what was kept of the old one
+            followed.untold.update((item.seq, item) for item in items)
+            return followed
+        moved = followed is not None
+        followed = self._followed[session_id] = _Followed(path, key)
+        items = self._read(followed)
+        if moved:
+            self._suppressing.pop(session_id, None)
+            followed.untold = {item.seq: item for item in items[-FIRST_ITEMS:]}
+        return followed
+
     def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:
         """`key`: the transcript's format, as its session's runtime names it (`transcript_formats.py`)."""
         kind = kind_of(key, path)
@@ -252,10 +274,7 @@ class Transcripts(TranscriptReads):
             return Conversation(session_id=session_id, items=items, latest_seq=stored.latest_seq,
                                 thread=kind.agent_id(path), numbering="stored")  # fmt: skip
         with self._lock:
-            followed = self._followed.get(session_id)
-            if followed is None or followed.path != path or followed.key != key:
-                followed = self._followed[session_id] = _Followed(path, key)
-            self._read(followed)
+            followed = self._follow(session_id, path, key)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
             numbering = f"from-{followed.start}" if followed.start else None
@@ -272,11 +291,7 @@ class Transcripts(TranscriptReads):
             return Conversation(session_id=session_id, items=items, latest_seq=0,
                                 thread=kind.agent_id(path), numbering="stored")  # fmt: skip
         with self._lock:
-            followed = self._followed.get(session_id)
-            if followed is None or followed.path != path or followed.key != key:
-                followed = self._followed[session_id] = _Followed(path, key)
-            self._read(followed)
-            start = followed.start
+            start = self._follow(session_id, path, key).start
         hidden = (kind.public and not kind.public(path)) or (kind.parent and kind.parent(path) is not None)
         try:
             items = [] if hidden else read_before(kind, path, start, before, limit)
@@ -285,14 +300,17 @@ class Transcripts(TranscriptReads):
         return Conversation(session_id=session_id, items=items, latest_seq=0, thread=thread_of(path),
                             numbering=f"from-{start}" if start else None)  # fmt: skip
 
-    def poll(self, paths: dict[str, str]) -> dict[str, list[ConversationItem]]:
+    def poll(self, paths: dict[str, str], ids: Collection[str] | None = None) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops
-        following sessions that are gone. One that moved to another transcript (Claude Code's /clear, /compact, a
+        following sessions that are gone. `ids`: those followed when `paths` was asked for, the only ones it can
+        say are gone. One that moved to another transcript (Claude Code's /clear, /compact, a
         resume) is followed there, from its start: its items, with seqs of their own (a line's), are the whole
         conversation now, and the app, given items older than the newest it shows, reads it again in place of all."""
         news: dict[str, list[ConversationItem]] = {}
         with self._lock:
             for session_id in list(self._followed):
+                if ids is not None and session_id not in ids:
+                    continue
                 followed, path = self._followed[session_id], paths.get(session_id)
                 if path is None:
                     del self._followed[session_id]
@@ -302,15 +320,32 @@ class Transcripts(TranscriptReads):
                 if moved:
                     followed = self._followed[session_id] = _Followed(path, followed.key)
                     self._suppressing.pop(session_id, None)
-                if items := self._read(followed):  # the first read of another: its latest, as a first read is
-                    news[session_id] = items[-FIRST_ITEMS:] if moved else items
+                items = self._read(followed)
+                if moved:  # the first read of another: its latest, as a first read is
+                    items = items[-FIRST_ITEMS:]
+                if followed.untold:  # read for a request since the last poll; a newer read of an item wins
+                    owed, followed.untold = followed.untold, {}
+                    owed.update((item.seq, item) for item in items)
+                    items = [owed[seq] for seq in sorted(owed)]
+                if items:
+                    news[session_id] = items
         return news
 
     async def run_loop(self, bus: EventBus, paths: Callable[[], dict[str, str]]) -> None:
+        known: dict[str, str] = {}
+        asked = float("-inf")
         while True:
             try:
-                now = paths()
-                for session_id, items in (await asyncio.to_thread(self.poll, now)).items():
+                following = {session_id: f.path for session_id, f in list(self._followed.items())}
+                now = time.monotonic()
+                # Listing the sessions costs more than looking at their files: asked again when due, or at once
+                # when a follower is not where the last answer had it.
+                if following and (
+                    now - asked >= PATHS_SECONDS or any(known.get(s) != path for s, path in following.items())
+                ):
+                    known, asked = paths(), now
+                news = await asyncio.to_thread(self.poll, known, following) if following else {}
+                for session_id, items in news.items():
                     active = self.segments.active(session_id) if self.segments is not None else None
                     if active is not None and active.segment_index > 0:
                         mapped, suppressing = map_live_news(
@@ -322,7 +357,7 @@ class Transcripts(TranscriptReads):
                                 f"conversation:{session_id}", ConversationNews(mapped, stitched_thread(session_id))
                             )
                     else:
-                        bus.publish(f"conversation:{session_id}", ConversationNews(items, thread_of(now[session_id])))
+                        bus.publish(f"conversation:{session_id}", ConversationNews(items, thread_of(known[session_id])))
             except Exception:
                 logger.exception("transcript poll failed")
             await asyncio.sleep(POLL_SECONDS)

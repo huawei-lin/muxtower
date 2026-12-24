@@ -1,3 +1,4 @@
+import asyncio
 import dataclasses
 import json
 import os
@@ -8,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.infra.bus import EventBus
 from muxtower.sessions.claude_processes import ClaudeProcesses
 from muxtower.sessions.transcripts import FIRST_ITEMS, TAILS, ClaudeTranscript, Transcripts
 from tests import screens
@@ -311,3 +313,103 @@ def test_the_route_reads_what_is_before(
     assert [i["text"] for i in before] == ["one", "two"]
     assert client.get(url, headers=auth, params={"before": before[0]["seq"]}).json()["items"] == []
     assert client.get(url, params={"before": 100}).status_code == 401
+
+
+def texts(items: list[Any]) -> list[str]:
+    return [i.text for i in items]
+
+
+def append(path: Path, *lines: str) -> None:
+    with path.open("a") as f:
+        f.write("".join(lines))
+
+
+@pytest.mark.parametrize("read", ["latest", "newer", "earlier"])
+def test_a_read_by_someone_else_takes_nothing_from_the_stream(tmp_path: Path, read: str) -> None:
+    """Another device, a push, a teammate: each reads through the follower the stream is told from."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(line("user", "go"))
+    transcripts = Transcripts()
+    [first] = transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl").items
+    append(path, line("assistant", "done"))
+    if read == "earlier":
+        transcripts.earlier("s1", str(path), first.seq + 1, 100, "claude-jsonl")
+    else:
+        transcripts.conversation("s1", str(path), 0 if read == "latest" else first.seq, 1, "claude-jsonl")
+    append(path, line("assistant", "and more"))
+    transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
+    assert texts(transcripts.poll({"s1": str(path)})["s1"]) == ["done", "and more"]
+    assert transcripts.poll({"s1": str(path)}) == {}  # told once
+
+
+def test_a_tool_result_read_by_someone_else_still_reaches_the_stream(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    call = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "make"}}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}
+    path.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [call]}}) + "\n")
+    transcripts = Transcripts()
+    [before] = transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl").items
+    append(path, json.dumps({"type": "user", "message": {"role": "user", "content": [result]}}) + "\n")
+    [after] = transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl").items
+    assert after.seq == before.seq and after.status != before.status  # changed in place: nothing newer to notice
+    assert [i.status for i in transcripts.poll({"s1": str(path)})["s1"]] == [after.status]
+
+
+def test_what_a_first_read_missed_is_told_however_it_is_read_next(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    path.touch()
+    transcripts = Transcripts()
+    assert transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl").items == []
+    append(path, line("user", "go"))
+    transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
+    assert texts(transcripts.poll({"s1": str(path)})["s1"]) == ["go"]
+
+
+def test_a_new_conversation_read_by_someone_else_first_is_still_told(tmp_path: Path) -> None:
+    old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
+    old.write_text(line("user", "go"))
+    new.write_text(line("user", "again"))
+    transcripts = Transcripts()
+    transcripts.conversation("s1", str(old), 0, 100, "claude-jsonl")
+    transcripts.conversation("s1", str(new), 0, 100, "claude-jsonl")  # /clear, seen by a request before the poll
+    assert texts(transcripts.poll({"s1": str(new)})["s1"]) == ["again"]
+
+
+def test_the_loop_tells_what_is_appended_within_a_second(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    path.write_text(line("user", "go"))
+    transcripts = Transcripts()
+    asked: list[float] = []
+
+    def paths() -> dict[str, str]:
+        asked.append(0)
+        return {"s1": str(path)}
+
+    async def run() -> None:
+        bus = EventBus()
+        heard: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        bus.subscribe("conversation:s1", heard)
+        task = asyncio.create_task(transcripts.run_loop(bus, paths))
+        try:
+            await asyncio.sleep(0.7)
+            assert not asked  # nothing followed: nothing to look up
+            transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
+            await asyncio.sleep(0.6)
+            append(path, line("assistant", "done"))
+            _, news = await asyncio.wait_for(heard.get(), 0.8)
+            assert texts(news.items) == ["done"]
+            assert len(asked) == 1  # listing the sessions costs more than a look at their files
+        finally:
+            task.cancel()
+
+    asyncio.run(run())
+
+
+def test_a_session_read_after_the_loop_asked_for_paths_is_not_dropped(tmp_path: Path) -> None:
+    path = tmp_path / "s.jsonl"
+    path.write_text(line("user", "go"))
+    transcripts = Transcripts()
+    transcripts.conversation("s1", str(path), 0, 100, "claude-jsonl")
+    assert transcripts.poll({}, {}) == {}  # not among those the paths were asked for: left alone
+    append(path, line("assistant", "done"))
+    assert texts(transcripts.poll({"s1": str(path)})["s1"]) == ["done"]
