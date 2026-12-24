@@ -125,6 +125,22 @@ describe('the session header', () => {
     expect([...meta.querySelectorAll('[data-tag]')].map((t) => t.getAttribute('data-tag'))).toEqual(['role', 'project'])
   })
 
+  it.each([false, true])(
+    'says the model it works with and its effort: last in the line, on a phone right after the state (phone %s)',
+    async (mobile) => {
+      if (mobile) phone()
+      renderHeader({ ...base, model: 'model-a', effort: 'low', in_use: { model: 'model-b', effort: 'high' } } as Session)
+      await screen.findByRole('heading', { name: 'Plan the launch' })
+      const tags = [...document.querySelectorAll('[data-tag]')]
+      expect(tags.at(mobile ? 0 : -1)).toBe(tag('model'))
+      expect(tag('model')).toHaveClass('shrink') // the last to give way: the others' factors are far larger
+      expect(tag('project')).toHaveClass('shrink-1000000')
+      expect(tag('model')).toHaveAttribute('title', 'Model: model-b, effort: high')
+      expect(tag('model')!.querySelector('.sr-only')).toHaveTextContent(/^model-b$/)
+      expect(tag('model')!.querySelector('[data-tail]')).toHaveTextContent('· high')
+    },
+  )
+
   it('leaves out a tag it has nothing for, with no placeholder', async () => {
     renderHeader({ ...base, team_role: null, project: null, machine: null, cwd: '' } as Session)
     await screen.findByRole('heading', { name: 'Plan the launch' })

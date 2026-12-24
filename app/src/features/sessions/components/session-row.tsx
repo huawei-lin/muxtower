@@ -19,6 +19,7 @@ import {
   sourceKindOf,
   sourceOf,
 } from '../model/facets'
+import { modelInUse } from '../model/details'
 import { alsoWritingText } from '../model/writes'
 import { AgentMark } from './agent-mark'
 import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
@@ -66,11 +67,16 @@ const plain = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The role and folder line's fields, the first to give way first: a long worktree folder is cut (the part it
+/** What the model keeps (rem): the end of its name and its effort. */
+const MODEL_KEEPS = 4
+
+/** The role, model and folder line's fields, the first to give way first: a long worktree folder is cut (the part it
  *  shares with its siblings first, `CutHead`) down to its icon and its first `FOLDER_KEEPS` characters of what
- *  tells it apart (`folderLeast`) before the role, which says more about the session, gives up any of its room. */
-const placeFit = (folder: FolderSplit | null): readonly FitRank[] => [
+ *  tells it apart (`folderLeast`), then the model (its name's start first, its effort last), before the role,
+ *  which says more about the session, gives up any of its room. */
+const placeFit = (folder: FolderSplit | null, model: boolean): readonly FitRank[] => [
   ...(folder ? [{ key: 'folder', least: folderLeast(folder) }] : []),
+  ...(model ? [{ key: 'model', least: MODEL_KEEPS }] : []),
   { key: 'role', least: 1.25 }, // the last to give way: cut only once the folder is at its least
 ]
 
@@ -91,8 +97,8 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
 
 /** One session in a list: an avatar (its agent's mark, its state on the corner, how full its context is
  *  along the bottom), then three lines: its name with its marks, the device it runs on and its source;
- *  its role and folder; and what it says or asks, with when. The marks are icons that open into their words
- *  (`IconChip`). `children` is a slot under it (e.g. quick approval buttons). */
+ *  its role, model (with its effort) and folder; and what it says or asks, with when. The marks are icons
+ *  that open into their words (`IconChip`). `children` is a slot under it (e.g. quick approval buttons). */
 export function SessionRow({
   entry,
   selected,
@@ -110,6 +116,7 @@ export function SessionRow({
   const place = context.hideFolder || !folder ? null : (context.folders?.(entry) ?? wholeName(folderName(folder)))
   const line = lineOf(entry)
   const role = session.team_role?.trim()
+  const model = modelInUse(session)
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
   // than the session.
   const ring = ringOf(session.context)
@@ -211,13 +218,23 @@ export function SessionRow({
           <FitLine
             data-row-line="place"
             className="h-5"
-            ranks={placeFit(place)}
+            ranks={placeFit(place, model !== null)}
             fields={[
               {
                 key: 'role',
                 className: role ? ink.hint : ink.faint,
                 children: role || (isAssistant(session) ? 'concierge' : 'No role'),
               },
+              ...(!model
+                ? []
+                : [
+                    {
+                      key: 'model',
+                      className: ink.meta,
+                      children: <CutHead head={model.head} tail={model.tail} />,
+                      whole: model.title,
+                    },
+                  ]),
               ...(!place
                 ? []
                 : [

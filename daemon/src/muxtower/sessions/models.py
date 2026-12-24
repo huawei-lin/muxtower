@@ -13,7 +13,7 @@ from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
 from muxtower.teams.heads import read_head
-from muxtower.tokens.models import SessionContext
+from muxtower.tokens.models import ModelInUse, SessionContext
 
 
 class StateSource(StrEnum):
@@ -379,6 +379,11 @@ class Session(BaseModel):
         default=None,
         description="how full its agent's context is (`GET …/usage` for the rest); null: unknown, or its runtime "
         "reads no usage, or its machine's muxtower is older",
+    )
+    in_use: ModelInUse | None = Field(
+        default=None,
+        description="the model it works with now and its effort, also when picked inside its agent (`model` and "
+        "`effort` are only what it was started with); null: not known yet, or its machine's muxtower is older",
     )
     role: SessionRole | None = None
     remote_id: str | None = Field(

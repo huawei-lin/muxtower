@@ -71,6 +71,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
                 update["git"] = process.git
         if d.token_context and not session.archived_at and (context := d.token_context(session.id)):
             update["context"] = context  # a node's session: its node says
+        if d.model_in_use and not session.archived_at:  # archived: as it was kept
+            update["in_use"] = d.model_in_use(session)
         if session.account_id is None and d.accounts and (account := d.accounts(session)):
             update["account"] = account
     if d.summaries and (summary := d.summaries.lookup(session.last_message)):

@@ -4655,6 +4655,23 @@ export interface components {
              */
             menu_order?: number | null;
         };
+        /**
+         * ModelInUse
+         * @description The model its agent works with now, and its reasoning effort: what its log says of its last response (or, where
+         *     the log says it, of a choice made since), else what it was started with (`tokens/in_use.py`).
+         */
+        ModelInUse: {
+            /**
+             * Effort
+             * @description null: not known, or the model takes none
+             */
+            effort?: string | null;
+            /**
+             * Model
+             * @description as its agent names it, without the effort where its name carries one
+             */
+            model: string;
+        };
         /** ModelInfo */
         ModelInfo: {
             /** Id */
@@ -5985,6 +6002,8 @@ export interface components {
              * @default false
              */
             in_background: boolean;
+            /** @description the model it works with now and its effort, also when picked inside its agent (`model` and `effort` are only what it was started with); null: not known yet, or its machine's muxtower is older */
+            in_use?: components["schemas"]["ModelInUse"] | null;
             /**
              * Interrupted At
              * @description its machine restarted under it: kept to be resumed or removed (`/v1/recovery`)

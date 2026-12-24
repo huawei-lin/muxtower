@@ -12,16 +12,32 @@ export interface Detail {
   copy?: string
 }
 
-/** The three tags under a session's name: its role's name, its project, its machine; each with what its
- *  tooltip says. One it does not have is left out. */
-export function headerTags(session: Session): { key: 'role' | 'project' | 'machine'; text: string; title: string }[] {
+/** The model a session works with now and its effort, as one text in two parts: the effort last, which a narrow
+ *  line cuts only once the model is (`CutHead`). Null: not known. */
+export function modelInUse(session: Session): { head: string; tail: string; text: string; title: string } | null {
+  const using = session.in_use
+  if (!using) return null
+  const tail = using.effort ? `\u00a0· ${using.effort}` : '' // no-break: the tail starts its own box, which drops a plain space
+  return {
+    head: tail ? using.model : '',
+    tail: tail || using.model,
+    text: using.model + tail,
+    title: `Model: ${using.model}${using.effort ? `, effort: ${using.effort}` : ''}`,
+  }
+}
+
+/** The tags under a session's name: its role's name, its project, its machine, the model it works with; each
+ *  with what its tooltip says. One it does not have is left out. */
+export function headerTags(session: Session): { key: 'role' | 'project' | 'machine' | 'model'; text: string; title: string }[] {
   const role = roleNameOf(session)
   const project = session.project?.trim()
   const machine = machineShown(session)
+  const model = modelInUse(session)
   return [
     role ? { key: 'role' as const, text: role, title: session.team_role!.trim() } : null,
     project ? { key: 'project' as const, text: project, title: `Project: ${project}` } : null,
     machine ? { key: 'machine' as const, text: machine, title: `Machine: ${machine}` } : null,
+    model ? { key: 'model' as const, text: model.text, title: model.title } : null,
   ].filter((t) => t !== null)
 }
 
@@ -44,6 +60,7 @@ function projectFrom(session: Session): string {
  *  only some sessions have (where its agent went since, the tmux pane, its repository) come where they are
  *  known; the rest are always there, "—" when not known. */
 export function sessionDetails(session: Session, now = Date.now()): Detail[] {
+  const using = session.in_use ?? session // else what it was started with (an older machine's, an archived one)
   const git = session.git
   const working = workingFolderPath(session)
   const tmux = session.tmux_session ? [session.tmux_session, session.tmux_pane].filter(Boolean).join(' ') : null
@@ -66,8 +83,8 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
         }
       : null,
     { label: 'Permission mode', value: session.permission_mode || NONE },
-    session.model ? { label: 'Model', value: session.model, code: true } : null,
-    session.effort ? { label: 'Effort', value: session.effort } : null,
+    using.model ? { label: 'Model', value: using.model, code: true } : null,
+    using.effort ? { label: 'Effort', value: using.effort } : null,
     { label: 'Started by', value: sourceOf(session) },
     session.origin ? { label: 'Origin', value: session.origin } : null,
     tmux ? { label: 'tmux', value: tmux, code: true } : null,

@@ -19,6 +19,13 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   holds its cached part. The context is the last request's input (`last_token_usage`), the window
   `model_context_window`, where the event gives them.
 
+- The model in use (`in_use`), with its reasoning effort, by each format: Claude Code's assistant lines say both
+  (`message.model`, `effort`, seen in 2.1.347 to 2.1.356); Codex's `turn_context` (`model`, `effort`) and its
+  `thread_settings_applied` event (`model`, `reasoning_effort`), which also comes as soon as the owner changes either
+  (0.179.0); an Antigravity model's name ends in its effort ("gemini-4-carbon-high", 1.6.3: `agy models`); an OpenCode
+  message has its `variant` ("default": none chosen; 1.18.30, its source). A line without an effort says its model has
+  none, or that its agent is older.
+
 - `opencode-store`: OpenCode keeps its conversations in SQLite (`opencode.db`), not in a log, so this reader's
   `source` is "store": it is handed a session's parts in the order they were first written, from a cursor
   (`sources/opencode/store_db.read_usage`: read-only, under its authorizer, one snapshot per read). Each model call
@@ -88,6 +95,38 @@ class Reading:
     window: int | None = None  # the model's window, where the log says it
 
 
+@dataclass
+class InUse:
+    """The model an agent's log last says it works with."""
+
+    model: str
+    effort: str | None
+    at: datetime
+
+    def state(self) -> dict[str, Any]:
+        return {"model": self.model, "effort": self.effort, "at": self.at.isoformat()}
+
+
+def _in_use(model: object, effort: object, at: datetime) -> InUse | None:
+    if not isinstance(model, str) or not model:
+        return None
+    return InUse(model, effort if isinstance(effort, str) and effort else None, at)
+
+
+def _in_use_kept(said: dict[str, Any]) -> InUse | None:
+    kept = said.get("in_use")
+    return _in_use(kept.get("model"), kept.get("effort"), _when(kept.get("at"))) if isinstance(kept, dict) else None
+
+
+NAMED_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
+
+
+def split_effort(model: str) -> tuple[str, str | None]:
+    """A model's name that ends in its effort ("gemini-4-carbon-high"), as the two."""
+    name, _, last = model.rpartition("-")
+    return (name, last) if name and last in NAMED_EFFORTS else (model, None)
+
+
 class UsageReader(Protocol):
     source: str  # "lines": an append-only log, read by offset; "store": an agent's database, by a cursor
     records_cost: bool  # its responses carry the agent's own cost (`Response.cost`), shown before the estimate
@@ -95,7 +134,9 @@ class UsageReader(Protocol):
     # A response's request input is a context of the session's (its largest is the session's peak, read from the
     # store); else the reader keeps its own peaks (`peaks`), by its own measure.
     contexts_in_responses: bool
+    effort_in_model: bool  # its models' names end in their effort (`split_effort`)
 
+    def in_use(self) -> InUse | None: ...  # kept in its state's `in_use` (null: its log names no model yet)
     def reading(self) -> Reading | None: ...
     def observed(self) -> dict[str, tuple[int, datetime]]: ...  # model → the context its last auto compaction was at
     def peaks(self) -> dict[str, int]: ...  # model → its largest context, where the reader keeps them
@@ -176,12 +217,14 @@ class ClaudeTranscriptReader:
     records_cost = False  # none: its cost is the estimate at the TOML's prices
     subagents_counted = False
     contexts_in_responses = True  # a response's input is its request's context: the largest is the session's
+    effort_in_model = False
     # A line that names neither is not parsed: most of a transcript is tool results, never read for usage.
     WANTED = (b'"usage"', b"compact_boundary")
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
         self._reading: Reading | None = None
+        self._in_use = _in_use_kept(said)
         if isinstance(said.get("tokens"), int) or said.get("at"):
             self._reading = Reading(said.get("tokens"), _when(said.get("at")), said.get("model"))
         self._compactions = _compactions(said.get("observed"), self._reading)
@@ -222,6 +265,7 @@ class ClaudeTranscriptReader:
             cache_write=_int(usage.get("cache_creation_input_tokens")), output=_int(usage.get("output_tokens")),
         )  # fmt: skip
         self._reading = Reading(response.request_input, response.at, response.model)
+        self._in_use = _in_use(response.model, payload.get("effort"), response.at) or self._in_use
         if (ttl := _ttl_of(usage.get("cache_creation"))) is not None:
             self._ttl = ttl
         if self._compacted_since:
@@ -246,6 +290,9 @@ class ClaudeTranscriptReader:
             self._compactions[model] = Compaction(tokens, at)
         else:
             self._pending = Compaction(tokens, at)
+
+    def in_use(self) -> InUse | None:
+        return self._in_use
 
     def reading(self) -> Reading | None:
         return self._reading
@@ -287,10 +334,12 @@ class AgyTranscriptReader:
     records_cost = False
     contexts_in_responses = True
     subagents_counted = False
+    effort_in_model = True
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
         self._reading: Reading | None = None
+        self._in_use = _in_use_kept(said)
         if said.get("at"):
             self._reading = Reading(said.get("tokens"), _when(said["at"]), said.get("model"))
         self._compactions = _compactions(said.get("observed"), self._reading)
@@ -329,6 +378,7 @@ class AgyTranscriptReader:
         inp, cached, out = map(_int, counts)
         context = inp + cached
         self._reading = Reading(context, at, model)
+        self._in_use = _in_use(*split_effort(model), at)
         if self._compacted_since:
             self._fresh, self._compacted_since = (context, at), False
         if (seen := self._compactions.get(model)) is not None and at > seen.at:
@@ -347,6 +397,9 @@ class AgyTranscriptReader:
             known = self._compactions.get(model)
             if known is None or at > known.at:
                 self._compactions[model] = Compaction(last.tokens, at)
+
+    def in_use(self) -> InUse | None:
+        return self._in_use
 
     def reading(self) -> Reading | None:
         return self._reading
@@ -385,7 +438,9 @@ class CodexRolloutReader:
     records_cost = False
     contexts_in_responses = False  # a response is a step between running totals, maybe of several requests
     subagents_counted = False
-    WANTED = (b"token_count", b"turn_context")  # the only lines read: the rest is not parsed
+    effort_in_model = False
+    # The only lines read: the rest is not parsed.
+    WANTED = (b"token_count", b"turn_context", b"thread_settings_applied")
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
@@ -393,6 +448,7 @@ class CodexRolloutReader:
         self._totals: dict[str, int] = {k: _int(last.get(k)) for k in TOTALS} if isinstance(last, dict) else {}
         self._model: str | None = said.get("model")
         self._reading: Reading | None = None
+        self._in_use = _in_use_kept(said)
         if said.get("at"):
             self._reading = Reading(said.get("tokens"), _when(said.get("at")), self._model, said.get("window"))
 
@@ -405,6 +461,12 @@ class CodexRolloutReader:
             return None
         if payload.get("type") == "turn_context" and isinstance(body.get("model"), str):
             self._model = body["model"]
+            self._in_use = _in_use(body["model"], body.get("effort"), _when(payload.get("timestamp"))) or self._in_use
+            return None
+        settings = body.get("thread_settings")
+        if body.get("type") == "thread_settings_applied" and isinstance(settings, dict):
+            at = _when(payload.get("timestamp"))
+            self._in_use = _in_use(settings.get("model"), settings.get("reasoning_effort"), at) or self._in_use
             return None
         info = body.get("info")
         if payload.get("type") != "event_msg" or body.get("type") != "token_count" or not isinstance(info, dict):
@@ -427,6 +489,9 @@ class CodexRolloutReader:
             id=f"total:{sum(now.values())}", at=at, model=self._model, input=delta["input_tokens"] - cached,
             cache_read=cached, cache_write=0, output=delta["output_tokens"],
         )  # fmt: skip
+
+    def in_use(self) -> InUse | None:
+        return self._in_use
 
     def reading(self) -> Reading | None:
         return self._reading
@@ -471,6 +536,7 @@ class OpenCodeStoreReader:
     records_cost = True  # each step's `cost`: OpenCode's own figure, at its catalogue's prices
     subagents_counted = False
     contexts_in_responses = False  # its contexts include the output, and a summary call is none: its own peaks
+    effort_in_model = False
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
@@ -479,6 +545,7 @@ class OpenCodeStoreReader:
         if isinstance(after, list) and len(after) == 2 and isinstance(after[0], int) and isinstance(after[1], str):
             self.after = (after[0], after[1])
         self._reading: Reading | None = None
+        self._in_use = _in_use_kept(said)
         if isinstance(said.get("tokens"), int) or said.get("at"):
             self._reading = Reading(said.get("tokens"), _when(said.get("at")), said.get("model"))
         self._compactions = _compactions(said.get("observed"), self._reading)
@@ -536,6 +603,8 @@ class OpenCodeStoreReader:
             return response  # a compaction's summary call: usage, but it read the context it compacts
         context = response.request_input + response.output
         self._reading = Reading(context, at, model)
+        variant = part.message.get("variant")
+        self._in_use = _in_use(model, None if variant == "default" else variant, at) or self._in_use
         if model:
             self._peaks[model] = max(self._peaks.get(model, 0), context)
             if (seen := self._compactions.get(model)) is not None and at > seen.at:  # since it, never before
@@ -552,6 +621,9 @@ class OpenCodeStoreReader:
         known = self._compactions.get(last.model)
         if known is None or at > known.at:  # its latest: one read again (or an older one) changes nothing kept
             self._compactions[last.model] = Compaction(last.tokens, at)
+
+    def in_use(self) -> InUse | None:
+        return self._in_use
 
     def reading(self) -> Reading | None:
         return self._reading

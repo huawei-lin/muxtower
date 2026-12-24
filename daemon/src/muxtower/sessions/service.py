@@ -154,6 +154,8 @@ class SessionService:
         self.account_readers: AccountReaders | None = None
         self.archived_accounts: Callable[[str, str], list[AccountBinding | None]] = lambda _runtime, _agent: []
         self.live: dict[str, LiveSession] = {}
+        # Since when each session's launch options are in force: its last start here, or a change while it slept.
+        self.options_at: dict[str, datetime] = {}
         self.gone: Callable[[str], None] = lambda _: None  # it ended or was interrupted (writes/)
         # Its pane closed on its own and it was let go: as it was last seen (`notify/ended.py`).
         self.vanished: Callable[[Session], None] = lambda _: None
@@ -548,6 +550,7 @@ class SessionService:
         finally:
             with self._launch_lock:
                 self._launching -= 1
+        self.options_at[session_id] = now
         if self.names and name and not again:
             self.names.note(session_id, record.name, MUXTOWER)
         if again:  # what it was before it was interrupted is no more
@@ -741,6 +744,7 @@ class SessionService:
             self.linker.close(session_id)
         self.repo.delete(session_id)
         self.live.pop(session_id, None)
+        self.options_at.pop(session_id, None)
         self.gone(session_id)
         self.forgotten(session_id)
         for hook_file in self.hook_files.glob(f"{session_id}.*"):

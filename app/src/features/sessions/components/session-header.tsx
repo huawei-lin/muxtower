@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { CutHead } from '@/components/ui/fit-line'
 import { MetaLine, StateText } from '@/components/ui/meta-line'
 import { PaneHeader } from '@/components/ui/pane'
 import { ProjectInk } from '@/components/ui/project-hue'
@@ -7,7 +8,7 @@ import { stateLabel } from '@/lib/agent-state'
 import type { Session } from '@/lib/api/types'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
-import { headerTags } from '../model/details'
+import { headerTags, modelInUse } from '../model/details'
 import { STANDING_LABEL, displayState, projectGroupOf, standingOf } from '../model/facets'
 import { SessionDetails } from './session-details'
 import { StateBadge } from './state-badge'
@@ -16,19 +17,21 @@ import { StreamMark } from './stream-mark'
 /** How each fact gives way on a narrow header, each cut with an ellipsis, never wrapped: the role and the
  *  machine at most a few words wide; as room runs out the project gives way first (a far larger shrink
  *  factor, so the others hardly move until it is at its least), then the role and the machine, each down to
- *  a letter (on a phone a long state, "Has a question", can leave them that little); past that the line is
+ *  a letter, and only then the model, its name's start first and its effort last (on a phone a long state, "Has a question", can leave them that little); past that the line is
  *  cut at its end. The state, first on a phone, never shrinks; the ⓘ, after the line, always shows. */
 const FIT = {
-  role: 'min-w-5 max-w-28 shrink truncate', // a letter and the ellipsis
-  project: 'min-w-7 shrink-100', // its dot, a letter and the ellipsis
-  machine: 'min-w-5 max-w-28 shrink truncate',
+  role: 'min-w-5 max-w-28 shrink-1000 truncate', // a letter and the ellipsis
+  project: 'min-w-0 shrink-1000000 sm:min-w-7', // its dot, a letter and the ellipsis; on a phone all of it
+  machine: 'min-w-5 max-w-28 shrink-1000 truncate',
+  model: 'flex min-w-5 max-w-44 shrink sm:max-w-72', // its name's start first, its effort last
 } as const
 
 /** The top of a session page, on the header grid (`components/ui/header-grid.tsx`): in its lead zone what
  *  shows the panes the layout hides (`zone`, from the page; none while they show); then the title block,
  *  one left edge for both lines: the name and its state, and under them, as plain text parted by "·", its
- *  role's name, project (its hue's dot and ink) and machine (one it lacks left out), then an ⓘ that opens
- *  every other fact about it (`SessionDetails`); and the page's actions. On a phone the machine is left out
+ *  role's name, project (its hue's dot and ink), machine and the model it works with, with its effort (one it
+ *  lacks left out), then an ⓘ that opens every other fact about it (`SessionDetails`); and the page's actions.
+ *  On a phone the model comes first, the machine is left out
  *  (the ⓘ says it) and the state is the first word of the second line, in its colour, so the name has the
  *  first line to itself. */
 export function SessionHeader({
@@ -44,7 +47,12 @@ export function SessionHeader({
 }) {
   const phone = useMediaQuery(PHONE_QUERY)
   // On a phone the machine is left out of the line (the ⓘ still says it): the state takes its room.
-  const tags = headerTags(session).filter((t) => !(phone && t.key === 'machine'))
+  // The model comes right after the state there, so the project, which gives way first, ends the line.
+  const listed = headerTags(session)
+  const tags = phone
+    ? [...listed.filter((t) => t.key === 'model'), ...listed.filter((t) => t.key === 'role' || t.key === 'project')]
+    : listed
+  const model = modelInUse(session)
   const grouped = projectGroupOf(session) // where it belongs, when a project (`belongs.ts`' first step): its colour's key
   const hue = useProjectHue(grouped)
   const kind = session.needs_attention ? session.pending?.kind : null
@@ -77,7 +85,7 @@ export function SessionHeader({
               </ProjectInk>
             ) : (
               <span key={t.key} data-tag={t.key} title={t.title} className={FIT[t.key]}>
-                {t.text}
+                {t.key === 'model' && model ? <CutHead head={model.head} tail={model.tail} /> : t.text}
               </span>
             ),
           )}

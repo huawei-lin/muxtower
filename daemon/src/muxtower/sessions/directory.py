@@ -82,7 +82,7 @@ from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.given_up import GONE, PUSH_SECONDS
 from muxtower.terminal.models import Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
-from muxtower.tokens.models import SessionContext, SessionUsage
+from muxtower.tokens.models import ModelInUse, SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
 
 # A session whose agent keeps conversations but this one has none (nothing said yet, or never): the app shows it so.
@@ -184,6 +184,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
         # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
         self.token_context: Callable[[str], SessionContext | None] | None = None
+        self.model_in_use: Callable[[Session], ModelInUse | None] | None = None  # and the model it works with
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now

@@ -4178,6 +4178,33 @@
         "title": "ModeInfo",
         "type": "object"
       },
+      "ModelInUse": {
+        "description": "The model its agent works with now, and its reasoning effort: what its log says of its last response (or, where\nthe log says it, of a choice made since), else what it was started with (`tokens/in_use.py`).",
+        "properties": {
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not known, or the model takes none",
+            "title": "Effort"
+          },
+          "model": {
+            "description": "as its agent names it, without the effort where its name carries one",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "ModelInUse",
+        "type": "object"
+      },
       "ModelInfo": {
         "properties": {
           "id": {
@@ -7055,6 +7082,17 @@
             "description": "its agent moved the conversation to a background process of its own (Claude Code's \u2190 on an empty prompt): it runs on there, its Remote Control session and transcript with it; its terminal shows Claude Code's agents view, where Enter opens it again",
             "title": "In Background",
             "type": "boolean"
+          },
+          "in_use": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelInUse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model it works with now and its effort, also when picked inside its agent (`model` and `effort` are only what it was started with); null: not known yet, or its machine's muxtower is older"
           },
           "interrupted_at": {
             "anyOf": [

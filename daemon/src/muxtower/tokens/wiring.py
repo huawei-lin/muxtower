@@ -20,7 +20,8 @@ from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.transcripts import thread_of
-from muxtower.tokens.models import SessionUsage
+from muxtower.tokens.in_use import in_use
+from muxtower.tokens.models import ModelInUse, SessionUsage
 from muxtower.tokens.readers import USAGE_READERS, source_of
 from muxtower.tokens.service import TokenUsage, Watched
 from muxtower.tokens.store import TokenStore
@@ -55,7 +56,8 @@ class LocalTokens:
         return live | {r.session_id for r in self.archive.repo.list()} | set(self.archive.repo.holds())
 
     def watched(self) -> list[Watched]:
-        """Every live session here whose runtime reads usage, with its transcript now."""
+        """Every live session here whose runtime reads usage, with its transcript now (None: none known, as while it
+        sleeps)."""
         found = []
         for record in self.sessions.repo.list():
             runtime = self.sessions.runtime_of(record)
@@ -68,10 +70,8 @@ class LocalTokens:
                 also = tuple(p for p in (self._located(spec, other) for other in others) if p)
             else:
                 path = self.sessions.transcript_of(record.id)
-            if not path:
-                continue
             home = record.account.root if record.account else agent_home(spec)
-            thread = agent_id_of(path, spec.transcript) or thread_of(path)
+            thread = (agent_id_of(path, spec.transcript) or thread_of(path)) if path else None
             found.append(Watched(record.id, usage, path, thread, _source(spec), home, record.cwd, also))
         return found
 
@@ -80,6 +80,15 @@ class LocalTokens:
         """Blocking. Where the agent's store keeps its conversation `agent_id`, as its archive finds it."""
         kind = TRANSCRIPT_FORMATS.get(spec.transcript or "")
         return kind.locate(agent_id) if kind is not None and kind.locate is not None and agent_id else None
+
+    def in_use(self, session: Session) -> ModelInUse | None:
+        """The model it works with now (`in_use.py`), for its card: what its logs said as last read."""
+        runtime = self.sessions.runtimes.get(session.runtime)
+        usage = runtime.config.usage if runtime else None
+        return in_use(
+            self.service.in_use(session.id), session.model, session.effort, self.sessions.options_at.get(session.id),
+            usage is not None and USAGE_READERS[usage.reader](None).effort_in_model,
+        )  # fmt: skip
 
     def _now(self, session: Session, spec: RuntimeConfig, record: SessionRecord | None) -> str | None:
         """The session's log now: its transcript, or its conversation in its agent's store."""

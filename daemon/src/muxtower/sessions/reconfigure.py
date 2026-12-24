@@ -165,6 +165,7 @@ class ReconfigureService:
         if record.sleeping:
             record.launch_args = new_options
             local.repo.upsert(record)
+            local.options_at[record.id] = datetime.now(UTC)
             if self.segments is not None:
                 self.segments.update_active_ref(record.id, launch_args=new_options)
             return self.directory.get(record.id)
@@ -487,6 +488,7 @@ class ReconfigureService:
                 launch_home=None,
             )
             local.repo.upsert(updated_record)
+            local.options_at[record.id] = now
             self._notify_switch(record.id, new_seg)
             return self.directory.get(record.id)
 

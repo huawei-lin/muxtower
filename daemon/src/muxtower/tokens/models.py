@@ -66,6 +66,14 @@ class SessionContext(BaseModel):
     )
 
 
+class ModelInUse(BaseModel):
+    """The model its agent works with now, and its reasoning effort: what its log says of its last response (or, where
+    the log says it, of a choice made since), else what it was started with (`tokens/in_use.py`)."""
+
+    model: str = Field(description="as its agent names it, without the effort where its name carries one")
+    effort: str | None = Field(default=None, description="null: not known, or the model takes none")
+
+
 class TokenCounts(BaseModel):
     input: int = Field(default=0, description="uncached input")
     cache_read: int = 0

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
-import { headerTags, sessionDetails } from './details'
+import { headerTags, modelInUse, sessionDetails } from './details'
 import { deviceOf } from './facets'
 
 const session = (over: Partial<Session> = {}) =>
@@ -36,5 +36,34 @@ describe('the details', () => {
     expect(sessionDetails(labelled).find((r) => r.label === 'Machine')?.value).toBe('Lab')
     expect(deviceOf(labelled)).toBe('mac')
     expect(headerTags(session()).find((t) => t.key === 'machine')?.text).toBe('mac')
+  })
+  it('say the model it works with now, not the one it was started with', () => {
+    const switched = session({ model: 'model-a', effort: 'low', in_use: { model: 'model-b', effort: 'high' } })
+    const said = (s: Session, label: string) => sessionDetails(s).find((r) => r.label === label)?.value
+    expect([said(switched, 'Model'), said(switched, 'Effort')]).toEqual(['model-b', 'high'])
+    const none = session({ model: 'model-a', effort: 'low', in_use: { model: 'model-b', effort: null } })
+    expect(said(none, 'Effort')).toBeUndefined() // the model it left had one: never said of this one
+    const older = session({ model: 'model-a', effort: 'low' }) // a machine that does not say
+    expect([said(older, 'Model'), said(older, 'Effort')]).toEqual(['model-a', 'low'])
+  })
+})
+
+describe('the model in use', () => {
+  it('is its name and its effort, the effort the part cut last', () => {
+    expect(modelInUse(session({ in_use: { model: 'model-b', effort: 'xhigh' } }))).toEqual({
+      head: 'model-b',
+      tail: '\u00a0· xhigh',
+      text: 'model-b\u00a0· xhigh',
+      title: 'Model: model-b, effort: xhigh',
+    })
+  })
+  it('is the name alone without an effort, and nothing when not known', () => {
+    expect(modelInUse(session({ in_use: { model: 'model-b', effort: null } }))).toMatchObject({
+      head: '',
+      text: 'model-b',
+      title: 'Model: model-b',
+    })
+    expect(modelInUse(session({ in_use: null }))).toBeNull()
+    expect(modelInUse(session({ model: 'model-a' }))).toBeNull()
   })
 })

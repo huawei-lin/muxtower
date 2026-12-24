@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import BinaryIO, cast
+from typing import Any, BinaryIO, cast
 
 from muxtower.agents.agy_files import open_public, public_file
 from muxtower.errors import Unavailable
@@ -31,7 +31,16 @@ from muxtower.infra.bus import EventBus
 from muxtower.tokens.compact import compact_window
 from muxtower.tokens.detail import detail
 from muxtower.tokens.models import CacheState, SessionContext, SessionUsage, ThresholdSource
-from muxtower.tokens.readers import USAGE_READERS, LineReader, Reading, Response, StoreReader, source_of
+from muxtower.tokens.readers import (
+    USAGE_READERS,
+    InUse,
+    LineReader,
+    Reading,
+    Response,
+    StoreReader,
+    UsageReader,
+    source_of,
+)
 from muxtower.tokens.spec import UsageConfig
 from muxtower.tokens.store import LogRead, TokenStore
 
@@ -44,6 +53,9 @@ SLOW_ROUND = 0.5  # seconds: a round that took longer halves the next one's budg
 MIN_BUDGET = 1024 * 1024
 NICER = 10  # the reading thread's priority, below the daemon's (Linux: per thread)
 WARN_EVERY = 3600.0
+# Of a log read before the model in use was kept: how much of its end is looked through for it, a try after another
+# (a tool's images can fill the first).
+TAILS = (1024 * 1024, 32 * 1024 * 1024)
 STORE_BATCH = 500  # parts of one conversation read a round from an agent's store (its history: a few rounds)
 
 
@@ -53,7 +65,7 @@ class Watched:
 
     session_id: str
     usage: UsageConfig
-    path: str | None  # its log now; None: none known (an archived session: its logs as last read)
+    path: str | None  # its log now; None: none known (an archived or a sleeping session: its logs as last read)
     thread: str | None  # that log's conversation id
     source: str  # what is read, as people read it
     home: Path | None = None  # the agent's home (its account's), for its settings
@@ -135,6 +147,27 @@ def _lower_priority() -> None:
         pass
 
 
+def _tail_in_use(watched: Watched, log: LogRead) -> InUse | None:
+    """Blocking. The model in use as the end of what was read of a log says it; None: it does not, or is gone."""
+    public = watched.usage.reader == "agy-jsonl"
+    if public and not public_file(log.path):
+        return None
+    for size in TAILS:
+        reader = cast(LineReader, USAGE_READERS[watched.usage.reader](None))
+        start = max(0, log.offset - size)
+        try:
+            with open_public(log.path) if public else open(log.path, "rb") as f:
+                f.seek(start)
+                data = f.read(log.offset - start)
+        except OSError:
+            return None
+        for line in data.splitlines()[1 if start else 0 :]:  # the first may be cut
+            reader.feed(line)
+        if (found := reader.in_use()) is not None or not start:
+            return found
+    return None
+
+
 def _file_id(stat: os.stat_result) -> str:
     return f"{stat.st_dev}:{stat.st_ino}"
 
@@ -168,6 +201,7 @@ class TokenUsage:
         self._lock = threading.Lock()  # guards the caches below; never held across I/O
         self._logs: dict[str, dict[str, LogRead]] = {}  # session → path → how far read (loaded once from the store)
         self._contexts: dict[str, SessionContext] = {}
+        self._in_use: dict[str, InUse] = {}  # what each session's logs last said it works with
         self._peaks: dict[str, dict[str, int]] = {}  # session → model → its largest request (loaded once)
         # session → its latest conversation's first response (tokens, when), loaded again after a new log is read
         self._firsts: dict[str, tuple[int, datetime] | None] = {}
@@ -181,6 +215,10 @@ class TokenUsage:
     def context(self, session_id: str) -> SessionContext | None:
         with self._lock:
             return self._contexts.get(session_id)
+
+    def in_use(self, session_id: str) -> InUse | None:
+        with self._lock:
+            return self._in_use.get(session_id)
 
     def logs(self, session_id: str) -> list[LogRead]:
         """Blocking. Every log read for the session, last read last."""
@@ -197,7 +235,8 @@ class TokenUsage:
         end are read first (what they gained is small and makes a card current); those still catching up with
         their history share what is left of the round's budget."""
         budget, changed, started = self.budget, False, self.clock()
-        live = {w.session_id: w for w in self.watched() if w.path}
+        every = {w.session_id: w for w in self.watched()}
+        live = {sid: w for sid, w in every.items() if w.path}
         for watched in sorted(live.values(), key=lambda w: not self._caught_up(w)):
             try:
                 budget -= self._read(watched, budget)
@@ -228,11 +267,24 @@ class TokenUsage:
                         self._contexts.pop(sid, None)
                     else:
                         self._contexts[sid] = context
+        for sid, watched in every.items():
+            try:
+                using = self._seen_in_use(watched)
+            except Exception:
+                logger.exception("model in use of session %s not worked out", sid)
+                continue
+            with self._lock:
+                was = self._in_use.pop(sid, None)
+                if using is not None:
+                    self._in_use[sid] = using
+            changed |= (was and (was.model, was.effort)) != (using and (using.model, using.effort))
         with self._lock:
+            for gone in set(self._in_use) - set(every):
+                del self._in_use[gone]
             for gone in set(self._contexts) - set(live):  # archived, or no log any more: its card shows nothing
                 del self._contexts[gone]
                 changed = True
-            for gone in set(self._logs) - set(live):
+            for gone in set(self._logs) - set(every):
                 del self._logs[gone]
             for gone in set(self._peaks) - set(live):
                 del self._peaks[gone]
@@ -255,6 +307,43 @@ class TokenUsage:
                 known = self._logs.setdefault(session_id, known)
         return known
 
+    def _seen_in_use(self, watched: Watched) -> InUse | None:
+        """Blocking (once for a log read before this was kept: its end). The model its current log says it works
+        with, else the log read last that names one: a /clear's new log does not until its first response."""
+        known = self._known(watched.session_id)
+        make = USAGE_READERS[watched.usage.reader]
+        for log in sorted(known.values(), key=lambda log: (log.path == watched.path, log.read_at), reverse=True):
+            if not log.state.get("caught_up"):  # its history: what it says is past
+                continue
+            if "in_use" not in log.state:
+                log = self._keep_in_use(watched, log)
+            # A session switched to another agent keeps the logs of the one before.
+            if log.state.get("reader") == watched.usage.reader and (seen := make(log.state).in_use()) is not None:
+                return seen
+        return None
+
+    def _keep_in_use(self, watched: Watched, log: LogRead) -> LogRead:
+        """Blocking. A log read by a release before the model in use was kept, with it."""
+        if source_of(watched.usage.reader) == "store":  # its parts are not read again: the model alone
+            last = USAGE_READERS[watched.usage.reader](log.state).reading() if "after" in log.state else None
+            seen = InUse(last.model, None, last.at) if last and last.model else None
+        else:
+            seen = _tail_in_use(watched, log)
+        state = {
+            **log.state,
+            "in_use": seen.state() if seen else None,
+            "reader": watched.usage.reader if seen else None,
+        }
+        log = LogRead(log.path, log.thread, log.file_id, log.offset, state, log.read_at)
+        self.store.save(watched.session_id, log, [])
+        self._known(watched.session_id)[log.path] = log
+        return log
+
+    @staticmethod
+    def _said(watched: Watched, reader: UsageReader) -> dict[str, Any]:
+        seen = reader.in_use()
+        return {**reader.state(), "in_use": seen.state() if seen else None, "reader": watched.usage.reader}
+
     def _read(self, watched: Watched, budget: int) -> int:
         """What the session's log gained, kept; the bytes read."""
         assert watched.path is not None
@@ -266,6 +355,8 @@ class TokenUsage:
         path, known = watched.path, self._known(watched.session_id)
         thread = watched.thread or path
         before = known.get(path)
+        if before is not None and before.state.get("caught_up") and "in_use" not in before.state:
+            before = self._keep_in_use(watched, before)
         try:
             public = watched.usage.reader == "agy-jsonl"
             if public and not public_file(path):
@@ -319,7 +410,7 @@ class TokenUsage:
             if line.strip() and (response := reader.feed(line)) is not None:
                 responses[response.id] = response  # its last line is the response
         size = max(stat.st_size, offset + len(data))
-        state = {**reader.state(), "caught_up": at_end, "size": size}  # caught up: its reading is current
+        state = {**self._said(watched, reader), "caught_up": at_end, "size": size}  # caught up: its reading is current
         log = LogRead(path, thread, _file_id(stat), offset + end, state, datetime.now(UTC))
         self.store.save(watched.session_id, log, list(responses.values()))
         known[path] = log
@@ -344,6 +435,8 @@ class TokenUsage:
             self._warn(file, exc)
             self._unreadable(watched.session_id, before)
             return 0
+        if before is not None and before.state.get("caught_up") and "in_use" not in before.state:
+            before = self._keep_in_use(watched, before)
         fresh = before is None or before.file_id != _file_id(stat)  # another store at that path: from its start
         state = {} if fresh or before is None else {k: v for k, v in before.state.items() if k != "unreadable"}
         stamp = _stamp(file, stat)
@@ -376,7 +469,7 @@ class TokenUsage:
         size = batch.size if batch.size is not None else state.get("size")
         size = max(size if isinstance(size, int) else 0, offset)
         caught_up = batch.rows < STORE_BATCH
-        said = {**reader.state(), "caught_up": caught_up, "size": size, "stamp": stamp}
+        said = {**self._said(watched, reader), "caught_up": caught_up, "size": size, "stamp": stamp}
         log = LogRead(path, kind.thread_of(path), _file_id(stat), offset, said, datetime.now(UTC))
         self.store.save(watched.session_id, log, list(responses.values()))
         known[path] = log
@@ -513,6 +606,7 @@ class TokenUsage:
         with self._lock:
             self._logs.pop(session_id, None)
             self._contexts.pop(session_id, None)
+            self._in_use.pop(session_id, None)
 
     async def run_loop(
         self, bus: EventBus, kept: Callable[[], set[str]] | None = None, seconds: float = POLL_SECONDS

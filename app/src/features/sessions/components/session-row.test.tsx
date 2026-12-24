@@ -138,6 +138,21 @@ describe('SessionRow', () => {
     expect(line('place').querySelector<HTMLElement>('[data-field="role"]')!.style.maxWidth).toBe('100%')
   })
 
+  it('says the model it works with and its effort between the role and the folder, the effort cut last', async () => {
+    await renderRow({ ...base, model: 'model-a', in_use: { model: 'model-b', effort: 'high' } } as Session)
+    expect([...line('place').children].map((f) => f.getAttribute('data-field'))).toEqual(['role', 'model', 'folder'])
+    const model = line('place').querySelector<HTMLElement>('[data-field="model"]')!
+    expect(model.querySelector('.sr-only')).toHaveTextContent(/^model-b$/)
+    expect(model.querySelector('[data-tail]')).toHaveTextContent('· high')
+    expect(model.style.minWidth).toBe('4rem')
+    expect(line('place').querySelector('[data-field="folder"]')!.className).toContain('shrink-1000000') // first to give way
+  })
+
+  it('leaves the model out while it is not known', async () => {
+    await renderRow({ ...base, model: 'model-a', in_use: null } as Session)
+    expect(line('place').querySelector('[data-field="model"]')).toBeNull()
+  })
+
   it('says "No role" when it has none', async () => {
     await renderRow({ ...base, team_role: null } as Session)
     expect(line('place').children[0]).toHaveTextContent('No role')
