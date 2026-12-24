@@ -182,7 +182,8 @@ function FitFieldView({
       onBlur={hide}
     >
       {f.icon}
-      <span data-fit-text className="min-w-0 truncate">
+      {/* No target of its own: revealing swaps what is in it, and a press on an element gone by its release is no click. */}
+      <span data-fit-text className="pointer-events-none min-w-0 truncate">
         {mode === 'full' ? (f.whole ?? f.children) : f.children}
       </span>
       {tip ? <TruncatedTip at={tip}>{f.whole ?? f.children}</TruncatedTip> : null}
