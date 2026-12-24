@@ -50,17 +50,17 @@ def test_inline_from_tail(app: FastAPI, tmux: FakeTmux, tmp_path: Path, collisio
     resp = client.get(f"{url}/conversation", params={"limit": 200})
     assert resp.status_code == 200, resp.text[:200]
     shown = resp.json()["items"]
-    assert len(shown) == FIRST_ITEMS + 1 and shown[0]["seq"] == 1
+    assert len(shown) == FIRST_ITEMS + 1 and shown[0]["seq"] == 3  # its line, though read from the tail
 
     def image(ref: dict[str, str], seq: int) -> str:
         return f"{url}/items/{seq}/media/0/identified/{ref['inline_id']}"
 
-    tail = image(shown[0]["media"][0], 1)
+    tail = image(shown[0]["media"][0], 3)
     got = client.get(tail)
     assert got.status_code == 200
     assert got.content == PNG + b"new"
     assert client.get(f"{url}/items/1/media/0").status_code == 404
-    assert client.get(tail.replace("/items/1/", "/items/2/")).status_code == 404
+    assert client.get(tail.replace("/items/3/", "/items/4/")).status_code == 404
     assert client.get(tail + "a").status_code == 404
     assert client.get(tail, headers={"Range": "bytes=0-3"}).content == PNG[:4]
     window = client.get(f"{url}/conversation", params={"around": 1, "limit": 200}).json()["items"]
@@ -75,7 +75,7 @@ def test_inline_from_tail(app: FastAPI, tmux: FakeTmux, tmp_path: Path, collisio
     path.write_text(first + padding + prompt(PNG + b"alt") + rows)
     assert client.get(tail).status_code == 404
     fresh = client.get(f"{url}/conversation", params={"limit": 200}).json()["items"][0]
-    assert client.get(image(fresh["media"][0], 1)).content == PNG + b"alt"
+    assert client.get(image(fresh["media"][0], 3)).content == PNG + b"alt"
     path.write_text(first)
     assert client.get(tail).status_code == 404
 

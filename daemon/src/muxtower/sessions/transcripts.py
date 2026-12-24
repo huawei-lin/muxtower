@@ -80,7 +80,6 @@ class _Followed:
     base_bytes: int = 0  # total bytes of immutable prefix segments preceding the leaf file
     version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
-    start: int = 0  # the byte its first line read is at: a seq counts the lines from there
     # Items a request read (`conversation`, `earlier`) before the stream was told of them: `poll` takes them.
     untold: dict[int, ConversationItem] = field(default_factory=dict)
     builder: TranscriptFormat = field(init=False)
@@ -143,6 +142,21 @@ class ClaudeTranscript(ConversationBuilder):
         return self.feed(events)
 
 
+def _lines_before(kind: TranscriptKind, segments: list[tuple[str, int, bool]], end: int) -> int:
+    """Blocking: the lines ahead of byte `end` of `segments` (path, bytes of it read, is it the leaf) read in turn."""
+    lines = 0
+    for path, size, _ in segments:
+        if end <= 0:
+            break
+        left = min(end, size)
+        with kind.open(path) as f:
+            while left > 0 and (chunk := f.read(min(left, 1 << 20))):
+                lines += chunk.count(b"\n")
+                left -= len(chunk)
+        end -= size
+    return lines
+
+
 class Transcripts(TranscriptReads):
     def __init__(self) -> None:
         self._followed: dict[str, _Followed] = {}
@@ -161,7 +175,7 @@ class Transcripts(TranscriptReads):
         try:
             kind = kind_of(followed.key, followed.path)
             if kind.public and not kind.public(followed.path):
-                followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
+                followed.offset, followed.partial, followed.base_bytes = 0, b"", 0
                 followed.builder = kind.builder()
                 followed.untold.clear()
                 return []
@@ -171,7 +185,7 @@ class Transcripts(TranscriptReads):
             followed.version = FileVersion.of(followed.path, st)
             rewritten = (kind.public or kind.located_images) and old and not old.continues(followed.version)
             if rewritten or size < followed.offset:  # rewritten: start over
-                followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
+                followed.offset, followed.partial, followed.base_bytes = 0, b"", 0
                 followed.builder = builder_for(followed.path, followed.key)
                 followed.untold.clear()
             if size == followed.offset:
@@ -205,7 +219,7 @@ class Transcripts(TranscriptReads):
         followed.base_bytes = base_bytes
         for tail in (*TAILS, total):
             followed.builder = builder_for(followed.path, followed.key)
-            followed.partial, followed.start = b"", 0
+            followed.partial = b""
             first_read: int | None = None
             start = max(0, total - tail)
             pos = 0
@@ -221,8 +235,11 @@ class Transcripts(TranscriptReads):
                         f.seek(read_from)
                         f.readline()  # skip the cut line
                     actual_start = f.tell()
-                    if first_read is None:  # counted across the prefixes: a seq counts the lines from there
-                        first_read = followed.start = seg_start + actual_start
+                    if first_read is None:
+                        # A seq says its line in the whole conversation, however far in this read starts: the
+                        # same item then keeps its number when a grown file is read again from its end.
+                        first_read = seg_start + actual_start
+                        followed.builder._seq = _lines_before(kind, segments, first_read)
                     remaining = seg_end - actual_start if not is_leaf else None
                     if remaining is not None and remaining <= 0:
                         continue
@@ -277,28 +294,22 @@ class Transcripts(TranscriptReads):
             followed = self._follow(session_id, path, key)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
-            numbering = f"from-{followed.start}" if followed.start else None
-        return Conversation(
-            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering
-        )
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path))
 
     def earlier(self, session_id: str, path: str, before: int, limit: int, key: str | None) -> Conversation:
-        """The latest `limit` items before `before`, numbered as `conversation` numbers this transcript: what its
-        follower's tail does not reach, or has let go of. None left: none."""
+        """The latest `limit` items before `before`: what the follower's tail does not reach, or has let go of.
+        None left: none."""
         kind = kind_of(key, path)
         if kind.store is not None:
             items = [i for i in kind.store(path).after(0, sys.maxsize) if i.seq < before][-limit:]
             return Conversation(session_id=session_id, items=items, latest_seq=0,
                                 thread=kind.agent_id(path), numbering="stored")  # fmt: skip
-        with self._lock:
-            start = self._follow(session_id, path, key).start
         hidden = (kind.public and not kind.public(path)) or (kind.parent and kind.parent(path) is not None)
         try:
-            items = [] if hidden else read_before(kind, path, start, before, limit)
+            items = [] if hidden else read_before(kind, path, before, limit)
         except OSError as exc:
             raise Unavailable("its conversation cannot be read") from exc
-        return Conversation(session_id=session_id, items=items, latest_seq=0, thread=thread_of(path),
-                            numbering=f"from-{start}" if start else None)  # fmt: skip
+        return Conversation(session_id=session_id, items=items, latest_seq=0, thread=thread_of(path))
 
     def poll(self, paths: dict[str, str], ids: Collection[str] | None = None) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops

@@ -247,35 +247,6 @@ def test_a_burst_of_items_in_one_poll_is_passed_on_whole(tmp_path: Path) -> None
     assert len(transcripts.poll({"s1": str(moved)})["s1"]) == FIRST_ITEMS
 
 
-def test_a_long_transcript_read_from_its_end_says_its_lines_are_numbered_from_there(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
-    monkeypatch.setattr("muxtower.sessions.transcripts.FIRST_ITEMS", 5)
-    path = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
-
-    def add(first: int, last: int) -> None:
-        with path.open("a") as out:
-            for n in range(first, last):
-                message = {
-                    "role": "assistant",
-                    "id": f"m{n}",
-                    "content": [{"type": "text", "text": f"r{n} " + "x" * 900}],
-                }
-                row = {"type": "assistant", "uuid": f"u{n}", "timestamp": "2026-01-05T12:00:00Z", "message": message}
-                out.write(json.dumps(row) + "\n")
-
-    add(0, 5)
-    before = Transcripts()
-    whole = before.conversation("s", str(path), 0, 5, "claude-jsonl")
-    add(5, 60)
-    same = before.conversation("s", str(path), 0, 5, "claude-jsonl")
-    again = Transcripts().conversation("s", str(path), 0, 5, "claude-jsonl")
-    assert whole.numbering is None and same.numbering is None  # read on: numbered on
-    assert again.items[-1].text == same.items[-1].text and again.latest_seq < same.latest_seq
-    assert again.numbering and again.numbering.startswith("from-")
-
-
 def test_what_the_tail_does_not_reach_is_read_a_page_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Scrolling up reads on to the conversation's first message, numbered as the latest are."""
     monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
@@ -285,14 +256,14 @@ def test_what_the_tail_does_not_reach_is_read_a_page_at_a_time(tmp_path: Path, m
     path.write_text("".join(line("user" if n % 2 == 0 else "assistant", text) for n, text in enumerate(said)))
     transcripts = Transcripts()
     latest = transcripts.conversation("s1", str(path), 0, 200, "claude-jsonl")
-    assert latest.numbering and len(latest.items) < 200
+    assert 0 < len(latest.items) < 200 and latest.items[0].seq > 16  # read from its end
     items = list(latest.items)
     while (page := transcripts.earlier("s1", str(path), items[0].seq, 50, "claude-jsonl")).items:
         assert len(page.items) <= 50 and page.items[-1].seq < items[0].seq
         assert page.numbering == latest.numbering and page.thread == latest.thread
         items = page.items + items
     assert [i.text for i in items] == said
-    assert len({i.seq for i in items}) == len(items) and items[0].seq < 0
+    assert len({i.seq for i in items}) == len(items) and items[0].seq == 16  # line 1
 
 
 def test_the_route_reads_what_is_before(
@@ -413,3 +384,48 @@ def test_a_session_read_after_the_loop_asked_for_paths_is_not_dropped(tmp_path: 
     assert transcripts.poll({}, {}) == {}  # not among those the paths were asked for: left alone
     append(path, line("assistant", "done"))
     assert texts(transcripts.poll({"s1": str(path)})["s1"]) == ["done"]
+
+
+def _said(fmt: str, n: int) -> str:
+    """One reply of `fmt`'s transcript."""
+    text = f"r{n} " + "x" * 900
+    at = "2026-01-05T12:00:00Z"
+    if fmt == "claude-jsonl":
+        message = {"role": "assistant", "id": f"m{n}", "content": [{"type": "text", "text": text}]}
+        return json.dumps({"type": "assistant", "uuid": f"u{n}", "timestamp": at, "message": message}) + "\n"
+    if fmt == "codex-rollout":
+        payload = {"type": "agent_message", "message": text}
+        return json.dumps({"type": "event_msg", "timestamp": at, "payload": payload}) + "\n"
+    row = {"type": "PLANNER_RESPONSE", "source": "MODEL", "status": "DONE", "created_at": at, "content": text}
+    return json.dumps(row) + "\n"
+
+
+@pytest.mark.parametrize("fmt", ["claude-jsonl", "codex-rollout", "agy-jsonl"])
+def test_an_item_keeps_its_number_however_much_of_the_file_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    """A page keeps the numbers it was given. A restarted daemon that reads a grown file from its end must
+    not give lower ones: the page then never sees anything as newer than what it has."""
+    monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
+    monkeypatch.setattr("muxtower.sessions.transcripts.FIRST_ITEMS", 5)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cid = "00000000-0000-4000-8000-000000000001"  # where agy keeps a conversation; a name the others take too
+    path = tmp_path / ".gemini/antigravity-cli/brain" / cid / ".system_generated/logs/transcript.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text("".join(_said(fmt, n) for n in range(5)))
+    before = Transcripts()
+    before.conversation("s", str(path), 0, 100, fmt)  # read while small: from its start
+    with path.open("a") as f:
+        f.write("".join(_said(fmt, n) for n in range(5, 60)))
+    same = before.conversation("s", str(path), 0, 100, fmt)
+    restarted = Transcripts()
+    again = restarted.conversation("s", str(path), 0, 100, fmt)
+
+    numbered = {i.text: i.seq for i in same.items}
+    assert 0 < len(again.items) < 60  # read from its end
+    assert [(i.seq, i.text) for i in again.items] == [(numbered[i.text], i.text) for i in again.items]
+    assert again.latest_seq == same.latest_seq and again.numbering == same.numbering
+    items = list(again.items)
+    while (page := restarted.earlier("s", str(path), items[0].seq, 10, fmt)).items:
+        items = page.items + items
+    assert [(i.seq, i.text) for i in items] == sorted((seq, text) for text, seq in numbered.items())

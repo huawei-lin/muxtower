@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import BinaryIO
 from urllib.parse import quote
 
-from muxtower.claude_conversation import SLOTS, ConversationBuilder
+from muxtower.claude_conversation import SLOTS
 from muxtower.errors import NotFound
 from muxtower.sessions.file_reading import item_linked_files
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages, compatible, position
@@ -159,19 +159,10 @@ def _located(kind: TranscriptKind, path: str, seq: int, index: int, identity: st
     raise missing
 
 
-def read_before(kind: TranscriptKind, path: str, start: int, before: int, limit: int) -> list[ConversationItem]:
-    """The latest `limit` items before `before`, numbered as a read from byte `start` numbers them: read on from the
-    file's start, the lines ahead of `start` counting down to it."""
-    ahead = read = 0  # `start` counts across a paginated fork's prefixes, as `_iter_lines` reads them
-    for _, raw in _iter_lines(kind, path):
-        if read >= start:
-            break
-        read += len(raw)
-        ahead += 1
+def read_before(kind: TranscriptKind, path: str, before: int, limit: int) -> list[ConversationItem]:
+    """The latest `limit` items before `before`, read on from the file's start (numbered by line, as every read
+    is)."""
     builder = kind.builder()
-    builder._seq = -ahead
-    if isinstance(builder, ConversationBuilder):  # it takes no event numbered at or before the last it saw
-        builder.latest_event_seq = -ahead
     if isinstance(builder, LocatedImages):
         builder.byte_offset = 0
     batch: list[bytes] = []
