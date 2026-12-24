@@ -23,7 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from muxtower import __version__
-from muxtower.errors import Conflict, NotFound
+from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.models import NodeInfo
@@ -32,7 +32,7 @@ from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
 from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
-from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, Listing, Session
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
 
@@ -48,6 +48,8 @@ def slug(name: str) -> str:
     return cleaned or "node"
 
 
+CATCH_UP_SECONDS = (0.0, 2.0, 5.0, 15.0)  # waits before each try at reading a watched conversation again
+CATCH_UP_ITEMS = 100  # as a conversation subscription starts with
 USAGE_STALE_SECONDS = 60.0  # a node reports what it uses every 10 s
 
 
@@ -311,6 +313,36 @@ class Nodes:
                     logger.warning("could not revoke %s on %s yet: %s", token_name, name, exc)
                     continue
             await asyncio.to_thread(self.repo.revoked, name, token_name)
+        await self.catch_up(name, link)
+
+    async def catch_up(self, name: str, link: NodeLink) -> None:
+        """Conversations watched here are read again over a new link: what the node told while it was down never
+        came, and a node that restarted follows none of them until asked. One it cannot read yet (it has just
+        started) is asked again."""
+        watched = set(self.bus.subscribed("conversation:"))
+        with self._lock:
+            node = self.nodes.get(name)
+            sessions = list(node.sessions.values()) if node else []
+        left: dict[str, str] = {}  # the node's id → the id it is listed as here
+        for session in sessions if watched else []:
+            listed = self.listed_as(name, session)
+            if listed is not None and f"conversation:{listed}" in watched:
+                left[session.id] = listed
+        for wait in CATCH_UP_SECONDS:
+            if not left or link.closed:
+                return
+            await asyncio.sleep(wait)
+            for session_id in list(left):
+                params = {"session_id": session_id, "after": 0, "limit": CATCH_UP_ITEMS}
+                try:
+                    said = Conversation.model_validate(await link.call("conversation", params, 20))
+                except (NotFound, Conflict, Unavailable):
+                    continue
+                except Exception as exc:  # noqa: BLE001 - the app's own check still reads it
+                    logger.warning("could not read a conversation on %s again: %s", name, exc)
+                    del left[session_id]
+                    continue
+                self.bus.publish(f"conversation:{left.pop(session_id)}", ConversationNews(said.items, said.thread))
 
     def detach(self, name: str, link: NodeLink) -> None:
         link.close()

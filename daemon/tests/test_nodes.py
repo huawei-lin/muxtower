@@ -399,6 +399,48 @@ def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Pat
     assert heard.get_nowait()[1].thread is None
 
 
+@pytest.mark.parametrize("known_at_once", [True, False])
+def test_a_conversation_watched_is_read_again_when_its_node_links_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known_at_once: bool
+) -> None:
+    """What the node told while the link was down never came, and one that restarted follows nothing."""
+    monkeypatch.setattr("muxtower.nodes.hub.CATCH_UP_SECONDS", (0.0, 0.01))
+    hub, source, bus = nodes(tmp_path)
+    name, _ = hub.claim("mac")
+    hub.on_event(name, "sessions", [report(id="a1"), report(id="a2")])
+    heard: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    bus.subscribe("conversation:mac~a1", heard)
+    asked: list[dict[str, Any]] = []
+    said = {
+        "session_id": "a1",
+        "items": [{"seq": 32, "kind": "reply", "text": "done"}],
+        "latest_seq": 32,
+        "thread": "t",
+    }
+
+    async def run() -> None:
+        async def send(frame: str) -> None:
+            request = json.loads(frame)
+            if request.get("method") != "conversation":
+                return
+            asked.append(request["params"])
+            missing = {"status": 404, "message": "no such session"}  # just restarted: not found yet
+            answer = {"result": said} if known_at_once or len(asked) > 1 else {"error": missing}
+            asyncio.get_running_loop().call_soon(link.answered, {"id": request["id"], **answer})
+
+        async def hangup(code: int) -> None:
+            pass
+
+        link = NodeLink(name, send, hangup)
+        await hub.attach(name, link, Hello(protocol=PROTOCOL, name="mac", version="1"))
+
+    asyncio.run(run())
+    assert [p["session_id"] for p in asked] == ["a1"] * (1 if known_at_once else 2)  # only the one watched
+    topic, news = heard.get_nowait()
+    assert topic == "conversation:mac~a1" and news.thread == "t" and news.items[0].text == "done"
+    assert heard.empty()
+
+
 def test_a_session_resumed_on_its_node_is_listed_live_before_the_node_reports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

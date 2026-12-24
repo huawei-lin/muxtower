@@ -39,6 +39,10 @@ class EventBus:
         published was done before: a reading begun after this has it."""
         return self._told_at.get(topic, float("-inf"))
 
+    def subscribed(self, prefix: str) -> list[str]:
+        """The topics under `prefix` that someone is subscribed to now."""
+        return [t for t, queues in list(self._subscribers.items()) if queues and t.startswith(prefix)]
+
     def subscribe(self, topic: str, queue: asyncio.Queue[Frame]) -> None:
         self._loops.setdefault(queue, _running())
         self._subscribers[topic].add(queue)
