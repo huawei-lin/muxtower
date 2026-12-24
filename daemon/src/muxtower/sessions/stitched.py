@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -35,6 +37,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger("muxtower.stitched")
 
 READ_BATCH = 512
+ENDED_KEPT = 8  # ended segments kept as read, each at most its format's MAX_ITEMS
+_ended: OrderedDict[tuple[object, ...], list[ConversationItem]] = OrderedDict()
+_ended_lock = threading.Lock()
 
 
 def stitched_thread(session_id: str) -> str:
@@ -108,6 +113,31 @@ def read_transcript_slice(
     return out
 
 
+def _read_ended_slice(path: str, key: str | None, *, start_seq: int, end_seq: int | None) -> list[ConversationItem]:
+    """`read_transcript_slice` of an ended segment: history, so read once for as long as its file stays as it was.
+    One reader at a time: those asking together wait for the first rather than each parsing it (a forked
+    conversation can be hundreds of megabytes, and the view stays blank until it is read)."""
+    kind = kind_of(key, path)
+    hidden = (kind.public and not kind.public(path)) or (kind.parent and kind.parent(path) is not None)
+    try:
+        info = None if kind.store is not None or hidden else kind.stat(path)
+    except OSError:
+        info = None
+    if info is None:  # a store of its agent's own, or nothing to read: no file whose state says it is the same
+        return read_transcript_slice(path, key, start_seq=start_seq, end_seq=end_seq)
+    what = (path, key, start_seq, end_seq, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    with _ended_lock:
+        if (items := _ended.get(what)) is None:
+            items = read_transcript_slice(path, key, start_seq=start_seq, end_seq=end_seq)
+            if items:  # none may be a read that failed: tried again next time
+                _ended[what] = items
+                while len(_ended) > ENDED_KEPT:
+                    _ended.popitem(last=False)
+        else:
+            _ended.move_to_end(what)
+        return list(items)
+
+
 def read_segment_raw_items(
     seg: SessionSegment,
     *,
@@ -128,7 +158,8 @@ def read_segment_raw_items(
             return [i for i in conv.items if i.seq > seg.start_seq]
         except (Unavailable, OSError):
             return []
-    return read_transcript_slice(path, seg.transcript_key, start_seq=seg.start_seq, end_seq=seg.end_seq)
+    read = read_transcript_slice if seg.end_seq is None else _read_ended_slice
+    return read(path, seg.transcript_key, start_seq=seg.start_seq, end_seq=seg.end_seq)
 
 
 def read_segment_display_items(
