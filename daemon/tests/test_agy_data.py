@@ -1,4 +1,4 @@
-"""Public rows, search and working folder share a single guarded log."""
+"""Conversation, search and working folder share a single guarded log."""
 
 import json
 import os
@@ -170,3 +170,80 @@ def test_tool_call_details_cover_agy_1_6_tools(log: Path) -> None:
         ("update_steps", "Deploy cluster"),
         ("swarm", "add worker-1"),
     ]
+
+
+def whole(log: Path) -> Path:
+    return log.with_name("transcript_full.jsonl")
+
+
+def reply(text: str) -> str:
+    return line("PLANNER_RESPONSE", source="MODEL", content=text)
+
+
+def test_clipped_text_is_read_whole(log: Path, tmp_path: Path) -> None:
+    # agy clips long fields in the public log and keeps them whole beside it, one row for one row.
+    prompt = "<USER_REQUEST>Ask {}</USER_REQUEST>"
+    call = {"name": "run_command", "args": {"CommandLine": json.dumps("echo <truncated 3 bytes>")}}
+    log.write_text(
+        line("USER_INPUT", source="USER_EXPLICIT", content=prompt.format("<truncated 9 bytes>"))
+        + line("PLANNER_RESPONSE", source="MODEL", tool_calls=[call])
+        + reply("head <truncated 789 bytes> tail")
+    )
+    call["args"]["CommandLine"] = '"quoted program" --flag'
+    whole(log).write_text(
+        line("USER_INPUT", source="USER_EXPLICIT", content=prompt.format("everything"))
+        + line("PLANNER_RESPONSE", source="MODEL", tool_calls=[call])
+        + reply("head middle tail")
+    )
+    path = str(log)
+    said = ["Ask everything", '"quoted program" --flag', "head middle tail"]
+    reader = Transcripts()
+    assert [i.text for i in reader.conversation("s", path, 0, 10, KEY).items] == said
+    assert [i.text for i in reader.window("s", path, SLOTS, 10, KEY).items] == said
+    session = SimpleNamespace(id="s", node=None, state="idle", archived_at=None, runtime="example")
+    local = SimpleNamespace(
+        repo=SimpleNamespace(get=lambda sid: session), transcript_of=lambda sid: path, transcript_key=lambda name: KEY
+    )
+    directory = SimpleNamespace(recent=lambda tick: [session], local=local)
+    indexer = Indexer(SearchIndex(tmp_path / "search.db"), directory, None, lambda: True)
+    assert indexer.tick() == 2  # the prompt and the reply
+    assert [h.seq for h in indexer.index.search("middle")] == [3 * SLOTS]
+    with whole(log).open("a") as f:
+        f.write(reply("appended whole"))
+    with log.open("a") as f:
+        f.write(reply("appended <truncated 5 bytes>"))
+    assert [i.text for i in reader.poll({"s": path})["s"]] == ["appended whole"]
+    assert indexer.tick() == 1
+
+
+def test_index_and_follower_start_over_when_the_whole_log_appears(log: Path, tmp_path: Path) -> None:
+    log.write_text(reply("head <truncated 789 bytes> tail"))
+    path = str(log)
+    session = SimpleNamespace(id="s", node=None, state="idle", archived_at=None, runtime="example")
+    local = SimpleNamespace(
+        repo=SimpleNamespace(get=lambda sid: session), transcript_of=lambda sid: path, transcript_key=lambda name: KEY
+    )
+    directory = SimpleNamespace(recent=lambda tick: [session], local=local)
+    indexer = Indexer(SearchIndex(tmp_path / "search.db"), directory, None, lambda: True)
+    reader = Transcripts()
+    assert reader.conversation("s", path, 0, 10, KEY).items[0].text == "head <truncated 789 bytes> tail"
+    assert indexer.tick() == 1
+    whole(log).write_text(reply("head " + "middle " * 40 + "tail") + reply("next"))
+    assert [i.text for i in reader.poll({"s": path})["s"]] == ["head " + "middle " * 40 + "tail", "next"]
+    assert indexer.tick() == 2
+    assert [h.seq for h in indexer.index.search("middle")] == [SLOTS]
+    assert indexer.index.search("truncated") == []
+
+
+@pytest.mark.parametrize("unsafe", ["symlink", "hardlink", "directory"])
+def test_unsafe_whole_log_is_not_read(log: Path, tmp_path: Path, unsafe: str) -> None:
+    log.write_text(reply("public"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text(reply("hidden"))
+    if unsafe == "symlink":
+        whole(log).symlink_to(elsewhere)
+    elif unsafe == "hardlink":
+        os.link(elsewhere, whole(log))
+    else:
+        whole(log).mkdir()
+    assert [i.text for i in Transcripts().conversation("s", str(log), 0, 10, KEY).items] == ["public"]

@@ -1,4 +1,4 @@
-"""Antigravity's public conversation log. Never surface injected context; attach reasoning as collapsible thinking."""
+"""Antigravity's conversation log. Never surface injected context; attach reasoning as collapsible thinking."""
 
 import json
 from datetime import datetime
@@ -13,12 +13,15 @@ from muxtower.sessions.models import ConversationItem, ConversationItemKind, Ite
 
 
 def argument(value: object) -> str | None:
-    """The public log encodes individual string arguments as JSON strings."""
+    """The public log encodes each string argument as a JSON string; the whole one keeps it as it is, which may
+    itself begin with a quote."""
     if isinstance(value, str) and value.startswith('"'):
         try:
-            value = json.loads(value)
+            decoded = json.loads(value)
         except (ValueError, RecursionError):
-            return None
+            decoded = None
+        if isinstance(decoded, str):
+            value = decoded
     return value if isinstance(value, str) and value and "\x00" not in value else None
 
 

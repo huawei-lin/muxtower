@@ -161,7 +161,7 @@ class Transcripts(TranscriptReads):
                 followed.offset, followed.start, followed.partial, followed.base_bytes = 0, 0, b"", 0
                 followed.builder = kind.builder()
                 return []
-            st = os.stat(followed.path)
+            st = kind.stat(followed.path)
             size = st.st_size
             old = followed.version
             followed.version = FileVersion.of(followed.path, st)

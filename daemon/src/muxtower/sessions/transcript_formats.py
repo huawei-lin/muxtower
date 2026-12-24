@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol
 
 from muxtower.agents.agy import AgyTranscript, conversation_id, working_dir
-from muxtower.agents.agy_files import open_public, public_file
+from muxtower.agents.agy_files import content_file, open_content, public_file
 from muxtower.agents.codex.metadata import identify, indexed, rollout_parent, rollout_prefixes
 
 if TYPE_CHECKING:
@@ -69,6 +69,8 @@ class TranscriptKind:
     opener: Callable[[str], BinaryIO] | None = None
     cwd: Callable[[Any], str | None] | None = None
     index_by_builder: bool = False
+    # The file its lines are read from, when not the one that names it: what `stat` and `opener` both read.
+    content: Callable[[str], str] | None = None
     located_images: bool = False
     identify: Callable[[str, str], tuple[str, bool, bool] | None] | None = None
     indexed: Callable[[str, str], str | None] | None = None
@@ -77,6 +79,10 @@ class TranscriptKind:
 
     def open(self, path: str) -> BinaryIO:
         return self.opener(path) if self.opener else open(path, "rb")
+
+    def stat(self, path: str) -> os.stat_result:
+        """Of the file `open` reads: its size and offsets are that file's."""
+        return os.stat(self.content(path) if self.content else path)
 
 
 def uuid_at_end(path: str) -> str | None:
@@ -157,7 +163,8 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         by_line=True,
         thread=conversation_id,
         public=public_file,
-        opener=open_public,
+        opener=open_content,
+        content=content_file,
         cwd=working_dir,
         index_by_builder=True,
     ),

@@ -12,7 +12,6 @@ Only prompts and replies are indexed, each capped (`text.py`). A node indexes it
 asks it (`search.service`). Off (`search.full_text`), it does nothing and the index file is deleted."""
 
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -174,7 +173,7 @@ class Indexer:
                 self.index.forget([t.key])
             return 0, 0
         try:
-            st = os.stat(t.path)
+            st = kind.stat(t.path)
         except OSError:
             return 0, 0
         stamp = f"{st.st_size}:{st.st_mtime_ns}"

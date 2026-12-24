@@ -160,8 +160,10 @@ network access, wrapped or multi-select questions and ambiguous screens such
 as a queued prompt still visible above a new menu. No option is auto-selected.
 
 **Conversation and search.** For the default home, a unique open presence lock
-or a validated hook can identify the conversation. muxtower reads the public
-`transcript.jsonl` under `~/.gemini/antigravity-cli/brain/`. It skips thinking
+or a validated hook can identify the conversation. muxtower reads
+`transcript_full.jsonl` under `~/.gemini/antigravity-cli/brain/`, as the public
+`transcript.jsonl` beside it clips long text (`<truncated N bytes>`); without the
+full log it reads the public one. It skips thinking
 and raw tool output. An ambiguous lock or a missing public log can leave only
 Screen available. Archived conversations depend on the CLI keeping those logs.
 

@@ -7,7 +7,6 @@ when first asked (further back, a step at a time, until a line names a folder), 
 appended since. A file that shrank or was replaced is read again from its end."""
 
 import json
-import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -61,7 +60,7 @@ class TranscriptCwds:
             kind = kind_of(key, transcript)
             if kind.public and not kind.public(transcript):
                 raise FileNotFoundError
-            st = os.stat(transcript)
+            st = kind.stat(transcript)
         except OSError:
             with self._lock:
                 self._read.pop(transcript, None)
