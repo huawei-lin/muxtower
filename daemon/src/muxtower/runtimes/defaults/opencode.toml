@@ -99,6 +99,12 @@ state = "idle"
 pattern = 'ctrl\+p\s+commands'
 last_lines = 16
 
+# The last line in its box: agent, model with its provider, and variant when one is chosen ("Build · Claude Sonnet 5
+# Anthropic · high", 1.18.30; "Build ·Claude…· high" on a narrow screen, over an empty line).
+[model_shown]
+above_lines = 3
+above = ['^[ \t]*┃[ \t]+[^·\n]+·[ \t]*(?P<model>[^·…\n]+?)(?:[ \t]*·[ \t]*(?P<effort>[\w-]+))?[ \t]*(?:\n[ \t]*┃[ \t]*)*\Z']
+
 [context]
 # What its permission box asks about: the command ("$ ls"), else its heading ("# Shell command").
 detail = [

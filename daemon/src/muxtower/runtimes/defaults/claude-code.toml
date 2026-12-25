@@ -397,6 +397,17 @@ shown = '(?m)^❯[^\n]*\n(?:[ \t][^\n]*\n)*?[ \t]+(?:⎿\s+Queued\s+·\s+)?ctrl\
 box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+messages\s*)?\n─{8,}'
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
+# What it says right above its box (2.1.356). Its model shortcut (Option+P) leaves a notice there, and nothing in its
+# transcript: "∷ Model set to opus (claude-opus-5-6) for this session only". The effort in force shows at the right for a
+# while after a change of either ("● high · /effort"). What /model and /effort answer is in the transcript, with when:
+# read there, since a resumed conversation draws its old ones again.
+[model_shown]
+above = [
+  '^∷ +Model\s+set\s+to\s+[^(]{1,80}\(\s*(?P<model>[\w.:/@-]+)(?:\[\w+\])?\s*\)[^\n]*(?:\n(?:[ \t][^\n]*)?)*\Z',
+  '[ \t]\S (?P<effort>low|medium|high|xhigh|max) · /effort\s*\Z',
+]
+logged = '⎿\s+(?:Set\s+(?:model|effort)|Effort)\s'
+
 [background_tasks]
 timer = '(?i)(?:^|[·,])[ \t]*([1-9]\d*[ \t]+timers?(?:[ \t]+running)?)[ \t]*(?=[·,]|$)'
 goal = '(?:^|·)[ \t]*/goal[ \t]+(active|paused)(?=[ \t]*(?:·|$))'

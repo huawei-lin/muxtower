@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, cast
@@ -47,6 +47,7 @@ from muxtower.tokens.store import LogRead, TokenStore
 logger = logging.getLogger("muxtower.tokens")
 
 POLL_SECONDS = 10.0
+WOKEN_SECONDS = 0.5  # from a change of model seen on a screen to the read: its log is written about then
 CATCH_UP_SECONDS = 2.0  # between rounds while a log's history is still being read (a round costs ~0.1 s of CPU)
 READ_BUDGET = 16 * 1024 * 1024  # bytes read a round, over every log: a first read of a long log takes a few rounds
 SLOW_ROUND = 0.5  # seconds: a round that took longer halves the next one's budget (back up as rounds go quick)
@@ -209,6 +210,13 @@ class TokenUsage:
         self.behind = False  # a log's history was still being read at the last round
         self.budget = READ_BUDGET  # bytes the next round may read
         self.clock: Callable[[], float] = time.monotonic
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._woken = asyncio.Event()
+
+    def wake(self) -> None:
+        """From any thread: read the logs soon instead of at the next round."""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._woken.set)
 
     # --- what the card shows ------------------------------------------------------------------------
 
@@ -310,7 +318,7 @@ class TokenUsage:
     def _seen_in_use(self, watched: Watched) -> InUse | None:
         """Blocking (once for a log read before this was kept: its end). The model its current log says it works
         with, else the log read last that names one: a /clear's new log does not until its first response."""
-        known = self._known(watched.session_id)
+        known, chosen = self._known(watched.session_id), None  # an effort chosen in a log that names no model yet
         make = USAGE_READERS[watched.usage.reader]
         for log in sorted(known.values(), key=lambda log: (log.path == watched.path, log.read_at), reverse=True):
             if not log.state.get("caught_up"):  # its history: what it says is past
@@ -319,8 +327,10 @@ class TokenUsage:
                 log = self._keep_in_use(watched, log)
             # A session switched to another agent keeps the logs of the one before.
             if log.state.get("reader") == watched.usage.reader and (seen := make(log.state).in_use()) is not None:
-                return seen
-        return None
+                if seen.model:
+                    return replace(seen, effort=chosen.effort, effort_at=chosen.effort_at) if chosen else seen
+                chosen = chosen or seen
+        return chosen
 
     def _keep_in_use(self, watched: Watched, log: LogRead) -> LogRead:
         """Blocking. A log read by a release before the model in use was kept, with it."""
@@ -613,7 +623,7 @@ class TokenUsage:
     ) -> None:
         # Its own thread, at a lower priority: a first read of long logs is mostly JSON parsing.
         reading = ThreadPoolExecutor(1, thread_name_prefix="token-usage", initializer=_lower_priority)
-        loop = asyncio.get_running_loop()
+        loop = self._loop = asyncio.get_running_loop()
         try:
             if kept is not None:
                 try:
@@ -626,6 +636,14 @@ class TokenUsage:
                         bus.publish("sessions", None)
                 except Exception:
                     logger.exception("token usage poll failed")
-                await asyncio.sleep(min(seconds, CATCH_UP_SECONDS) if self.behind else seconds)
+                try:
+                    await asyncio.wait_for(
+                        self._woken.wait(), min(seconds, CATCH_UP_SECONDS) if self.behind else seconds
+                    )
+                    await asyncio.sleep(WOKEN_SECONDS)
+                except TimeoutError:
+                    pass
+                self._woken.clear()
         finally:
+            self._loop = None
             reading.shutdown(wait=False, cancel_futures=True)

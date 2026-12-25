@@ -20,11 +20,12 @@ Keyed by format (a runtime's `[usage] reader`), never by runtime.
   `model_context_window`, where the event gives them.
 
 - The model in use (`in_use`), with its reasoning effort, by each format: Claude Code's assistant lines say both
-  (`message.model`, `effort`, seen in 2.1.347 to 2.1.356); Codex's `turn_context` (`model`, `effort`) and its
-  `thread_settings_applied` event (`model`, `reasoning_effort`), which also comes as soon as the owner changes either
-  (0.179.0); an Antigravity model's name ends in its effort ("gemini-4-carbon-high", 1.6.3: `agy models`); an OpenCode
-  message has its `variant` ("default": none chosen; 1.18.30, its source). A line without an effort says its model has
-  none, or that its agent is older.
+  (`message.model`, `effort`, seen in 2.1.347 to 2.1.356), and what /model and /effort answered, logged as they ran,
+  names the model as people read it ("Opus 5.6") or the effort (2.1.356; its model shortcut logs nothing); Codex's
+  `turn_context` (`model`, `effort`) and its `thread_settings_applied` event (`model`, `reasoning_effort`), which also
+  comes as soon as the owner changes either (0.179.0); an Antigravity model's name ends in its effort
+  ("gemini-4-carbon-high", 1.6.3: `agy models`); an OpenCode message has its `variant` ("default": none chosen;
+  1.18.30, its source). A line without an effort says its model has none, or that its agent is older.
 
 - `opencode-store`: OpenCode keeps its conversations in SQLite (`opencode.db`), not in a log, so this reader's
   `source` is "store": it is handed a session's parts in the order they were first written, from a cursor
@@ -60,6 +61,7 @@ A reader keeps what it needs to go on after a restart in `state` (JSON), stored 
 store, its cursor)."""
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -99,12 +101,14 @@ class Reading:
 class InUse:
     """The model an agent's log last says it works with."""
 
-    model: str
+    model: str  # "": an effort chosen before the log named a model
     effort: str | None
     at: datetime
+    effort_at: datetime | None = None  # the effort was chosen on its own, then: later than the model was named
 
     def state(self) -> dict[str, Any]:
-        return {"model": self.model, "effort": self.effort, "at": self.at.isoformat()}
+        kept = {"model": self.model, "effort": self.effort, "at": self.at.isoformat()}
+        return {**kept, "effort_at": self.effort_at.isoformat()} if self.effort_at else kept
 
 
 def _in_use(model: object, effort: object, at: datetime) -> InUse | None:
@@ -115,7 +119,11 @@ def _in_use(model: object, effort: object, at: datetime) -> InUse | None:
 
 def _in_use_kept(said: dict[str, Any]) -> InUse | None:
     kept = said.get("in_use")
-    return _in_use(kept.get("model"), kept.get("effort"), _when(kept.get("at"))) if isinstance(kept, dict) else None
+    if not isinstance(kept, dict):
+        return None
+    if (chosen := kept.get("effort_at")) and isinstance(kept.get("model"), str):
+        return InUse(kept["model"], kept.get("effort"), _when(kept.get("at")), _when(chosen))
+    return _in_use(kept.get("model"), kept.get("effort"), _when(kept.get("at")))
 
 
 NAMED_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
@@ -125,6 +133,27 @@ def split_effort(model: str) -> tuple[str, str | None]:
     """A model's name that ends in its effort ("gemini-4-carbon-high"), as the two."""
     name, _, last = model.rpartition("-")
     return (name, last) if name and last in NAMED_EFFORTS else (model, None)
+
+
+COMMAND_SAID = "<local-command-stdout>"
+CHOSE_MODEL = re.compile(r"Set model to `([^`(]+?)(?: \(([^`)]*)\))?`")
+WITH_EFFORT = re.compile(r"\bwith `?([a-z]+)`? effort\b")
+CHOSE_EFFORT = re.compile(r"(?:Set effort level|Effort level set|Effort set) to `?([a-z]+)")
+BOLD = re.compile(r"(?:\x1b\[[0-9;]*m)+")
+
+
+def _claude_chose(said: str, using: InUse | None, at: datetime) -> InUse | None:
+    """What a /model or an /effort in Claude Code leaves in use, by its answer; None: it changed neither. Another
+    model's effort is not known unless the answer says it."""
+    said = BOLD.sub("`", said.removeprefix(COMMAND_SAID))
+    if match := CHOSE_MODEL.match(said):
+        name, note = match.groups()
+        effort = WITH_EFFORT.search(said, match.end())
+        return _in_use(note if note and note.startswith("claude-") else name, effort and effort[1], at)
+    if match := CHOSE_EFFORT.match(said):
+        level = match[1] if match[1] in NAMED_EFFORTS else None
+        return InUse(using.model if using else "", level, using.at if using else at, at)
+    return None
 
 
 class UsageReader(Protocol):
@@ -219,7 +248,7 @@ class ClaudeTranscriptReader:
     contexts_in_responses = True  # a response's input is its request's context: the largest is the session's
     effort_in_model = False
     # A line that names neither is not parsed: most of a transcript is tool results, never read for usage.
-    WANTED = (b'"usage"', b"compact_boundary")
+    WANTED = (b'"usage"', b"compact_boundary", b"<local-command-stdout>Set ", b"<local-command-stdout>Effort ")
 
     def __init__(self, state: dict[str, Any] | None = None) -> None:
         said = state or {}
@@ -253,7 +282,12 @@ class ClaudeTranscriptReader:
             self._compacted(payload)
             return None
         message = payload.get("message")
-        if payload.get("type") != "assistant" or not isinstance(message, dict):
+        if not isinstance(message, dict):
+            return None
+        said = message.get("content")
+        if payload.get("type") == "user" and isinstance(said, str) and said.startswith(COMMAND_SAID):
+            self._in_use = _claude_chose(said, self._in_use, _when(payload.get("timestamp"))) or self._in_use
+        if payload.get("type") != "assistant":
             return None
         usage, model = message.get("usage"), message.get("model")
         key = message.get("id") or payload.get("requestId")

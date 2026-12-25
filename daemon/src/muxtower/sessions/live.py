@@ -160,6 +160,10 @@ class LiveSession:
     goal: str | None = None
     timer: str | None = None
     background_tasks: list[str] = field(default_factory=list)  # running tasks/timers/shells shown in terminal status
+    # The model and the effort its screen last showed ("": none), each with when it last did (`tokens/in_use.py`).
+    model_shown: tuple[str, datetime] | None = None
+    effort_shown: tuple[str, datetime] | None = None
+    model_logged: str | None = None  # the notice on screen of a change its log has too
 
     # Pending async follow-up questions read from the transcript while a collapsed prompt shows above the box.
     async_questions: TranscriptQuestionBatch | None = None

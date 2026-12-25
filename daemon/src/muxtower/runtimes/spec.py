@@ -36,6 +36,7 @@ from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
 from muxtower.runtimes.model_discovery import MODEL_DISCOVERERS
+from muxtower.runtimes.model_shown import ModelReader, ModelShown, ModelShownConfig
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, ModeInfo, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.runtimes.resets import reset_time, usable_formats
@@ -790,6 +791,8 @@ class RuntimeConfig(BaseModel):
     suggestion: Annotated[SuggestionConfig | None, MERGE_TABLE] = None
     send_queued: Annotated[SendQueuedConfig | None, MERGE_TABLE] = None
     background_tasks: Annotated[BackgroundTasksConfig | None, MERGE_TABLE] = None
+    # Where its screen says the model and effort it works with now (`runtimes/model_shown.py`).
+    model_shown: Annotated[ModelShownConfig | None, MERGE_TABLE] = None
 
     busy_input: Annotated[BusyInputConfig | None, SHIPPED, MERGE_TABLE] = None
     approve: Annotated[ApproveConfig, MERGE_TABLE] = Field(default_factory=ApproveConfig)
@@ -1028,6 +1031,10 @@ class Runtime:
         self.background_task_keeps_busy = (
             each("background_tasks.keeps_busy_patterns", bg.keeps_busy_patterns) if bg else []
         )
+        self.model_reader = ModelReader.of(config.name, config.model_shown) if config.model_shown else None
+        # Its patterns here too, as the interaction's below: their timing test finds them.
+        reader = self.model_reader
+        self.model_patterns = [*reader.below, *reader.above, reader.logged] if reader else []
         submit = config.submit
         self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
         self.submit_image = maybe("submit.image", submit.image) if submit else None
@@ -1443,22 +1450,34 @@ class Runtime:
             return []
         if isinstance(box, int):
             above = lines[max(0, box - cfg.above_prompt_lines) : box] if cfg.above_prompt_lines else []
-            # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
-            # skip only the prompt cursor line itself (e.g. Codex's `› ` composer line).
-            if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
-                close = next(
-                    (
-                        i
-                        for i in range(box + 1, len(lines))
-                        if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
-                    ),
-                    len(lines),  # incomplete redraw: never scan a wrapped draft
-                )
-                below = lines[close + 1 :]
-            else:
-                below = lines[box + 1 :]
+            below = self._below_box(lines, box)
             return below if below_only else [*above, *below]
         return [] if below_only or cfg.require_prompt else lines[-cfg.last_lines :]
+
+    @staticmethod
+    def _below_box(lines: list[str], box: int) -> list[str]:
+        """The lines under the input box that starts at `box`."""
+        # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
+        # skip only the prompt cursor line itself (e.g. Codex's `› ` composer line).
+        if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
+            close = next(
+                (
+                    i
+                    for i in range(box + 1, len(lines))
+                    if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
+                ),
+                len(lines),  # incomplete redraw: never scan a wrapped draft
+            )
+            return lines[close + 1 :]
+        return lines[box + 1 :]
+
+    def model_shown_of(self, screen: str) -> ModelShown | None:
+        """The model and effort shown around the input box; None while the box does not show."""
+        if self.model_reader is None:
+            return None
+        lines = screen.rstrip().splitlines()
+        box = self.box_at(lines)
+        return self.model_reader.read(lines[:box], self._below_box(lines, box)) if isinstance(box, int) else None
 
     def footer_status(self, screen: str) -> tuple[str | None, str | None]:
         """The goal and timer count below a visible prompt. Exclude even nearby conversation text."""

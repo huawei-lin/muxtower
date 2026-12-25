@@ -22,8 +22,8 @@ from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.infra.procfs import one_parent_table
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue
-from muxtower.runtimes.spec import Classification
-from muxtower.sessions.live import ScreenState
+from muxtower.runtimes.spec import Classification, Runtime
+from muxtower.sessions.live import LiveSession, ScreenState
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import (
@@ -98,6 +98,7 @@ class Monitor(Reconciler):
         self._sessions_changed = threading.Event()
         # Set by the app: what runs after each tick (messages held for a prompt go in, typed ones checked as sent).
         self.after_tick: list[Callable[[], None]] = []
+        self.model_logged: Callable[[], None] = lambda: None  # set by the app: a log has a new choice of model
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
         self.async_questions = TranscriptQuestions()  # queued async questions read once per transcript version
@@ -387,6 +388,8 @@ class Monitor(Reconciler):
                 background_tasks = runtime.background_tasks_of(text) if runtime and not live.shared else []
                 if background_tasks != live.background_tasks:
                     live.background_tasks, result.sessions_changed = background_tasks, True
+                if runtime and not live.shared and self._model_shown(live, runtime, text, wall):
+                    result.sessions_changed = True
 
                 if classification.state == AgentState.NEEDS_ANSWER and (
                     classification.above_prompt or not classification.detail or classification.menu is None
@@ -519,6 +522,23 @@ class Monitor(Reconciler):
                             finally:
                                 live.writing.release()
         return slowest
+
+    def _model_shown(self, live: LiveSession, runtime: Runtime, text: str, wall: float) -> bool:
+        """Notes the model and effort the screen shows; whether either is news."""
+        if (shown := runtime.model_shown_of(text)) is None:
+            return False
+        if shown.logged != live.model_logged:
+            live.model_logged = shown.logged
+            if shown.logged:
+                self.model_logged()
+        at, changed = datetime.fromtimestamp(wall, UTC), False
+        if shown.model is not None:
+            changed = live.model_shown is None or live.model_shown[0] != shown.model
+            live.model_shown = shown.model, at
+        if shown.effort is not None:
+            changed |= live.effort_shown is None or live.effort_shown[0] != shown.effort
+            live.effort_shown = shown.effort, at
+        return changed
 
     def _suggest(self, record: Any, live: Any, runtime: Any, c: Classification, text: str, ansi: str | None) -> bool:
         """The prompt its agent suggests, while it waits at its prompt: the input line's text, read in colour

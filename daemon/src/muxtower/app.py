@@ -480,6 +480,7 @@ def create_app(
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
     directory.model_in_use = token_usage.in_use
+    monitor.model_logged = token_usage.service.wake
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
     directory.fresh_sender = lambda sid, sender: fresh_starts.repo.remember_sender(sid, sender, fresh_starts.clock())
     directory.older_fresh_start = lambda name: bool(

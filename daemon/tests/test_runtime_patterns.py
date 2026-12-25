@@ -197,7 +197,7 @@ OWN = {
     "name", "binary", "hooks", "default_state", "auto_approve_states", "rules", "prompt", "prompt_last_lines",
     "prompt_start",
     "panel_rule", "panel_lines", "menu", "context", "suggestion", "send_queued", "background_tasks", "approve", "deny",
-    "panel", "permission_modes", "trust", "interaction",
+    "model_shown", "panel", "permission_modes", "trust", "interaction",
 }  # fmt: skip
 
 

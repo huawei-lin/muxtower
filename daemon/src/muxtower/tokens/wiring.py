@@ -6,7 +6,9 @@ is read is the conversation its pane shows (`SessionRecord.agent_id`, which the 
 locates it (its transcript format's `locate`), and the others its pane showed before (a /new, a switch: the
 `session_agent_ids` kept for it), which stay counted."""
 
+import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,11 +22,13 @@ from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.transcripts import thread_of
-from muxtower.tokens.in_use import in_use
+from muxtower.tokens.in_use import in_use, listed_model
 from muxtower.tokens.models import ModelInUse, SessionUsage
-from muxtower.tokens.readers import USAGE_READERS, source_of
+from muxtower.tokens.readers import USAGE_READERS, source_of, split_effort
 from muxtower.tokens.service import TokenUsage, Watched
 from muxtower.tokens.store import TokenStore
+
+UNLISTED_SECONDS = 60.0  # before a model its runtime did not list is looked up again
 
 
 def _source(spec: RuntimeConfig) -> str:
@@ -40,6 +44,7 @@ class LocalTokens:
         self.archive = archive
         self.owner_zone = owner_zone
         self.service = TokenUsage(TokenStore(db), self.watched)
+        self._named: dict[tuple[str, str, str | None], tuple[str, float]] = {}  # (runtime, name, effort) → id, when
         archive.deleted = self.service.forget
         sessions.forgotten = self.forgotten
 
@@ -82,13 +87,36 @@ class LocalTokens:
         return kind.locate(agent_id) if kind is not None and kind.locate is not None and agent_id else None
 
     def in_use(self, session: Session) -> ModelInUse | None:
-        """The model it works with now (`in_use.py`), for its card: what its logs said as last read."""
+        """The model it works with now (`in_use.py`), for its card: what its logs said as last read, and its screen."""
         runtime = self.sessions.runtimes.get(session.runtime)
         usage = runtime.config.usage if runtime else None
+        in_name = usage is not None and USAGE_READERS[usage.reader](None).effort_in_model
+        seen, live = self.service.in_use(session.id), self.sessions.live.get(session.id)
+        shown, effort = (live.model_shown, live.effort_shown) if live else (None, None)
+        if runtime is not None:
+            if seen and " " in seen.model:  # as people read it: a choice its log has, no response yet
+                seen = replace(seen, model=self._model_id(runtime.config, seen.model, None, session.model))
+            if shown:
+                known = [m for m in (seen and seen.model, session.model) if m]
+                found = self._model_id(runtime.config, shown[0], effort[0] if effort else None, *known)
+                shown = split_effort(found)[0] if in_name else found, shown[1]
         return in_use(
-            self.service.in_use(session.id), session.model, session.effort, self.sessions.options_at.get(session.id),
-            usage is not None and USAGE_READERS[usage.reader](None).effort_in_model,
-        )  # fmt: skip
+            seen, session.model, session.effort, self.sessions.options_at.get(session.id), in_name, shown, effort
+        )
+
+    def _model_id(self, spec: RuntimeConfig, name: str, effort: str | None, *known: str | None) -> str:
+        """The model a screen or an answer calls `name`: one of `known`, else one its runtime lists (looked up once;
+        again after a while when none was)."""
+        if (found := listed_model(name, effort, tuple(m for m in known if m), ())) != name or name in known:
+            return found
+        key, now = (spec.name, name, effort), time.monotonic()
+        found, at = self._named.get(key, (name, float("-inf")))
+        if found == name and now - at > UNLISTED_SECONDS:
+            catalog = self.sessions.model_catalog
+            models = catalog.models_for(spec) if catalog else spec.models
+            found = listed_model(name, effort, (), tuple((m.label, m.id) for m in models))
+            self._named[key] = found, now
+        return found
 
     def _now(self, session: Session, spec: RuntimeConfig, record: SessionRecord | None) -> str | None:
         """The session's log now: its transcript, or its conversation in its agent's store."""

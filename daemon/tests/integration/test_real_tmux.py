@@ -1155,3 +1155,37 @@ def test_codex_drafts_and_approvals_are_told_apart_in_a_real_pane(tmp_path: Path
             assert bool(runtime.parse_menu(captured)) == bool(choices), name
     finally:
         _drop(socket)
+
+
+@pytest.mark.parametrize("cols", [46, 120])
+def test_the_model_line_of_each_agent_is_read_off_a_real_pane(tmp_path: Path, cols: int) -> None:
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.terminal.ports import PaneRef
+
+    rule = "─" * cols
+    notice = "∷ Model set to opus (claude-opus-5-6) for this session only"
+    screens = {  # each as its agent draws it, wrapped by tmux in the narrow pane
+        "claude-code": (f"● 好了 “done”\n\n{notice}\n\n\n{rule}\n❯ \n{rule}\n", ("claude-opus-5-6", None)),
+        "codex": (f"{rule}\n› Ask\n{rule}\n  GPT-6.2-Sol medium · ~/projects/网页\n", ("GPT-6.2-Sol", "medium")),
+        "antigravity": (f"{rule}\n>\n{rule}\n? for shortcuts    Gemini Carbon · high", ("Gemini Carbon", "high")),
+        "opencode": (
+            f"  ┃\n  ┃  Build · GPT-5.6 Terra Pro OpenAI · low\n  ╹{'▀' * 40}\n    ctrl+p commands",
+            ("GPT-5.6 Terra Pro OpenAI", "low"),
+        ),
+    }
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    runtimes = load_runtimes(None)
+    try:
+        for name, (screen, expected) in screens.items():
+            (tmp_path / name).write_text(screen)
+            argv = ["tmux", "-L", socket, "-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name,
+                    "-x", str(cols), "-y", "30", f"cat {tmp_path / name}; sleep 60"]  # fmt: skip
+            pane = subprocess.run(argv, capture_output=True, text=True, check=True).stdout.strip()
+            deadline, shown = time.monotonic() + 5, None
+            while shown is None or (shown.model, shown.effort) != expected:
+                assert time.monotonic() < deadline, f"{name}: {shown}"
+                time.sleep(0.05)
+                shown = runtimes[name].model_shown_of(TmuxCli().capture(PaneRef(socket, pane)) or "")
+    finally:
+        _drop(socket)

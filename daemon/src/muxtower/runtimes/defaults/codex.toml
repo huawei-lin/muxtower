@@ -231,6 +231,11 @@ needs_answer = []
 [deny]
 send = [{ key = "Escape" }]
 
+# Its status line ("GPT-6.2-Sol medium · ~/projects/web", 0.179.0), as shipped: one the owner arranged otherwise is not
+# read, and its rollout says a change (there is none before the first turn). "default": its model's own, not said which.
+[model_shown]
+below = ['^ {2}(?P<model>[\w.:/-]+(?: [\w.:/-]+){0,3}) (?P<effort>default|none|minimal|low|medium|high|xhigh|max|ultra)(?: fast)? · ']
+
 [background_tasks]
 timer = '(?i)(?:^|[·,])[ \t]*([1-9]\d*[ \t]+timers?(?:[ \t]+running)?)[ \t]*(?=[·,]|$)'
 # Running background terminals, agents, or tasks shown around the composer (e.g. "1 background terminal running · /ps to view").
