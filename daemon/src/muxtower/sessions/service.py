@@ -163,8 +163,6 @@ class SessionService:
         self.forgotten: Callable[[str], None] = lambda _: None
         self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)
         self.segments: SessionSegmentStore | None = None  # set by the app (`sessions/segments.py`)
-        # Ignores a parent's conversation id while a TUI fork_command pane is still switching to its new branch.
-        self.ignore_agent_id: Callable[[str, str], bool] = lambda _sid, _aid: False
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
@@ -536,6 +534,7 @@ class SessionService:
                 launch_home=str(home.root) if home else None,
                 server_id=self.tmux.server_id(self.config.socket),
                 fork_of=again.fork_of if again else fork_of,
+                fork_source_id=again.fork_source_id if again else (verify_agent_id if fork_of else None),
             )
             self.repo.upsert(record)
             if (said := self.tmux.started(pane)) is not None:
@@ -698,7 +697,7 @@ class SessionService:
     def know_agent(self, record: SessionRecord, transcript: str | None) -> None:
         """The agent's own id for its conversation, from its transcript's name: what resumes it."""
         if (agent := agent_id_of(transcript, self.transcript_key(record.runtime))) and agent != record.agent_id:
-            if self.helper_transcript(record, transcript) or self.ignore_agent_id(record.id, agent):
+            if self.helper_transcript(record, transcript) or record.fork_source_id == agent:
                 return
             self.remember_agent(record, agent)
 
@@ -809,6 +808,11 @@ class SessionService:
         elif key in FILE_HOOKS:
             raise Unauthorized("wrong hook harness", NotAGuess.STALE_OURS)
         live = self.live_of(session_id)
+        if record.fork_source_id and (
+            event.session_id == record.fork_source_id
+            or agent_id_of(event.transcript_path, self.transcript_key(record.runtime)) == record.fork_source_id
+        ):
+            return None  # a start report from the conversation being copied cannot establish the new root
         result, seen = self._apply_hook(record, live, hook_token, event, None)
         # Outside the writer lock: the pane's open rollouts, read now; then everything checked again under it.
         # A root this session showed before may be a late report as well as a missed /resume back to it: only

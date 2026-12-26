@@ -7,7 +7,7 @@ Two runtime mechanisms (declared in each runtime's TOML):
 - TUI fork command (`fork_command`, e.g. Antigravity `/fork` paired with `resume = ["--conversation"]`):
   launches a fresh tmux pane resuming the parent's conversation ID, waits until its prompt is idle, sends
   `fork_command` to branch in place into a new conversation ID, and only then delivers any initial prompt.
-  While that switch is pending, `is_parent_agent` keeps the child from claiming the parent's conversation ID.
+  The launch record keeps the source id so even a late hint cannot bind the fork to its parent.
 
 Works for local live sessions (launched or adopted), local archived sessions (the parent stays archived),
 and sessions running on joined nodes (proxied via `ask_node`)."""
@@ -109,17 +109,10 @@ class ForkService:
         self.poll_seconds: float = TUI_POLL_SECONDS
         self.ready_seconds: float = TUI_READY_SECONDS
         self.fork_seconds: float = TUI_FORK_SECONDS
-        self._lock = threading.Lock()
-        self._pending: dict[str, str] = {}  # child session_id -> parent agent_id while TUI fork_command runs
         self._stop = threading.Event()
 
     def close(self) -> None:
         self._stop.set()
-
-    def is_parent_agent(self, session_id: str, agent_id: str) -> bool:
-        """True while `session_id` is completing a TUI `fork_command` and still temporarily holds its parent's id."""
-        with self._lock:
-            return self._pending.get(session_id) == agent_id
 
     def fork(self, session_id: str, request: ForkSession | None = None) -> Session:
         """Blocking. Creates a new independent session branched from `session_id`'s conversation."""
@@ -240,8 +233,6 @@ class ForkService:
     def _schedule_tui_fork(
         self, child_id: str, runtime: Runtime, parent_agent_id: str, command: str, prompt: str | None
     ) -> None:
-        with self._lock:
-            self._pending[child_id] = parent_agent_id
         thread = threading.Thread(
             target=self._complete_tui_fork,
             args=(child_id, runtime, parent_agent_id, command, prompt),
@@ -265,7 +256,7 @@ class ForkService:
         record = local.repo.get(session_id)
         if record is None:
             return None
-        if record.agent_id and record.agent_id != self._pending.get(session_id):
+        if record.agent_id:
             return record.agent_id
         live = local.live.get(session_id)
         if live is not None:
@@ -291,8 +282,6 @@ class ForkService:
                 logger.warning("fork %s: %s did not confirm a new conversation in time", child_id, command)
                 return
         finally:
-            with self._lock:
-                self._pending.pop(child_id, None)
             self.publish("sessions", None)
 
         if prompt:

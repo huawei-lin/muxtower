@@ -372,7 +372,6 @@ def create_app(
         publish=bus.publish,
     )
     idle_sessions.on_woke = reconfigurer.deliver_pending_wake_handoff
-    sessions.ignore_agent_id = forker.is_parent_agent
     usage = UsageSampler(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,

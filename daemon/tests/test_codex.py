@@ -272,6 +272,17 @@ def test_two_codex_in_one_folder_are_told_apart_by_what_their_panes_show(tmp_pat
     )
     assert CodexProcesses(home, proc=proc, binary="codex").transcript(300, "› run the tests") == str(rollouts[THREAD])
 
+    # A shared-server fork shares its first message with the parent. Even when the parent
+    # is active, only the child names the fork source and was created after this TUI started.
+    (proc / "400" / "cmdline").write_bytes(b"codex\0-s\0read-only\0fork\0" + THREAD.encode() + b"\0")
+    screen = "› run the tests"
+    assert CodexProcesses(home, proc=proc, binary="codex").transcript(300, screen) is None
+    rollouts[other].write_text(rec("session_meta", id=other, forked_from_id=THREAD))
+    assert CodexProcesses(home, proc=proc, binary="codex").remote_id(300, screen) == other
+    with sqlite3.connect(home / "state_5.sqlite") as db:
+        db.execute("UPDATE threads SET created_at = 900000 WHERE id = ?", (other,))
+    assert CodexProcesses(home, proc=proc, binary="codex").remote_id(300, screen) is None
+
 
 def test_a_code_mode_argument_is_read_whatever_its_quotes_and_size() -> None:
     from muxtower.agents.codex.rollout import _script_object

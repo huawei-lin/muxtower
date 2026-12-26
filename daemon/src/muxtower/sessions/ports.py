@@ -61,6 +61,7 @@ class SessionRecord:
     # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
     conversed_at: datetime | None = None
     fork_of: str | None = None  # parent muxtower session id when created via Fork (`sessions/fork.py`)
+    fork_source_id: str | None = None  # original conversation, never the fork pane’s own transcript
     # Seeded on insert, then advanced only by observed activity, never by an upsert of stale metadata.
     activity_at: datetime | None = None
 

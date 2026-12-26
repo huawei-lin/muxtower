@@ -242,3 +242,29 @@ def test_restart_while_previous_rollout_stays_open(
     (p.fds / "4").symlink_to(p.path(OTHER))
     p.capture(screens.CODEX_WORKING)
     assert live.transcript == str(p.path(OTHER))
+
+
+def test_fork_ignores_source_rollout_and_late_start_even_after_restart(
+    pane: Pane, make_app: Callable[..., FastAPI]
+) -> None:
+    p = pane
+    record = p.sessions.record(p.sid)
+    record.fork_of, record.fork_source_id = "original", THREAD
+    p.sessions.repo.upsert(record)
+    (p.fds / "3").symlink_to(p.path(THREAD))
+    p.hook("SessionStart", THREAD)
+    p.capture(screens.CODEX_IDLE)
+    assert p.sessions.transcript_of(p.sid) is None
+    assert p.sessions.record(p.sid).agent_id is None
+    (p.fds / "4").symlink_to(p.path(OTHER))
+    p.hook("SessionStart", OTHER)
+    p.capture(screens.CODEX_IDLE)
+    p.start(make_app)
+    p.file(THREAD)  # another turn there, now the newer file
+    p.hook("SessionStart", THREAD)
+    p.capture(screens.CODEX_IDLE)
+    assert p.sessions.record(p.sid).agent_id == OTHER
+    assert p.sessions.transcript_of(p.sid) == str(p.path(OTHER))
+    assert THREAD not in p.sessions.repo.agent_ids_of(p.sid)
+    said = p.app.state.directory.conversation(p.sid, 0, 50)
+    assert [item.text for item in said.items] == [OTHER]

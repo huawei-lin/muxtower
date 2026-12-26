@@ -39,9 +39,7 @@ def _attach_agent_id(app: FastAPI, session_id: str, agent_id: str) -> None:
     record.agent_id = agent_id
     app.state.sessions.repo.upsert(record)
     if app.state.sessions.account_readers is not None:
-        app.state.sessions.account_readers.transcript = lambda _home, aid: (
-            f"/{aid}.jsonl" if aid == agent_id else None
-        )
+        app.state.sessions.account_readers.transcript = lambda _home, aid: f"/{aid}.jsonl" if aid == agent_id else None
 
 
 def test_fork_name_derivation_and_truncation() -> None:
@@ -130,6 +128,7 @@ def test_fork_native_cli_runtimes(
     child_rec = app.state.sessions.record(forked["id"])
     assert child_rec.agent_id is None
     assert child_rec.fork_of == parent_id
+    assert child_rec.fork_source_id == agent_id
     for flag in dropped_tokens:
         assert flag not in (child_rec.launch_args or [])
 
@@ -214,6 +213,19 @@ def test_fork_antigravity_tui_command_and_parent_agent_guard(
     )
     assert app.state.sessions.record(child_id).agent_id is None
 
+    # An early hook names the resumed parent. It must not become readable in the fork's tab.
+    from tests.test_agy_processes import log
+
+    parent_log = log(parent_conv)
+    parent_log.parent.mkdir(parents=True)
+    parent_log.touch()
+    live = app.state.sessions.live_of(child_id)
+    app.state.monitor.processes = None  # no presence information until the pane takes its lock
+    live.hook_transcript = str(parent_log)
+    app.state.monitor.tick()
+    assert live.transcript is None
+    assert not app.state.sessions.get(child_id).capabilities.conversation
+
     # Simulate agy completing /fork and switching to the new conversation ID.
     child_pane.screen = (
         f"Forked conversation.\nTo go back, use: /resume {parent_conv}\n"
@@ -240,6 +252,23 @@ def test_fork_antigravity_tui_command_and_parent_agent_guard(
         time.sleep(0.02)
     assert ("text", "explore option B") in child_pane.sent
     assert forked["fork_of"] == parent_id
+
+    # After the success message, a replay of the old hint on restart must still be ignored.
+    app.state.sessions.live.pop(child_id)
+    restored = app.state.sessions.live_of(child_id)
+    restored.hook_transcript = str(parent_log)
+    app.state.monitor.tick()
+    assert restored.transcript is None
+    assert app.state.sessions.record(child_id).agent_id == child_conv
+    child_log = log(child_conv)
+    child_log.parent.mkdir(parents=True)
+    child_log.write_text(
+        '{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>branch</USER_REQUEST>"}\n'
+    )
+    restored.hook_transcript = str(child_log)
+    app.state.monitor.tick()
+    conv = client.get(f"/v1/sessions/{child_id}/conversation", headers=auth).json()
+    assert conv["thread"] == child_conv and [item["text"] for item in conv["items"]] == ["branch"]
 
 
 def test_fork_archived_session_keeps_parent_archived(

@@ -1189,3 +1189,72 @@ def test_the_model_line_of_each_agent_is_read_off_a_real_pane(tmp_path: Path, co
                 shown = runtimes[name].model_shown_of(TmuxCli().capture(PaneRef(socket, pane)) or "")
     finally:
         _drop(socket)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads process arguments from /proc")
+def test_codex_fork_argument_is_the_parent_even_when_its_rollout_is_open(tmp_path: Path) -> None:
+    """During a fork the process can read the parent before it opens its own rollout."""
+    import sqlite3
+
+    from muxtower.agents.codex.processes import CodexProcesses
+    from tests.test_codex import THREAD, rec
+
+    home = tmp_path / "agent"
+    day = home / "sessions"
+    day.mkdir(parents=True)
+    parent = day / f"rollout-start-{THREAD}.jsonl"
+    parent.write_text(rec("session_meta", id=THREAD))
+    with sqlite3.connect(home / "state_5.sqlite") as db:
+        db.execute(
+            "CREATE TABLE threads(id, rollout_path, archived, cwd, originator, "
+            "created_at, updated_at, first_user_message)"
+        )
+        db.execute("INSERT INTO threads VALUES (?,?,0,?,'codex-tui',0,0,'same')", (THREAD, str(parent), str(tmp_path)))
+    binary = tmp_path / "codex"
+    binary.symlink_to(sys.executable)
+    (tmp_path / "fork").write_text(
+        "import sys\n"
+        "opened = []\n"
+        "print('ready', flush=True)\n"
+        "for path in sys.stdin:\n"
+        "    opened.append(open(path.strip()))\n"
+        "    print('opened', flush=True)\n"
+    )
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = ["tmux", "-L", socket]
+    try:
+        pid = int(
+            subprocess.check_output(
+                [
+                    *tmux,
+                    "new-session",
+                    "-d",
+                    "-c",
+                    str(tmp_path),
+                    "-P",
+                    "-F",
+                    "#{pane_pid}",
+                    "--",
+                    str(binary),
+                    "fork",
+                    THREAD,
+                ]
+            )
+        )
+        reader = CodexProcesses(home, binary="codex")
+        deadline = time.monotonic() + 5
+        while b"ready" not in subprocess.check_output([*tmux, "capture-pane", "-p"]):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        assert reader.transcript(pid) is None
+        assert reader.remote_id(pid) is None
+        child = day / f"rollout-next-{uuid.uuid4()}.jsonl"
+        child.write_text(rec("session_meta", id=child.stem[-36:], forked_from_id=THREAD))
+        for count, path in enumerate((parent, child), 1):
+            subprocess.run([*tmux, "send-keys", str(path), "Enter"], check=True)
+            while subprocess.check_output([*tmux, "capture-pane", "-p"]).count(b"opened") < count:
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert reader.transcript(pid) == (None if path == parent else str(child))
+    finally:
+        _drop(socket)

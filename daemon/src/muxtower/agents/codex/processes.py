@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from muxtower.agents.codex.goals import goal_label
-from muxtower.agents.codex.metadata import classify, indexed, managed_path, query, rollout_parent
+from muxtower.agents.codex.metadata import classify, indexed, managed_path, metadata, query, rollout_parent
 from muxtower.agents.home import within
 from muxtower.infra.file_version import FileVersion
 from muxtower.infra.pane_reads import once_per_pane
@@ -56,6 +56,14 @@ def runs_embedded(argv: list[str]) -> bool:
     return any(
         a in EMBEDDED or a.startswith(("--config=", "--enable=", "--disable=", "-c")) and "=" in a for a in argv[1:]
     )
+
+
+def _fork_source(argv: list[str]) -> str | None:
+    """The UUID after fork names the input. Ignore words in a trailing prompt."""
+    args = argv[1 : argv.index("--")] if "--" in argv else argv[1:]
+    if "fork" not in args or "resume" in args:
+        return None
+    return next((a for a in args[args.index("fork") + 1 :] if UUID.fullmatch(a)), None)
 
 
 class CodexProcesses:
@@ -120,9 +128,16 @@ class CodexProcesses:
             found, others = found or main == thread, others or main != thread
         return not others if found else None
 
+    @once_per_pane
     def _rollout(self, pane_pid: int) -> str | None:
         mains, _ = self.open_threads(pane_pid)
-        return mains[0] if mains else None
+        if not mains:
+            return None
+        # Keep all open files as conflict evidence. For display, exclude the file
+        # the CLI is reading to create the branch, even if it opened that first.
+        pid = self._tui(pane_pid)
+        source = _fork_source(argv_of(pid, self.proc) or []) if pid else None
+        return next((path for path in mains if not source or not path.endswith(f"-{source}.jsonl")), None)
 
     def _query(self, sql: str, args: tuple[object, ...]) -> list[tuple[object, ...]]:
         return query(self.home, sql, args)
@@ -169,8 +184,9 @@ class CodexProcesses:
         argv, cwd = argv_of(pid, self.proc) or [], cwd_of(pid, self.proc)
         if not cwd or runs_embedded(argv):  # one with an app-server of its own is not in the shared one
             return None
+        source = _fork_source(argv)
         named = next((m.group() for a in argv[1:] if (m := UUID.fullmatch(a))), None)  # codex resume <id>
-        if named:
+        if named and not source:
             rows = self._query("SELECT id, rollout_path, '' FROM threads WHERE id = ? AND archived = 0", (named,))
             return (
                 (str(rows[0][0]), str(rows[0][1]))
@@ -182,7 +198,7 @@ class CodexProcesses:
             )
         started = started_at(pid, self.proc) or 0.0
         rows = self._query(
-            "SELECT id, rollout_path, first_user_message FROM threads "
+            "SELECT id, rollout_path, first_user_message, created_at FROM threads "
             "WHERE originator = 'codex-tui' AND archived = 0 AND cwd = ? AND updated_at >= ? "
             "ORDER BY updated_at DESC, created_at DESC LIMIT ?",
             (cwd, int(started) - START_SLACK_SECONDS, CANDIDATES),
@@ -195,6 +211,19 @@ class CodexProcesses:
             and target not in held
             and self._classification(str(r[1]))[0] == r[0]
         ]
+        if source:
+            # A fork and its parent can show the very same first prompt. Require one new
+            # standalone rollout with explicit lineage, never the most recently updated one.
+            forks = [
+                r
+                for r in rows
+                if started
+                and isinstance(r[3], int)
+                and r[3] >= int(started) - START_SLACK_SECONDS
+                and r[0] != source
+                and (metadata(str(r[1])) or {}).get("forked_from_id") == source
+            ]
+            return (str(forks[0][0]), str(forks[0][1])) if len(forks) == 1 else None
         seen = " ".join(screen.split()).lower()
         shown = [r for r in rows if (first := " ".join(str(r[2]).split()).lower()[:SEEN_CHARS]) and first in seen]
         if not shown:

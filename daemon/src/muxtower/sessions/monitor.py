@@ -467,6 +467,16 @@ class Monitor(Reconciler):
                     title, origin, remote_id = None, None, None
                 if agent_id_of(hook_transcript, key) != live.main_thread:
                     hook_transcript = None
+            # A fork may open its source while copying it. Filter both candidates before comparing
+            # mtimes: another turn in the parent must never win over the branch's own transcript.
+            if source := record.fork_source_id:
+                if agent_id_of(hook_transcript, key) == source:
+                    hook_transcript = None
+                if agent_id_of(named, key) == source:
+                    named = next((path for path in mains if agent_id_of(path, key) != source), None)
+                    title, origin, remote_id = None, None, None
+                if remote_id == source:
+                    remote_id = None
             transcript = newest(hook_transcript, named)
             goal, timer = runtime.footer_status(text) if runtime and not live.shared else (None, None)
             if transcript and not live.conflict and isinstance(processes, GoalLookup):
