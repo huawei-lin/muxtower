@@ -29,7 +29,6 @@ from muxtower.shared.items import as_shared
 MAX_ITEMS = 2000
 TOOL_CALLS = {"function_call", "custom_tool_call", "local_shell_call", "web_search_call"}
 TOOL_OUTPUTS = {"function_call_output", "custom_tool_call_output", "local_shell_call_output"}
-TURN_STARTS = {"task_started", "turn_started"}
 TURN_ENDS = {"task_complete", "turn_complete"}
 ABORTED = {"turn_aborted", "task_aborted"}
 SCRIPT_CALL = BoundedPattern(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', DOTALL)
@@ -138,7 +137,6 @@ class RolloutBuilder(LocatedImages):
         self._calls: dict[str, int] = {}  # call_id → its item's seq
         self._seq = 0
         self._pending_thinking: list[str] = []
-        self._woken = False  # a turn started, and neither a prompt nor anything the agent did has come yet
         self._child: bool | None = None  # until its first session_meta says
         self._prompts = Prompts()
 
@@ -147,11 +145,6 @@ class RolloutBuilder(LocatedImages):
         if text and (not self._pending_thinking or self._pending_thinking[-1] != text):
             self._pending_thinking.append(text)
         return []
-
-    def _take_woken(self) -> bool:
-        """Whether this is the first of a turn no prompt started (Codex going on with its goal by itself)."""
-        woken, self._woken = self._woken, False
-        return woken
 
     def _take_thinking(self) -> str | None:
         if not self._pending_thinking:
@@ -213,7 +206,6 @@ class RolloutBuilder(LocatedImages):
         kind = item.get("type")
         if kind == "UserMessage":
             self._pending_thinking.clear()
-            self._woken = False
             content = item.get("content")
             images = inline_images(content)
             prompt = self._prompts.item(self._seq, content, inline=bool(images))
@@ -229,8 +221,7 @@ class RolloutBuilder(LocatedImages):
             parts = item.get("content") if kind == "AgentMessage" else [{"text": item.get("text")}]
             texts = [str(c.get("text") or "") for c in parts or [] if isinstance(c, dict)]
             if text := "\n".join(t for t in texts if t.strip()).strip():
-                thinking, woken = self._take_thinking(), self._take_woken()
-                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=thinking, woken=woken)]
+                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
         return []
 
     def _apply(self, kind: str, payload: dict[str, Any], at: datetime | None) -> list[ConversationItem]:
@@ -241,12 +232,8 @@ class RolloutBuilder(LocatedImages):
         if self._child:
             return []
         if kind == "event_msg":
-            if sub in TURN_STARTS:
-                self._woken = True
-                return []
             if sub == "user_message":
                 self._pending_thinking.clear()
-                self._woken = False
                 content: list[dict[str, Any]] = [{"type": "text", "text": payload.get("message")}]
                 local = payload.get("local_images")
                 if isinstance(local, list):
@@ -256,8 +243,7 @@ class RolloutBuilder(LocatedImages):
                 prompt.at = at
                 return [self._inline(prompt, self._seq, inlines) or prompt]
             if sub == "agent_message" and (text := str(payload.get("message") or "").strip()):
-                thinking, woken = self._take_thinking(), self._take_woken()
-                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=thinking, woken=woken)]
+                return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
             if sub == "agent_reasoning":
                 return self._note_thinking(_reasoning_text(payload.get("text")))
             if sub == "item_completed" and isinstance(payload.get("item"), dict):
@@ -297,7 +283,6 @@ class RolloutBuilder(LocatedImages):
                     tool_name=name,
                     text=what,
                     thinking=self._take_thinking(),
-                    woken=self._take_woken(),
                     status=status,
                 )
             ]

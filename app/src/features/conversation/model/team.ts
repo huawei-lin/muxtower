@@ -17,17 +17,14 @@ export function senderOf(item: ConversationItem): TeamSender | undefined {
 /** Team traffic, told from what the daemon says, never from the words: a prompt is team traffic when it
  *  carries `team` (muxtower's own head on it, written by the daemon: a teammate's task or message, an
  *  event, a trigger's delivery: everything the owner did not send), and the agent's replies and tool calls
- *  after it, until the next prompt, are that sender's turn. A turn no prompt started (`woken`: a monitor's or a
- *  background task's notice, a schedule, a goal going on) is nobody's: what the agent says in it is to the
- *  owner. The owner's prompts (typed, or their Todo handing an item over) and their turns, approvals,
- *  questions and files shared with the owner never are. Each item of team traffic, by seq, with whose turn it
- *  is. */
+ *  after it, until the next prompt, are that sender's turn. The owner's prompts (typed, or their Todo handing
+ *  an item over) and their turns, approvals, questions and files shared with the owner never are. Each item
+ *  of team traffic, by seq, with whose turn it is. */
 export function teamSenders(items: ConversationItem[]): Map<number, string> {
   const out = new Map<number, string>()
   let turn: string | null = null
   for (const item of items) {
     if (item.kind === 'prompt') turn = senderOf(item)?.name ?? null
-    else if (item.woken) turn = null
     if (turn === null) continue
     if (item.kind === 'prompt' || item.kind === 'reply' || item.kind === 'tool') out.set(item.seq, turn)
   }

@@ -64,7 +64,6 @@ class ThreadItems:
         self._next = 0
         self._pending_thinking: list[str] = []
         self._prompts = Prompts()
-        self._woken = False  # a turn started, and neither a prompt nor anything the agent did has come yet
 
     def _take_thinking(self) -> str | None:
         if not self._pending_thinking:
@@ -72,16 +71,6 @@ class ThreadItems:
         joined = "\n\n".join(self._pending_thinking)
         self._pending_thinking.clear()
         return joined
-
-    def turn_started(self) -> None:
-        self._woken = True
-
-    def _is_woken(self, existing: ConversationItem | None) -> bool:
-        """Whether an item is the first of a turn no prompt started (kept as the item is sent again)."""
-        if existing:
-            return bool(existing.woken)
-        woken, self._woken = self._woken, False
-        return woken
 
     def _seq(self, key: str) -> int:
         if key not in self._seqs:
@@ -117,7 +106,6 @@ class ThreadItems:
         """An item started or completed; None when nothing shows yet (empty start, buffered reasoning)."""
         kind, key = item.get("type"), str(item.get("id") or "")
         if kind == "userMessage":
-            self._woken = False
             content = item.get("content")
             if not completed and not content:
                 return None
@@ -131,9 +119,7 @@ class ThreadItems:
             seq = self._seq(key)
             existing = self.items.get(seq)
             thinking = (existing.thinking if existing else None) or self._take_thinking()
-            woken = self._is_woken(existing)
-            reply = ConversationItemKind.REPLY
-            return self._put(ConversationItem(seq=seq, kind=reply, text=text, thinking=thinking, woken=woken))
+            return self._put(ConversationItem(seq=seq, kind=ConversationItemKind.REPLY, text=text, thinking=thinking))
         tool = tool_of(item)
         if tool is None:
             return None
@@ -146,14 +132,8 @@ class ThreadItems:
         thinking = (existing.thinking if existing else None) or self._take_thinking()
         return self._put(
             ConversationItem(
-                seq=seq,
-                kind=ConversationItemKind.TOOL,
-                tool_name=name,
-                text=what,
-                thinking=thinking,
-                status=status,
-                woken=self._is_woken(existing),
-            )  # fmt: skip
+                seq=seq, kind=ConversationItemKind.TOOL, tool_name=name, text=what, thinking=thinking, status=status
+            )
         )
 
     def turn_ended(self, turn: dict[str, Any]) -> ConversationItem:

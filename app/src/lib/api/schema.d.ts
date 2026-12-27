@@ -3480,7 +3480,7 @@ export interface components {
             status?: components["schemas"]["ItemStatus"] | null;
             /** @description switch: metadata about an in-place cross-agent switch and its context handoff status */
             switch?: components["schemas"]["AgentSwitch"] | null;
-            /** @description prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt or a `woken` item, are that sender's turn */
+            /** @description prompt: not the owner's own words (a teammate's task or message, muxtower's event, a trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn */
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
@@ -3491,11 +3491,6 @@ export interface components {
             thinking?: string | null;
             /** Tool Name */
             tool_name?: string | null;
-            /**
-             * Woken
-             * @description reply, tool: the first of a turn no prompt started (a background task's or a monitor's notice, a schedule, a goal going on): it and what follows are not the turn of the last prompt's sender
-             */
-            woken?: boolean | null;
         };
         /**
          * ConversationItemKind
