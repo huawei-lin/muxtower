@@ -100,6 +100,8 @@ class AgyTranscript(Finding):
     def __init__(self) -> None:
         self.items: dict[int, ConversationItem] = {}
         self._seq = 0
+        self._ended = False  # the agent said its last word of a turn (it called no tool with it)
+        self._woken = False  # a system message (a finished task, a timer) then started a turn of its own
 
     def after(self, seq: int, limit: int) -> list[ConversationItem]:
         items = [item for n, item in self.items.items() if n > seq]
@@ -129,6 +131,9 @@ class AgyTranscript(Finding):
         content = row.get("content")
         text = content.strip() if isinstance(content, str) else ""
         kind = row.get("type")
+        if kind in ("SYSTEM_MESSAGE", "USER_INPUT") and row.get("source") == "SYSTEM":
+            self._woken = self._woken or self._ended
+            return []
         if kind == "USER_INPUT" and row.get("source") not in (None, "USER_EXPLICIT"):
             return []
         if kind not in ("USER_INPUT", "ERROR") and not planner(row):
@@ -158,6 +163,7 @@ class AgyTranscript(Finding):
                                 break
             if not text and not media_paths:
                 return []
+            self._ended = self._woken = False
             prompt = ConversationItem(seq=seq, at=at, kind=ConversationItemKind.PROMPT, text=text or None)
             return [with_files(prompt, media_paths)]
         if kind != "PLANNER_RESPONSE":
@@ -173,6 +179,7 @@ class AgyTranscript(Finding):
             )
             thinking = None
         calls = row.get("tool_calls")
+        self._ended = bool(text) and not calls
         if isinstance(calls, list):
             for i, call in enumerate(calls[: SLOTS - 1], 1):
                 if isinstance(call, dict) and isinstance(call.get("name"), str) and call["name"].strip():
@@ -187,4 +194,6 @@ class AgyTranscript(Finding):
                         )
                     )
                     thinking = None
+        if items and self._woken:
+            items[0].woken, self._woken = True, False
         return items

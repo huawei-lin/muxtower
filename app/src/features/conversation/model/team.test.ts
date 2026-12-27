@@ -70,6 +70,18 @@ describe('team traffic', () => {
     expect(teamLine(first, false)).toMatch(/^\d\d:\d\d–\d\d:\d\d · “one” … “two”$/)
   })
 
+  it("ends a run at a turn no prompt started: what the agent says in it is the owner's, each reply shown", () => {
+    const woken = (item: ConversationItem): ConversationItem => ({ ...item, woken: true })
+    const rows = conversationRows([
+      task('docs', 'one', 1), tool(2), reply('done one', 3),
+      woken(reply('training finished', 4)),
+      woken(tool(5)), reply('evaluation finished', 6),
+      task('docs', 'two', 7), tool(8),
+    ]) // prettier-ignore
+    expect(shape(rows)).toEqual(['team(2)', 'reply:done one', 'reply:training finished', 'tools', 'reply:evaluation finished', 'team(2)'])
+    expect(rows.filter((r) => r.kind === 'team').map((r) => r.group.atEnd)).toEqual([false, true])
+  })
+
   it('says the run at the end is in progress, and shows no final reply while it ends on work', () => {
     const rows = conversationRows([owner('Go'), reply('Going.'), task('docs', 'Check the build please now and then', 1), tool(2)])
     expect(shape(rows).at(-1)).toBe('team(2)')

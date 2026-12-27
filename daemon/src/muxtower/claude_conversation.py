@@ -39,6 +39,10 @@ MAX_ITEMS = 400
 SYNTHETIC_PREFIXES = (
     "<command-", "<local-command", "<bash-stdout", "<bash-stderr", "<system-reminder", "<task-notification", "Caveat:"
 )  # fmt: skip
+# What starts a turn with no prompt: a background task's or a monitor's notice, a scheduled wake-up (a transcript's
+# `turnOrigin`; an older line, and Remote Control's log, by the notice's own `origin` or opening).
+WAKES = frozenset({"task_notification", "scheduled"})
+NOTICE = "<task-notification"
 # A slash command as typed (`/loop 5m check the build`). What it expands to (a skill's prompt) comes in
 # the next event, marked `isSynthetic` (`isMeta` in a transcript), and is not shown.
 COMMAND = re.compile(r"<command-name>\s*([^\s<]+)\s*</command-name>")
@@ -106,6 +110,17 @@ def _blocks(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in content or [] if isinstance(b, dict)]
 
 
+def wakes(payload: dict[str, Any]) -> bool:
+    """Whether this user message is no one's: what woke the agent up by itself (`WAKES`)."""
+    if payload.get("turnOrigin") in WAKES:
+        return True
+    origin = payload.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
+        return True
+    texts = [str(b.get("text") or "").strip() for b in _blocks(payload) if b.get("type") == "text"]
+    return bool(texts) and all(t.startswith(NOTICE) for t in texts)
+
+
 # What the agent itself writes in a conversation, as against the owner's prompts.
 AGENT_KINDS = frozenset(
     {
@@ -150,6 +165,7 @@ class ConversationBuilder(Finding):
     _turn_end: tuple[int, TurnEnd | None] | None = None  # (latest_event_seq it was read at, what it said)
     _background_tasks: dict[str, str] = field(default_factory=dict)  # running background task id -> label
 
+    _woken: bool = False  # a turn no prompt started has begun, and nothing it said or did has come yet
     _pending_thinking: list[str] = field(default_factory=list)  # buffered thinking-only assistant events
 
     def _note_thinking(self, text: str | None) -> None:
@@ -162,6 +178,10 @@ class ConversationBuilder(Finding):
         joined = "\n\n".join(self._pending_thinking)
         self._pending_thinking.clear()
         return joined
+
+    def _take_woken(self) -> bool:
+        woken, self._woken = self._woken, False
+        return woken
 
     def _went_in(self, taken: list[Waiting]) -> list[ConversationItem]:
         """These prompts went in: no longer pending."""
@@ -289,6 +309,8 @@ class ConversationBuilder(Finding):
 
         if kind == "user" and payload.get("isCompactSummary"):
             pass  # the summary a compaction starts the conversation again with: no one typed it
+        elif kind == "user" and wakes(payload):
+            self._woken = True
         elif kind == "user":
             blocks = _blocks(payload)
             texts = []
@@ -319,6 +341,7 @@ class ConversationBuilder(Finding):
                 if (again := self._taken_in.repeated(copy)) is not None:  # that message: not a second one
                     if commanded:
                         self._local.update(w.item_seq for w in again)
+                    self._woken = False
                     return out + self._went_in(again)
             if texts or prompt_images:
                 self._pending_thinking.clear()
@@ -331,6 +354,7 @@ class ConversationBuilder(Finding):
                 prompt = self._inline(prompt, base, prompt_images) or prompt
                 out.append(prompt)
                 self._last_prompt = base
+                self._woken = False
                 # Local unless it expands into a prompt (`_local_command`, on the next message).
                 if commanded or (event.source == "client" and command_word(text, compat=False) is not None):
                     self._local.add(base)
@@ -356,6 +380,7 @@ class ConversationBuilder(Finding):
                         kind=ConversationItemKind.REPLY,
                         text=prose_text,
                         thinking=self._take_thinking(),
+                        woken=self._take_woken(),
                     )
                 )
                 index = 1
@@ -378,6 +403,7 @@ class ConversationBuilder(Finding):
                         tool_name=name,
                         text=describe_tool_input(block.get("input")),
                         thinking=self._take_thinking(),
+                        woken=self._take_woken(),
                         description=tool_description(block.get("input")),
                         status=ItemStatus.RUNNING,
                     )  # fmt: skip

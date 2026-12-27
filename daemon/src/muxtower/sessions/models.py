@@ -810,7 +810,13 @@ class ConversationItem(BaseModel):
         default=None,
         description="prompt: not the owner's own words (a teammate's task or message, muxtower's event, a "
         "trigger's delivery), who it is from (muxtower's own head on it); None: the owner's own (typed, or their "
-        "Inbox handing an item over). The agent's items after it, until the next prompt, are that sender's turn",
+        "Inbox handing an item over). The agent's items after it, until the next prompt or a `woken` item, are that "
+        "sender's turn",
+    )
+    woken: bool | None = Field(
+        default=None,
+        description="reply, tool: the first of a turn no prompt started (a background task's or a monitor's notice, a "
+        "schedule, a goal going on): it and what follows are not the turn of the last prompt's sender",
     )
     switch: AgentSwitch | None = Field(
         default=None,

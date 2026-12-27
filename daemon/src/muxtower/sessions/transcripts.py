@@ -23,7 +23,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from muxtower.claude_conversation import ConversationBuilder, RawEvent
+from muxtower.claude_conversation import ConversationBuilder, RawEvent, wakes
 from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
@@ -119,7 +119,9 @@ def _event(line: bytes, seq: int) -> RawEvent | None:
         payload = _queued(payload)
     if not isinstance(payload, dict) or payload.get("type") not in KINDS:
         return None
-    if payload.get("isSidechain") or payload.get("isMeta") or payload.get("isCompactSummary"):
+    if payload.get("isSidechain") or payload.get("isCompactSummary"):
+        return None
+    if payload.get("isMeta") and not (payload["type"] == "user" and wakes(payload)):  # a schedule's is meta
         return None
     # Claude Code writes every line itself, a message only once it takes it in (one still queued is a
     # `queue-operation`): never a controller's message it may not have taken in yet.

@@ -68,6 +68,7 @@ class CodexThread:
         for turn in turns:
             if not isinstance(turn, dict):
                 continue
+            self.items.turn_started()
             for item in turn.get("items") or []:
                 if isinstance(item, dict):
                     self.items.item(item, completed=True)
@@ -116,6 +117,7 @@ def apply(thread: CodexThread, message: Message) -> Applied:
         thread.status = params["status"]
     elif method == "turn/started":
         thread.turn_id = str((params.get("turn") or {}).get("id") or "") or None
+        thread.items.turn_started()
     elif method == "turn/completed" and isinstance(params.get("turn"), dict):
         thread.turn_id = None
         result.add(thread.items.turn_ended(params["turn"]))
