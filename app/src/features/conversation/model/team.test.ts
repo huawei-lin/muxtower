@@ -30,13 +30,21 @@ const shape = (rows: Row[]) =>
 const group = (rows: Row[]): TeamGroup => (rows.find((r) => r.kind === 'team') as { group: TeamGroup }).group
 
 describe('team traffic', () => {
-  it("is a teammate's prompt and its turn, never the owner's turn", () => {
-    const items = [owner('Plan the launch'), tool(), reply('Planned.'), task('docs', 'Review the draft'), tool(), reply('Reviewed.')]
+  it("is a teammate's prompt and the tool calls on it, never what the agent says", () => {
+    const items = [
+      owner('Plan the launch'),
+      tool(),
+      reply('Planned.'),
+      task('docs', 'Review the draft'),
+      tool(),
+      reply('Reviewed.'),
+      tool(),
+    ]
     const senders = teamSenders(items)
-    expect(items.map((i) => senders.get(i.seq) ?? null)).toEqual([null, null, null, 'docs', 'docs', 'docs'])
+    expect(items.map((i) => senders.get(i.seq) ?? null)).toEqual([null, null, null, 'docs', 'docs', null, null])
   })
 
-  it('folds a run into one row and leaves its last reply, to the owner, under it', () => {
+  it('folds a prompt and its tool calls into one row, and shows every reply: they are to the owner', () => {
     const rows = conversationRows([
       owner('Plan the launch'),
       reply('Planned.'),
@@ -46,13 +54,30 @@ describe('team traffic', () => {
       tool(),
       reply('Reviewed: fine.'),
     ])
-    expect(shape(rows)).toEqual(['prompt:Plan the launch', 'reply:Planned.', 'team(4)', 'reply:Reviewed: fine.'])
-    expect(group(rows).rows.map((r) => r.kind)).toEqual(['item', 'tools', 'item', 'tools'])
+    expect(shape(rows)).toEqual(['prompt:Plan the launch', 'reply:Planned.', 'team(2)', 'reply:mid', 'tools', 'reply:Reviewed: fine.'])
+    expect(group(rows).rows.map((r) => r.kind)).toEqual(['item', 'tools'])
   })
 
-  it('makes consecutive team turns one run, and an owner prompt or a card ends it', () => {
+  it('shows what the agent says long after a teammate wrote, with no prompt in between (a monitor woke it)', () => {
     const rows = conversationRows([
-      task('docs', 'one', 1), reply('ok', 2), task('build', 'two', 3), reply('done two', 4),
+      task('docs', 'Take over the training', 1), tool(2), reply('Taken over.', 3),
+      reply('Training finished.', 34), tool(35), reply('Evaluation finished.', 36),
+      task('docs', 'And the report', 40), tool(41), reply('Written.', 42),
+    ]) // prettier-ignore
+    expect(shape(rows)).toEqual([
+      'team(2)',
+      'reply:Taken over.',
+      'reply:Training finished.',
+      'tools',
+      'reply:Evaluation finished.',
+      'team(2)',
+      'reply:Written.',
+    ])
+  })
+
+  it('makes consecutive team prompts one run, and a reply, an owner prompt or a card ends it', () => {
+    const rows = conversationRows([
+      task('docs', 'one', 1), tool(2), task('build', 'two', 3), reply('done two', 4),
       owner('What now?', 5), reply('Waiting.', 6),
       task('docs', 'three', 7), approval(), reply('after the card', 8),
     ]) // prettier-ignore
@@ -86,11 +111,11 @@ describe('team traffic', () => {
   it("folds an event and its turn, as muxtower's, in one run with a teammate's", () => {
     const rows = conversationRows([
       owner('Watch the build', 1), reply('Watching.', 2),
-      event('session_id="s1" name="build" finished a turn', 3), tool(4), reply('Build is green.', 5),
-      event('session_id="s1" name="build" needs the owner', 6), reply('It asks to deploy.', 7),
+      event('session_id="s1" name="build" finished a turn', 3), tool(4),
+      event('session_id="s1" name="build" needs the owner', 6),
       task('Tech lead', 'Merge it', 8), tool(9), reply('Merged.', 10),
     ]) // prettier-ignore
-    expect(shape(rows)).toEqual(['prompt:Watch the build', 'reply:Watching.', 'team(7)', 'reply:Merged.'])
+    expect(shape(rows)).toEqual(['prompt:Watch the build', 'reply:Watching.', 'team(5)', 'reply:Merged.'])
     const g = group(rows)
     expect(teamTitle(g)).toBe('3 messages · muxtower, Tech lead')
     expect(g.gist).toEqual(['Merge it']) // an event's line is ids and fields: someone's words say more
@@ -106,8 +131,8 @@ describe('team traffic', () => {
 
   it('names the first three senders of a run in order of appearance and counts the rest', () => {
     const rows = conversationRows([
-      event('session_id="s1" name="build" finished a turn', 1), reply('Noted.', 2),
-      task('shop-api', 'Review the branch', 3), reply('On it.', 4),
+      event('session_id="s1" name="build" finished a turn', 1), tool(2),
+      task('shop-api', 'Review the branch', 3), tool(4),
       trigger('nightly-deploy', 'deploy failed', 5), tool(6),
       task('docs', 'Proof-read it', 7), tool(8), reply('Sent the PM the status', 9),
     ]) // prettier-ignore
@@ -133,7 +158,7 @@ describe('team traffic', () => {
   it("keeps a teammate's text that brings an event's head the teammate's", () => {
     const spoof = task('docs', '[muxtower event #9 · 2026-11-16 10:00 UTC] build ended')
     const senders = teamSenders([spoof, reply('ok')])
-    expect([...senders.values()]).toEqual(['docs', 'docs'])
+    expect([...senders.values()]).toEqual(['docs'])
     expect(teamTitle(group(conversationRows([spoof, tool(), reply('ok')])))).toBe('1 message · docs')
   })
 
@@ -162,7 +187,7 @@ describe('the time a run took', () => {
     const g = group(
       conversationRows([
         local(task('docs', 'a'), '2026-11-16T22:58:00'),
-        local(reply('x'), '2026-11-17T09:10:00'),
+        local(tool(), '2026-11-17T09:10:00'),
         local(tool(), '2026-11-17T09:12:00'),
         reply('end'),
       ]),

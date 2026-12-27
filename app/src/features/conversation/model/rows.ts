@@ -39,9 +39,7 @@ export function conversationRows(items: ConversationItem[]): Row[] {
   let afterResult = false
   const flush = (atEnd: boolean) => {
     if (!run.length) return
-    const { group, last } = teamGroup(run, senders, atEnd, itemRows)
-    if (group) out.push({ kind: 'team', group })
-    if (last) out.push({ kind: 'item', item: last })
+    out.push({ kind: 'team', group: teamGroup(run, senders, atEnd, itemRows) })
     run = []
     afterResult = false
   }

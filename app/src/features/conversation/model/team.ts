@@ -16,24 +16,25 @@ export function senderOf(item: ConversationItem): TeamSender | undefined {
 
 /** Team traffic, told from what the daemon says, never from the words: a prompt is team traffic when it
  *  carries `team` (muxtower's own head on it, written by the daemon: a teammate's task or message, an
- *  event, a trigger's delivery: everything the owner did not send), and the agent's replies and tool calls
- *  after it, until the next prompt, are that sender's turn. The owner's prompts (typed, or their Todo handing
- *  an item over) and their turns, approvals, questions and files shared with the owner never are. Each item
- *  of team traffic, by seq, with whose turn it is. */
+ *  event, a trigger's delivery: everything the owner did not send), and so are the tool calls the agent makes
+ *  on it before it says anything. What the agent says never is: a teammate hears only what is sent to it with
+ *  a tool (`send_task`, `send_message`), so a reply is to the owner, whoever wrote last, and it ends the
+ *  traffic. The owner's prompts (typed, or their Todo handing an item over), approvals, questions and files
+ *  shared with the owner never are either. Each item of team traffic, by seq, with who it is from. */
 export function teamSenders(items: ConversationItem[]): Map<number, string> {
   const out = new Map<number, string>()
   let turn: string | null = null
   for (const item of items) {
     if (item.kind === 'prompt') turn = senderOf(item)?.name ?? null
-    if (turn === null) continue
-    if (item.kind === 'prompt' || item.kind === 'reply' || item.kind === 'tool') out.set(item.seq, turn)
+    else if (item.kind === 'reply') turn = null
+    if (turn !== null && (item.kind === 'prompt' || item.kind === 'tool')) out.set(item.seq, turn)
   }
   return out
 }
 
 /** A run of team traffic folded into one row: what is in it (`rows`, in order), who it was with, when, and
- *  the first words of its first and last messages (an event's only when it has nothing else). `atEnd`: nothing came after it but its last reply
- *  (yet), so it may still be going on. */
+ *  the first words of its first and last messages (an event's only when it has nothing else). `atEnd`: nothing came after it (yet), so it
+ *  may still be going on. */
 export interface TeamGroup {
   items: ConversationItem[]
   rows: Row[]
@@ -60,18 +61,13 @@ export function firstWords(text: string): string {
   return out.length < flat.length ? `${out.replace(/[,;:.]$/, '')}…` : out
 }
 
-/** A run as a group, and its last item when that is a reply: what the agent said last, to the owner, stays
- *  shown under the group. A run that is that reply alone is no group. */
+/** A run (never empty) as a group. */
 export function teamGroup(
-  run: ConversationItem[],
+  items: ConversationItem[],
   senders: Map<number, string>,
   atEnd: boolean,
   rowsOf: (items: ConversationItem[]) => Row[],
-): { group?: TeamGroup; last?: ConversationItem } {
-  const tail = run[run.length - 1]
-  const last = tail?.kind === 'reply' ? tail : undefined
-  const items = last ? run.slice(0, -1) : run
-  if (!items.length) return { last }
+): TeamGroup {
   const prompts = items.filter((i) => i.kind === 'prompt')
   const times = items.map((i) => timeOf(i.at)).filter((d): d is Date => !!d)
   // An event's line is muxtower's ids and fields: someone's words say more, when the run has any.
@@ -79,17 +75,14 @@ export function teamGroup(
   const said = worded.length ? worded : prompts
   const gist = [...new Set([said[0], said[said.length - 1]].filter((p) => !!p).map((p) => firstWords(teamBody(p))))]
   return {
-    group: {
-      items,
-      rows: rowsOf(items),
-      names: [...new Set(items.map((i) => senders.get(i.seq)!))],
-      messages: prompts.length,
-      from: times[0],
-      to: times[times.length - 1],
-      gist: gist.filter(Boolean),
-      atEnd,
-    },
-    last,
+    items,
+    rows: rowsOf(items),
+    names: [...new Set(items.map((i) => senders.get(i.seq)!))],
+    messages: prompts.length,
+    from: times[0],
+    to: times[times.length - 1],
+    gist: gist.filter(Boolean),
+    atEnd,
   }
 }
 
