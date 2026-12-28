@@ -47,7 +47,7 @@ def test_check_the_editor_not_just_the_hook() -> None:
         assert not empty_prompt(runtimes["claude-code"], IDLE_BOX.replace("❯ ", "❯ " + draft), None)
 
 
-def test_sleep_survives_restart_and_only_send_resumes(
+def test_sleep_survives_restart_and_only_a_message_resumes(
     make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def make() -> FastAPI:
@@ -118,15 +118,19 @@ def test_sleep_survives_restart_and_only_send_resumes(
     assert tmux.pane(new.pane).sent == [("text", "hello"), ("key", "Enter")]
 
 
+@pytest.mark.parametrize(("way", "answer"), [("send_or_hold", False), ("send_if_no_dialog", True)])
 def test_node_sleeps_locally_and_only_its_hub_message_wakes_it(
-    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch,
+    way: str, answer: bool,
+) -> None:  # fmt: skip
+    """The owner's (`send_or_hold`: not held) and a teammate's (`send_if_no_dialog`: sent)."""
     import asyncio
     import json
 
     from muxtower.nodes.api import NodeApi
     from muxtower.nodes.link import NodeLink
     from muxtower.nodes.protocol import PROTOCOL, Hello
+    from muxtower.nodes.source import CREATE_SECONDS
     from muxtower.terminal.models import SendInput
 
     node = make_app(state_dir=tmp_path / "node", sessions={"sleep_after_hours": 24})
@@ -172,9 +176,135 @@ def test_node_sleeps_locally_and_only_its_hub_message_wakes_it(
         directory = owner.state.directory
         assert directory.get(remote_id).sleeping and not tmux.panes
         assert directory.get(remote_id).interrupted_at is None
-        assert not await asyncio.to_thread(directory.send_or_hold, remote_id, SendInput(text="from hub", enter=True))
+        waits: list[float] = []
+        call = directory.nodes._call_link
+
+        def timed(link: NodeLink, method: str, params: dict[str, object], timeout: float) -> object:
+            waits.append(timeout)
+            return call(link, method, params, timeout)
+
+        monkeypatch.setattr(directory.nodes, "_call_link", timed)
+        body = SendInput(text="from hub", enter=True)
+        assert await asyncio.to_thread(getattr(directory, way), remote_id, body) is answer
+        assert waits == [CREATE_SECONDS]  # as long as starting it may take: given up on sooner, it would go twice
         assert tmux.pane(service.record(sid).pane).sent == [("text", "from hub"), ("key", "Enter")]
         hub.on_event(name, "sessions", api.sessions())
         assert not directory.get(remote_id).sleeping
 
     asyncio.run(run())
+
+
+def asleep(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str, screen: str,
+           cursor: tuple[int, int] | None) -> str:  # fmt: skip
+    """A session of `runtime` put to sleep, which shows `screen` once started again."""
+    monkeypatch.setattr(app.state.directory, "interrupted_transcript", lambda sid: str(tmp_path / "trace"))
+    monkeypatch.setattr(tmux, "capture_box", lambda pane: (tmux.pane(pane).screen, cursor))
+    service = app.state.sessions
+    sid = service.create(CreateSession(runtime=runtime, cwd=str(tmp_path), name="worker")).id
+    record = service.record(sid)
+    record.agent_id = AGENT
+    service.repo.upsert(record)
+    tmux.pane(record.pane).screen = screen
+    app.state.monitor.tick()
+    assert app.state.idle_sessions.sleep(sid, datetime.now(UTC) + timedelta(hours=25))
+    assert app.state.directory.get(sid).sleeping
+    return str(sid)
+
+
+def started_with(tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, screen: str) -> None:
+    start = tmux.new_session
+
+    def ready(*args: object, **kwargs: object):
+        ref = start(*args, **kwargs)  # type: ignore[arg-type]
+        tmux.pane(ref).screen = screen
+        return ref
+
+    monkeypatch.setattr(tmux, "new_session", ready)
+
+
+def words(tmux: FakeTmux, app: FastAPI, sid: str) -> list[str]:
+    return [text for kind, text in tmux.pane(app.state.sessions.record(sid).pane).sent if kind in ("text", "paste")]
+
+
+CODEX_EMPTY = CODEX_IDLE.replace("Ask Codex to do anything", "")
+EDITOR = OPENCODE_IDLE[: OPENCODE_IDLE.index("  ┃  Build")].count("\n") - 2
+TEAMMATE_TEXT = "“复查” µ∆√…· 👩‍💻 the export; then report"
+
+
+@pytest.mark.parametrize(
+    ("runtime", "screen", "cursor"),
+    [
+        ("claude-code", IDLE_BOX, None),
+        ("codex", CODEX_EMPTY, (2, 0)),
+        ("antigravity", AGY_READY, (2, 0)),
+        ("opencode", OPENCODE_IDLE, (4, EDITOR)),
+    ],
+)
+def test_a_teammates_task_wakes_a_sleeping_session(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch,
+    runtime: str, screen: str, cursor: tuple[int, int] | None,
+) -> None:  # fmt: skip
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, runtime, screen, cursor)
+    started_with(tmux, monkeypatch, screen)
+    tasks = app.state.team_tasks
+    for text in (TEAMMATE_TEXT, "and the second"):  # in order, both into the one session started again
+        tasks.send(None, "phone", sid, text, wait=False)
+    tasks.deliver()
+    assert not app.state.sessions.record(sid).sleeping
+    assert [t.status for t in tasks.recent([sid])[sid]] == ["delivered", "delivered"]
+    sent = words(tmux, app, sid)
+    assert len(sent) == 2 and sent[0].endswith(TEAMMATE_TEXT) and sent[1].endswith("and the second")
+    assert len(tmux.panes) == 1
+
+
+def test_a_session_slow_to_wake_gets_the_task_once_when_it_is_ready(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Started, but not at its prompt in time: nothing is typed into it while it loads, and nothing twice."""
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, "claude-code", IDLE_BOX, None)
+    started_with(tmux, monkeypatch, "Loading…")
+    monkeypatch.setattr("muxtower.recovery.idle.WAKE_SECONDS", 0.0)
+    tasks = app.state.team_tasks
+    tasks.send(None, "phone", sid, "check it", wait=False)
+    for _ in range(3):
+        tasks.deliver()
+    assert words(tmux, app, sid) == [] and len(tmux.panes) == 1  # started once
+    assert [t.status for t in tasks.recent([sid])[sid]] == ["held"]
+    tmux.pane(app.state.sessions.record(sid).pane).screen = IDLE_BOX
+    app.state.monitor.tick()
+    for _ in range(2):
+        tasks.clock = lambda: 1e12  # waited for long enough, if it was never seen idle
+        tasks.deliver()
+    assert len(words(tmux, app, sid)) == 1
+    assert [t.status for t in tasks.recent([sid])[sid]] == ["delivered"]
+
+
+def test_a_task_never_starts_a_session_whose_conversation_is_gone(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, "claude-code", IDLE_BOX, None)
+    monkeypatch.setattr(app.state.directory, "interrupted_transcript", lambda sid: None)
+    tasks = app.state.team_tasks
+    tasks.send(None, "phone", sid, "check it", wait=False)
+    tasks.deliver()
+    assert app.state.sessions.record(sid).sleeping and not tmux.panes
+    assert [t.status for t in tasks.recent([sid])[sid]] == ["held"]
+
+
+def test_an_agents_direct_message_wakes_a_sleeping_session(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_teams import _tool
+
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, "claude-code", IDLE_BOX, None)
+    started_with(tmux, monkeypatch, IDLE_BOX)
+    lead = app.state.sessions.create(CreateSession(runtime="claude-code", cwd=str(tmp_path), name="lead"))
+    token = str(tmux.pane(app.state.sessions.record(lead.id).pane).env["MUXTOWER_MCP_TOKEN"])
+    said = _tool(TestClient(app), token, "send_message", session_id=sid, text="are you there?")
+    assert said.startswith("Typed into worker directly")
+    (sent,) = words(tmux, app, sid)
+    assert sent.startswith("[muxtower message from") and sent.endswith("are you there?")

@@ -268,7 +268,13 @@ class McpTools:
         if not caller.is_owner:  # an agent's "!cmd" would run as a shell command there (`sessions/shell_prefix.py`)
             self.directory.refuse_unowned_text(s, text)
         mark = self.directory.typed_mark()
-        self.directory.send_input(s.id, SendInput(text=text, enter=True), push=not caller.is_owner)
+        body = SendInput(text=text, enter=True)
+        if not s.sleeping:
+            self.directory.send_input(s.id, body, push=not caller.is_owner)
+        elif not self.directory.send_if_no_dialog(s.id, body):  # woken for it: it may come up on a prompt
+            raise Conflict(
+                f"{s.name} was asleep and woke up on a prompt: not sent. send_task waits until it is answered"
+            )
         if self.directory.sent_after(s.id, mark) is False:
             raise Conflict(
                 f"Typed into {s.name}'s input box, but its Enter was not taken: the message waits there unsent "

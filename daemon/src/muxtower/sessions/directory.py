@@ -887,8 +887,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         return self.terminal.submits.outcome(session_id, mark, wait)
 
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
-        """Send a teammate's message only after checking the pane under the same lock as owner input."""
+        """Send a teammate's message only after checking the pane under the same lock as owner input. A sleeping
+        session is woken for it first, as for the owner's (raises when it cannot be: nothing is sent)."""
         with self._input_lock(session_id):
+            if self.wake_for_input and body.text is not None and body.enter:
+                self.wake_for_input(session_id)
             if self._linker(session_id) is not None and (
                 self.get(session_id).state != AgentState.IDLE or not self._takes_message(session_id)
             ):

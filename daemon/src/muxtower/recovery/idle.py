@@ -1,4 +1,4 @@
-"""Release an idle pane only when its own conversation is available for a later owner send."""
+"""Release an idle pane only when its own conversation is available for a later message."""
 
 import asyncio
 import logging
@@ -146,7 +146,8 @@ class IdleSessions:
             lock.release()
 
     def wake(self, sid: str) -> None:
-        """Called under the owner's input lock. Only the ordinary send path delivers the message."""
+        """Called under the session's input lock, for the owner's message or a teammate's. Only the ordinary send
+        path delivers it."""
         record = self.local.repo.get(sid)
         if record is None or not record.sleeping:
             return

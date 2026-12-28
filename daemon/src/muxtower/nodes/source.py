@@ -327,7 +327,9 @@ class NodeSource(PaneInputSource):
         if not supports(link.protocol_version, "send_if_no_dialog"):
             return None
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
-        return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
+        # Woken first when it sleeps: given up on sooner, the message would be sent again, twice in the end.
+        seconds = CREATE_SECONDS if session.sleeping else CALL_SECONDS
+        return self._call_link(link, "send_if_no_dialog", params, seconds) is True
 
     def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool) -> None:
         node, session = self._require(session_id)

@@ -10,7 +10,8 @@ already in its input box (a draft), which it would join: it waits until the box 
 own left there sent first (`TerminalService._box_empty`); nor
 while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
 just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
-nothing is typed into an agent still loading (READY_SECONDS at most, then as any other).
+nothing is typed into an agent still loading (READY_SECONDS at most, then as any other). A sleeping session is woken
+by its task (`SessionDirectory.send_if_no_dialog`), and waited for the same way when it is slow to come up.
 A task that cannot be delivered (its receiver archived, or gone for MISSING_SECONDS: a session a source has not
 listed again yet after a restart, or a node's not reported yet, is waited for) is never dropped unsaid: its sender,
 when a session still there, gets a task back saying so (`bounce`, headed as muxtower's event); else the owner is
@@ -346,6 +347,8 @@ class TaskService:
                 self._held(task, HeldReason.INPUT_BOX)
                 return "box_taken"
             logger.warning("task %s to %s not delivered yet: %s", task.id, session.id, exc)
+            if session.sleeping:  # woken for it, maybe still loading: nothing is typed until it is at its prompt
+                self.after_start(session.id)
             self._held(task, None)  # the box (or a prompt) was not what held it this time: nothing known now
             return "failed"
         if not _by_remote_control(session) and self.directory.sent_after(session.id, mark) is False:

@@ -981,6 +981,27 @@ def test_idle_sleep_closes_the_real_pane_and_replays_only_the_new_message(
         assert (tmp_path / "received").read_text().splitlines() == ["new message"]
         assert (tmp_path / "launches").read_text().splitlines() == ["", "--resume kept-conversation"]
         assert not service.record(sid).sleeping
+
+        # Asleep again: a teammate's task wakes it too, and goes in once.
+        until = time.monotonic() + 4
+        while not service.record(sid).agent_id or service.tmux.capture(service.record(sid).pane) is None:
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        pane = service.record(sid).pane
+        service.sleep_pane(service.record(sid))
+        assert service.tmux.pane_info(pane) is None and service.record(sid).sleeping
+        app.state.team_tasks.send(None, "phone", sid, "“复查” the export; then report", wait=False)
+        app.state.team_tasks.deliver()
+        app.state.team_tasks.deliver()
+        until = time.monotonic() + 3
+        while len((tmp_path / "received").read_text().splitlines()) < 2:
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        assert (tmp_path / "received").read_text().splitlines()[1:] == [
+            "[muxtower task from phone (a device, not a session)] “复查” the export; then report"
+        ]
+        assert len((tmp_path / "launches").read_text().splitlines()) == 3
+        assert not service.record(sid).sleeping
     finally:
         _drop(socket)
 
