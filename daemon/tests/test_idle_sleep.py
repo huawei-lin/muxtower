@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from muxtower.recovery.idle import empty_prompt
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import CreateSession, Session
+from muxtower.teams.ports import Task
+from muxtower.terminal.models import SendInput
 from muxtower.terminal.stream import SessionsFrame
 from tests.fakes import FakeTmux
 from tests.screens import AGY_BUSY, AGY_READY, CODEX_IDLE, IDLE_BOX, OPENCODE_IDLE
@@ -131,7 +133,6 @@ def test_node_sleeps_locally_and_only_its_hub_message_wakes_it(
     from muxtower.nodes.link import NodeLink
     from muxtower.nodes.protocol import PROTOCOL, Hello
     from muxtower.nodes.source import CREATE_SECONDS
-    from muxtower.terminal.models import SendInput
 
     node = make_app(state_dir=tmp_path / "node", sessions={"sleep_after_hours": 24})
     owner = make_app(state_dir=tmp_path / "hub")
@@ -279,6 +280,68 @@ def test_a_session_slow_to_wake_gets_the_task_once_when_it_is_ready(
         tasks.deliver()
     assert len(words(tmux, app, sid)) == 1
     assert [t.status for t in tasks.recent([sid])[sid]] == ["delivered"]
+
+
+def queued(app: FastAPI, sid: str, text: str, hours: float) -> None:
+    """A task to `sid` that has waited `hours` already (its machine was offline, or an update came)."""
+    at = datetime.now(UTC) - timedelta(hours=hours)
+    app.state.team_tasks.repo.add(Task(0, at, None, "phone", sid, text, "held"))
+
+
+@pytest.mark.parametrize(
+    ("runtime", "screen", "cursor"),
+    [
+        ("claude-code", IDLE_BOX, None),
+        ("codex", CODEX_EMPTY, (2, 0)),
+        ("antigravity", AGY_READY, (2, 0)),
+        ("opencode", OPENCODE_IDLE, (4, EDITOR)),
+    ],
+)
+def test_a_task_left_waiting_for_days_wakes_no_one_until_something_new_does(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch,
+    runtime: str, screen: str, cursor: tuple[int, int] | None,
+) -> None:  # fmt: skip
+    """An update, or a machine back online, never brings old sessions back for what was sent long ago."""
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, runtime, screen, cursor)
+    started_with(tmux, monkeypatch, screen)
+    tasks = app.state.team_tasks
+    queued(app, sid, "old news", 25)
+    for _ in range(3):
+        tasks.deliver()
+    assert app.state.sessions.record(sid).sleeping and not tmux.panes
+    assert [t.status for t in tasks.recent([sid])[sid]] == ["held"]  # kept, not dropped
+    tasks.send(None, "phone", sid, "new work", wait=False)
+    tasks.deliver()
+    sent = words(tmux, app, sid)
+    assert len(sent) == 2 and sent[0].endswith("old news") and sent[1].endswith("new work")
+
+
+def test_a_task_left_waiting_for_days_goes_once_the_owner_wakes_its_session(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, "claude-code", IDLE_BOX, None)
+    started_with(tmux, monkeypatch, IDLE_BOX)
+    queued(app, sid, "old news", 25)
+    app.state.team_tasks.deliver()
+    assert not tmux.panes
+    app.state.directory.send_or_hold(sid, SendInput(text="hello", enter=True))
+    app.state.team_tasks.deliver()
+    sent = words(tmux, app, sid)
+    assert sent[0] == "hello" and len(sent) == 2 and sent[1].endswith("old news")
+
+
+def test_a_task_that_waited_less_than_a_day_still_wakes_its_session(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A laptop closed overnight: the work sent to it meanwhile is still wanted."""
+    app = make_app(sessions={"sleep_after_hours": 24})
+    sid = asleep(app, tmux, tmp_path, monkeypatch, "claude-code", IDLE_BOX, None)
+    started_with(tmux, monkeypatch, IDLE_BOX)
+    queued(app, sid, "last night's", 23)
+    app.state.team_tasks.deliver()
+    assert len(words(tmux, app, sid)) == 1
 
 
 def test_a_task_never_starts_a_session_whose_conversation_is_gone(

@@ -11,7 +11,9 @@ own left there sent first (`TerminalService._box_empty`); nor
 while it starts fresh (`Session.fresh_start`): it waits for the handover to be sent; nor, for a while, to a session
 just started again (`after_start`: an archived one resumed with a prompt) until it is first idle at its prompt, so
 nothing is typed into an agent still loading (READY_SECONDS at most, then as any other). A sleeping session is woken
-by its task (`SessionDirectory.send_if_no_dialog`), and waited for the same way when it is slow to come up.
+by its task (`SessionDirectory.send_if_no_dialog`), and waited for the same way when it is slow to come up; but
+never for tasks that have all waited WAKES_FOR already (its machine was offline, an update came): they stay held
+until something newer, or the owner, wakes it.
 A task that cannot be delivered (its receiver archived, or gone for MISSING_SECONDS: a session a source has not
 listed again yet after a restart, or a node's not reported yet, is waited for) is never dropped unsaid: its sender,
 when a session still there, gets a task back saying so (`bounce`, headed as muxtower's event); else the owner is
@@ -29,7 +31,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -63,6 +65,7 @@ MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before i
 EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
 BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)
 READY_SECONDS = 120.0  # how long a session just started again is waited for to be idle (`after_start`)
+WAKES_FOR = timedelta(days=1)  # a task that has waited longer wakes no sleeping session: old news
 
 
 def label(sender: Member | None, device: str) -> str:
@@ -304,11 +307,18 @@ class TaskService:
             queues[task.to_id].append(task)
         for to_id, queue in queues.items():
             session = self.directory.find(to_id)
+            if session is not None and session.sleeping and all(self._old(task) for task in queue):
+                for task in queue:
+                    self._held(task, None)
+                continue
             for task in queue:
                 outcome = self._send(task, session)
                 self._answer(task.id, outcome)
                 if outcome in ("waiting", "box_taken", "failed"):
                     break  # the rest of this receiver's queue waits behind it
+
+    def _old(self, task: Task) -> bool:
+        return datetime.now(UTC) - task.at > WAKES_FOR
 
     def _send(self, task: Task, session: Session | None) -> str:
         """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text) or failed:
