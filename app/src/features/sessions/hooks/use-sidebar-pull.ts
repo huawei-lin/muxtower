@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { axisOf, holdScroll, sideways, Speed } from '@/components/ui/gesture'
+import { axisOf, holdScroll, onTouchOver, sideways, Speed } from '@/components/ui/gesture'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 
 /** Touches starting this close to the screen's left edge are the system's (Android's and iOS's back). */
@@ -36,6 +36,7 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
     let g: { x: number; y: number; axis?: 'x' | 'y'; speed: Speed } | null = null
     const pull = () => (over ? useLayoutDrawer.getState().sidebarPull : useLayoutDrawer.getState().pull)
     const down = (e: TouchEvent) => {
+      if (e.touches.length > 1 && g?.axis === 'x') return // another finger: the pull goes on to its end
       const t = e.touches[0]
       const may = (t: Touch) =>
         e.target instanceof Node && root.contains(e.target)
@@ -43,6 +44,7 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
           : startsPullBeside(e.target, t.clientX, root)
       g = e.touches.length === 1 && t && may(t) ? { x: t.clientX, y: t.clientY, speed: new Speed() } : null
       if (g && t) g.speed.add(t.clientX)
+      if (g) onTouchOver(e.target, up)
     }
     const move = (e: TouchEvent) => {
       const t = e.touches[0]
@@ -64,7 +66,8 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
       g = null
       if (swipe?.axis !== 'x') return
       const t = e.changedTouches[0]
-      if (t && e.type === 'touchend') swipe.speed.add(t.clientX)
+      if (e.type === 'touchcancel') return pull()?.end(0, 0) // the system took it: back shut
+      if (t) swipe.speed.add(t.clientX)
       pull()?.end(Math.max(0, (t?.clientX ?? swipe.x) - swipe.x), swipe.speed.get())
     }
     // On the document, not the list: a swipe begun beside the list while it slides back into place
@@ -76,6 +79,8 @@ export function useSidebarPull(el: RefObject<HTMLElement | null>, active: boolea
     doc.addEventListener('touchcancel', up)
     const release = holdScroll(root, () => g?.axis === 'x')
     return () => {
+      if (g?.axis === 'x') pull()?.end(0, 0) // the list gone mid-pull: the sidebar is not left half out
+      g = null
       release()
       doc.removeEventListener('touchstart', down)
       doc.removeEventListener('touchmove', move)

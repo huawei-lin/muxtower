@@ -1,6 +1,6 @@
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { axisOf, holdScroll, LAND_EASE, landing, landMs, sideways, Speed, type Pull } from './gesture'
+import { axisOf, holdScroll, LAND_EASE, landing, landMs, onTouchOver, sideways, Speed, type Pull } from './gesture'
 
 const RESIST = 0.3 // past the last page a swipe moves the pages this much per pixel
 const WHEEL_PX = 60 // a trackpad's sideways scroll this far turns the page
@@ -87,10 +87,12 @@ export function Pager({
     const el = root.current!
     const down = (e: TouchEvent) => {
       const t = e.touches[0]
+      if (e.touches.length > 1 && gesture.current?.pull) return // another finger: the pull goes on to its end
       gesture.current = null
       if (e.touches.length !== 1 || !t) return
       gesture.current = { x: t.clientX, y: t.clientY, from: 0, at: 0, speed: new Speed() }
       gesture.current.speed.add(t.clientX) // from the first touch: a short flick has few moves
+      onTouchOver(e.target, up)
     }
     const move = (e: TouchEvent) => {
       const g = gesture.current
@@ -130,7 +132,8 @@ export function Pager({
       const t = e.changedTouches[0]
       if (t) g.speed.add(t.clientX)
       const speed = g.speed.get()
-      if (g.pull) return pull.current?.end(g.pull.at, speed)
+      // Cancelled, the system took it for its own (iOS's swipe back from the edge): the drawer goes back shut.
+      if (g.pull) return e.type === 'touchcancel' ? pull.current?.end(0, 0) : pull.current?.end(g.pull.at, speed)
       const to = landing(g.at, speed, g.at - g.from)
       const pages = Math.min(1, Math.round(Math.abs(to) / Math.max(1, el.clientWidth)))
       turn.current(state.current.shown - Math.sign(to) * pages, g.at, speed)
@@ -141,6 +144,8 @@ export function Pager({
     el.addEventListener('touchcancel', up)
     const release = holdScroll(el, () => gesture.current?.axis === 'x') // after `move`: from the move that tells
     return () => {
+      if (gesture.current?.pull) pull.current?.end(0, 0) // gone mid-pull (Back, another session): not left half out
+      gesture.current = null
       release()
       el.removeEventListener('touchstart', down)
       el.removeEventListener('touchmove', move)

@@ -1,7 +1,7 @@
 import { Activity, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { escapeForPopup } from './dialog'
-import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways, Speed, type Pull } from './gesture'
+import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, onTouchOver, sideways, Speed, type Pull } from './gesture'
 
 /**
  * A navigation drawer (Material's modal drawer): while `drawer`, `children` sit in a panel that slides in
@@ -203,6 +203,13 @@ function usePullOpen(
     const behind = scrim.current
     if (!active || !el || !behind || !onPull) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    let held = false // pulled, and not let go yet
+    /** To where its classes put it (open, or shut): nothing of the finger's is left on it. */
+    const release = () => {
+      el.style.transition = behind.style.transition = el.style.translate = el.style.visibility = behind.style.opacity = ''
+      el.style.willChange = ''
+      settle(push)
+    }
     const place = (at: number, ms: number, ease = LAND_EASE) => {
       const width = Math.max(1, el.offsetWidth)
       const slide = ms && !stillness() ? ms : 0
@@ -218,25 +225,29 @@ function usePullOpen(
     onPull({
       move: (px) => {
         clearTimeout(timer)
+        held = true
         starting.current?.()
         place(Math.min(px, el.offsetWidth), 0)
       },
       end: (px, speed) => {
+        held = false
         const width = el.offsetWidth
         const at = Math.min(px, width)
         const opened = landing(at, speed, at) > width / 2
         const { ms, ease } = landCurve(opened ? width - at : -at, speed) // the way left to go, as signed
         place(opened ? width : 0, ms, ease) // set off now, in this handler: no frame without movement
-        // Then to where its classes put it (open, or shut), once it is there.
-        timer = setTimeout(() => {
-          el.style.transition = behind.style.transition = el.style.translate = el.style.visibility = behind.style.opacity = ''
-          el.style.willChange = ''
-          settle(push)
-        }, ms + 50)
+        timer = setTimeout(release, ms + 50) // once it is there
         if (opened) afterFrame(() => opening.current()) // the render after the landing is under way
       },
     })
-    return () => onPull(null)
+    return () => {
+      onPull(null)
+      if (!held) return // at rest, or landing: its timer tidies up
+      // Pulled as it opened some other way, or as its page went: its end will never be told. Left as the finger
+      // had it, it stayed part way out, or dimmed the page with nothing over it.
+      release()
+      if (push?.current) push.current.style.transition = push.current.style.transform = ''
+    }
   }, [panel, scrim, active, onPull, push])
 }
 
@@ -260,10 +271,12 @@ function useSwipeClose(
     let g: { x: number; y: number; at: number; axis?: 'x' | 'y'; speed: Speed } | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     const down = (e: TouchEvent) => {
+      if (e.touches.length > 1 && g?.axis === 'x') return // another finger: the swipe goes on to its end
       const t = e.touches[0]
       const leave = e.touches.length !== 1 || !t || (e.target instanceof Element && e.target.closest('[data-swipe-row]'))
       g = leave ? null : { x: t.clientX, y: t.clientY, at: 0, speed: new Speed() }
       g?.speed.add(t!.clientX)
+      if (g) onTouchOver(e.target, up)
     }
     const move = (e: TouchEvent) => {
       const t = e.touches[0]

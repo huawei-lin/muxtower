@@ -98,8 +98,16 @@ export function holdScroll(el: HTMLElement, active: () => boolean): () => void {
   return () => el.removeEventListener('touchmove', move)
 }
 
+/** Hears the end of a touch even when what it began on is taken off the page meanwhile (a live row or message
+ *  drawn again under the finger, the page left by Back): its events still go to it, but no longer reach
+ *  anything around it. `up` runs twice where both hear it, so its second call must do nothing. */
+export function onTouchOver(target: EventTarget | null, up: (e: TouchEvent) => void): void {
+  target?.addEventListener('touchend', up as EventListener, { once: true })
+  target?.addEventListener('touchcancel', up as EventListener, { once: true })
+}
+
 /** A swipe handed on, as it goes, to what it pulls into view (a drawer pulled open by a swipe past a
- *  pager's first page): how far the finger has come, then where it let go and how fast. */
+ *  pager's first page): how far the finger has come, then where it let go and how fast (0 and 0: given up, it goes back). Every pull moved must be ended. */
 export interface Pull {
   move: (px: number) => void
   end: (px: number, speed: number) => void
