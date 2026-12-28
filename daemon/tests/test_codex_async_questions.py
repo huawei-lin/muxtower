@@ -10,6 +10,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from muxtower.approval.service import ApprovalService
 from muxtower.infra.db import Database
 from muxtower.runtimes.models import AgentState
@@ -198,6 +200,44 @@ def test_transcript_questions_reads_dedupes_caches_and_clears(tmp_path: Path) ->
         f.write(json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
     assert reader.latest(str(rollout)) is None
     assert reader.reads == 2
+
+
+def _asked(call_id: str, title: str) -> dict[str, object]:
+    """As Codex 0.179.0 writes an async question."""
+    questions = [{"title": title, "options": ["Yes", "No"]}]
+    item = {"type": "AgentMessage", "id": call_id, "delivery": "async", "questions": questions}
+    return {"type": "event_msg", "payload": {"type": "item_completed", "item": item}}
+
+
+def _wrote(*content: dict[str, object]) -> dict[str, object]:
+    """As Codex 0.179.0 writes a message the owner sent while it works."""
+    item = {"type": "UserMessage", "id": "01a2bb46", "content": list(content)}
+    return {"type": "event_msg", "payload": {"type": "item_completed", "item": item}}
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _wrote({"type": "text", "text": "可以用 “cloudflare” 👩‍💻\n/model;", "text_elements": []}),
+        _wrote({"type": "local_image", "path": "a.png"}),  # no words at all
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "use cloudflare"}},  # older versions
+    ],
+)
+@pytest.mark.parametrize("at_once", [True, False])
+def test_any_message_skips_the_questions_asked_before_it(
+    tmp_path: Path, reply: dict[str, object], at_once: bool
+) -> None:
+    """Codex drops its queued questions as a message goes in, in the middle of a turn too: seen on 0.179.0, whose
+    queue then says "1 question" for the next. Kept, they piled up under every new one through a long turn."""
+    rollout = tmp_path / "rollout.jsonl"
+    reader = TranscriptQuestions()
+    lines = [_asked("call_1", "One?"), _asked("call_2", "Two?"), reply, _asked("call_3", "Three?")]
+    seen: list[list[str]] = []
+    for n in [len(lines)] if at_once else range(1, len(lines) + 1):  # first read whole, or as it grows
+        rollout.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines[:n]), encoding="utf-8")
+        batch = reader.latest(str(rollout))
+        seen.append([q.question for q in batch.questions] if batch else [])
+    assert seen == ([["Three?"]] if at_once else [["One?"], ["One?", "Two?"], [], ["Three?"]])
 
 
 def test_merge_keeps_queued_question_alive_during_busy_hooks_and_enriches(tmp_path: Path) -> None:

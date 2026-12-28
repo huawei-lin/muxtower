@@ -16,7 +16,6 @@ from muxtower.runtimes.models import PendingQuestion, QuestionOption
 
 FIRST_READS = (65_536, 1_048_576, 4_194_304)
 TURN_ENDS = frozenset({"task_complete", "turn_complete", "turn_aborted", "task_aborted"})
-QUESTION_REPLY_TAG = "<send_user_message_question_reply>"
 ASYNC_TOOL_NAME = "request_user_input_async"
 
 
@@ -70,23 +69,11 @@ def _parse_questions(raw: Any) -> list[PendingQuestion]:
     return out
 
 
-def _user_text(entry: dict[str, Any]) -> str:
-    payload = entry.get("payload")
-    if not isinstance(payload, dict):
-        return ""
-    if entry.get("type") == "event_msg":
-        sub = payload.get("type")
-        if sub == "user_message":
-            return str(payload.get("message") or "")
-        if sub == "item_completed":
-            item = payload.get("item")
-            if isinstance(item, dict) and item.get("type") == "UserMessage":
-                content = item.get("content")
-                if isinstance(content, list):
-                    return "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
-                if isinstance(content, str):
-                    return content
-    return ""
+def _is_user_message(payload: dict[str, Any]) -> bool:
+    if payload.get("type") == "user_message":
+        return True
+    item = payload.get("item")
+    return payload.get("type") == "item_completed" and isinstance(item, dict) and item.get("type") == "UserMessage"
 
 
 def _extract_from_entry(entry: Any) -> tuple[str, list[PendingQuestion]] | None:
@@ -128,12 +115,12 @@ def _extract_from_entry(entry: Any) -> tuple[str, list[PendingQuestion]] | None:
 
 
 def _clears_async_questions(entry: Any) -> bool:
-    if not isinstance(entry, dict):
+    """The turn ended, or a message went in: Codex drops every question still queued then, whether the message
+    answers them or is about something else."""
+    if not isinstance(entry, dict) or entry.get("type") != "event_msg":
         return False
     payload = entry.get("payload")
-    if entry.get("type") == "event_msg" and isinstance(payload, dict) and payload.get("type") in TURN_ENDS:
-        return True
-    return QUESTION_REPLY_TAG in _user_text(entry)
+    return isinstance(payload, dict) and (payload.get("type") in TURN_ENDS or _is_user_message(payload))
 
 
 def _apply_lines(
