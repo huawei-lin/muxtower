@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { cn } from '@/lib/cn'
 
 type Formula = { source: string; tex: string; display: boolean }
 
@@ -24,8 +25,10 @@ const Rendered = lazy(async () => {
         const html = renderMath(props.tex, props.display)
         if (!html) return <Source {...props} />
         return (
-          <span className={props.display ? 'block max-w-full overflow-x-auto' : 'inline-block max-w-full overflow-x-auto align-middle'}>
-            <span className="relative inline-block w-max min-w-full align-top">
+          <span className={cn('max-w-full overflow-x-auto', props.display ? 'block' : '-m-0.5 inline-block align-middle')}>
+            {/* KaTeX's invisible spacers stick out a few pixels: clipped here, or the scroller above shows scrollbars for
+                them. The padding (its margin takes it back) keeps strokes that lean out of the formula's box. */}
+            <span className={cn('relative inline-block w-max min-w-full overflow-clip align-top', !props.display && 'p-0.5')}>
               {/* Native copy and SelectionAction both read the original delimiters and whitespace once. */}
               <span aria-hidden="true" className="absolute inset-0 overflow-clip text-transparent whitespace-pre select-all">
                 {props.source}
