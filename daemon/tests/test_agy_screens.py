@@ -104,6 +104,12 @@ def test_no_keys_from_history_drafts_or_partial_menus(runtime: Runtime, text: st
         ),
         ("> Inspect MCP tool\n\n", screens.AGY_TOOL, AgentState.NEEDS_PERMISSION, "Allow calling this tool?"),
         ("> Build it\n\n", screens.AGY_QUESTION, AgentState.NEEDS_ANSWER, "Pick a build"),
+        (
+            "Summary\n" + screens.RULE + "\n> Build it\n\n○ Thought for 5s\n● Ran (ls)\n\n",
+            screens.AGY_QUESTION,
+            AgentState.NEEDS_ANSWER,
+            "Pick a build",
+        ),
     ],
 )
 def test_user_prompts_and_quotes_above_dialog_still_detect_approval(
@@ -567,3 +573,108 @@ def test_the_rewind_menu_is_a_dialog_without_choices_to_press(runtime: Runtime, 
 )
 def test_a_closed_or_quoted_rewind_menu_is_no_dialog(runtime: Runtime, text: str) -> None:
     assert runtime.classify(text).rule != "rewind-menu"
+
+
+def test_question_after_scrollback_prompt_and_wrapped_narrow_layouts(runtime: Runtime) -> None:
+    """Real Antigravity 1.6.4 ask_question screens preceded by an earlier `RULE\\n> prompt` turn,
+    including wrapped CJK headings, wrapped options, wrapped footers, narrow 1-space status lines,
+    multi-select, and review screens."""
+    earlier = (
+        f"{screens.RULE}\n"
+        "> 把断线关房时间改成1小时\n\n"
+        "○ Thought for 21.3s (Inspecting session timers...)\n"
+        "● Ran (git grep -n -E 'lifetime|setTimeout' frontend/ backend/)\n\n"
+        "? 目前代码里只有一个「最后一次有效操作后 72 小时过期关房」的计时器，是指哪种行为？\n\n"
+    )
+    # 1. Wide pane: earlier scrollback prompt + `Question\nRULE` header + 1/1 question with Write-in.
+    wide_question = (
+        f"{earlier}"
+        f"Question\n{screens.RULE}\n\n"
+        "Question 1/1: 目前代码里只有一个「最后一次有效操作后 72 小时过期关房」的计时器，"
+        "你说的“把断线关房时间改成 1 小时”是指哪种行为？\n\n"
+        "> 1. (Recommended) 把现有的房间自动过期/恢复时长从 72 小时改为 1 小时\n"
+        "  2. 保留 72 小时恢复机制，仅新增‘断连超过 1 小时自动解散房间’\n"
+        "  3. 两种都要（1 小时无操作过期 + 断连 1 小时解散）\n"
+        "  4. Write-in...\n\n"
+        "  ↑/↓ Navigate · enter Select · esc Skip\n"
+        "esc to cancel\t auto · Gemini Neon · high · ⚑ 1 needs you · alt+[ agents\n"
+    )
+    found_wide = runtime.classify(wide_question)
+    assert (found_wide.state, found_wide.rule) == (AgentState.NEEDS_ANSWER, "question")
+    assert found_wide.detail and "72 小时过期关房" in found_wide.detail
+    assert found_wide.menu is not None and found_wide.menu.cursor == 0
+    assert [o.key for o in found_wide.options] == ["1", "2", "3", "4"]
+    assert found_wide.options[3].label == "Write-in..."
+    assert [s.key for s in runtime.select_steps(found_wide.menu, "2")] == ["Down", "Enter"]
+
+    # 2. Narrow phone pane: multi-line wrapped heading, multi-line wrapped options, wrapped footer, 1-space status.
+    narrow_question = (
+        f"{earlier}"
+        f"Question\n{screens.RULE}\n\n"
+        "Question 1/2: 目前代码里只有一个「最后一次有效\n"
+        "操作后 72 小时过期关房」的计时器，你说的“断线\n"
+        "关房时间改成 1 小时”是指哪种行为？\n\n"
+        "> 1. (Recommended) 把现有的房间自动过期/恢复\n"
+        "时长从 72 小时改为 1 小时（最后一次有效操作后\n"
+        "1 小时无操作、休眠或关网页即过期关房；持续点\n"
+        "歌操作会自动顺延，并在重连后保留当前歌单与进\n"
+        "度状态）\n"
+        "  2. 保留 72 小时恢复机制，仅新增断连 1 小时\n"
+        "     自动解散房间\n"
+        "  3. Write-in...\n\n"
+        "  ↑/↓ Navigate · → Next · enter Select ·\n"
+        "  esc Skip · ctrl+r Review\n"
+        "esc to cancel auto · Gemini Neon\n"
+    )
+    found_narrow = runtime.classify(narrow_question)
+    assert (found_narrow.state, found_narrow.rule) == (AgentState.NEEDS_ANSWER, "question")
+    assert found_narrow.detail and "Question 1/2:" in found_narrow.detail and "是指哪种行为？" in found_narrow.detail
+    assert found_narrow.menu is not None and found_narrow.menu.cursor == 0
+    assert [o.key for o in found_narrow.options] == ["1", "2", "3"]
+    assert "度状态）" in found_narrow.options[0].label
+
+    # 3. Multi-select with scrollback prompt, wrapped heading, and wrapped footer.
+    narrow_multi = (
+        f"{earlier}"
+        f"Question\n{screens.RULE}\n\n"
+        "Question 2/2: 请选择需要同步开启的超时策略\n"
+        "（可多选，含全角符号µ∆√…·）：\n\n"
+        "> 1. [ ] 1 小时无操作自动过期\n"
+        "  2. [x] 断连超过 1 小时自动解散\n"
+        "  3. Write-in...\n\n"
+        "  ↑/↓ Navigate · ← Prev · space Toggle ·\n"
+        "  enter Submit All · esc Skip · ctrl+r Review\n"
+        "esc to cancel auto · Gemini Neon\n"
+    )
+    found_multi = runtime.classify(narrow_multi)
+    assert (found_multi.state, found_multi.rule, found_multi.kind) == (
+        AgentState.NEEDS_ANSWER,
+        "question-multiselect",
+        "dialog",
+    )
+    assert found_multi.detail and "Question 2/2:" in found_multi.detail and "全角符号" in found_multi.detail
+    assert not found_multi.options
+
+    # 4. Review screen after scrollback prompt with `Question\nRULE`.
+    review = (
+        f"{earlier}"
+        f"Question\n{screens.RULE}\n\n"
+        "Review your answers\n\n"
+        "1. 超时策略: 1 小时无操作过期\n\n"
+        "  ↑/↓ Navigate · enter Submit · esc Back\n"
+        "esc to cancel auto · Gemini Neon\n"
+    )
+    found_review = runtime.classify(review)
+    assert (found_review.state, found_review.rule, found_review.kind) == (
+        AgentState.NEEDS_ANSWER,
+        "question-review",
+        "dialog",
+    )
+
+    # 5. Negative: a quoted question above a real idle input box must stay IDLE.
+    quoted_above_idle = (
+        f"{wide_question}\n{screens.RULE}\n>\n{screens.RULE}\n? for shortcuts   auto · Gemini Neon · high\n"
+    )
+    found_idle = runtime.classify(quoted_above_idle)
+    assert (found_idle.state, found_idle.rule) == (AgentState.IDLE, "ready")
+    assert not found_idle.options

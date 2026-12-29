@@ -1279,3 +1279,93 @@ def test_codex_fork_argument_is_the_parent_even_when_its_rollout_is_open(tmp_pat
             assert reader.transcript(pid) == (None if path == parent else str(child))
     finally:
         _drop(socket)
+
+
+def test_antigravity_question_screen_classification_in_real_tmux(tmp_path: Path) -> None:
+    """Real tmux capture-pane output for Antigravity question dialogs preceded by an earlier
+    user prompt divider, at both wide desktop and narrow phone widths, plus quoted-above-idle."""
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.models import AgentState
+    from muxtower.runtimes.spec import load_runtimes
+    from muxtower.terminal.ports import PaneRef
+
+    runtime = load_runtimes(None)["antigravity"]
+    rule_wide = "─" * 60
+    rule_narrow = "─" * 44
+    cases = [
+        (
+            "wide-q",
+            200,
+            40,
+            f"{rule_wide}\n> 把断线关房时间改成1小时\n\n"
+            "○ Thought for 10s\n● Ran (git grep timeout)\n\n"
+            f"Question\n{'─' * 180}\n\n"
+            "Question 1/1: 目前代码里只有一个计时器，你说的“改成 1 小时”是指哪种行为？\n\n"
+            "> 1. (Recommended) 把现有的房间自动过期时长改为 1 小时\n"
+            "  2. 仅新增断连 1 小时解散\n"
+            "  3. Write-in...\n\n"
+            "  ↑/↓ Navigate · enter Select · esc Skip\n"
+            "esc to cancel                                              auto · Gemini Neon · high · ⚑ 1 needs you\n",
+            AgentState.NEEDS_ANSWER,
+            "question",
+            3,
+        ),
+        (
+            "narrow-q",
+            45,
+            40,
+            f"{rule_narrow}\n> 把断线关房时间改成1小时\n\n"
+            "○ Thought for 10s\n\n"
+            f"Question\n{rule_narrow}\n\n"
+            "Question 1/2: 目前代码里只有一个计时器，\n"
+            "你说的“改成 1 小时”是指哪种行为？\n\n"
+            "> 1. (Recommended) 现有过期时长\n"
+            "改为 1 小时\n"
+            "  2. 仅新增断连 1 小时解散\n"
+            "  3. Write-in...\n\n"
+            "  ↑/↓ Navigate · → Next ·\n"
+            "  enter Select · esc Skip\n"
+            "esc to cancel auto · Gemini\n",
+            AgentState.NEEDS_ANSWER,
+            "question",
+            3,
+        ),
+        (
+            "quoted-idle",
+            120,
+            40,
+            f"Question\n{rule_wide}\n\n"
+            "Question 1/1: Old quoted question?\n\n"
+            "> 1. Option A\n"
+            "  2. Option B\n\n"
+            "  ↑/↓ Navigate · enter Select · esc Skip\n"
+            "esc to cancel\n"
+            f"{rule_wide}\n>\n{rule_wide}\n"
+            "? for shortcuts                                      auto · Gemini Neon · high\n",
+            AgentState.IDLE,
+            "ready",
+            0,
+        ),
+    ]
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        for name, cols, rows, screen, expected_state, expected_rule, expected_opts in cases:
+            f = tmp_path / f"{name}.txt"
+            f.write_text(screen)
+            argv = [
+                "tmux", "-L", socket, "-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}",
+                "-s", name, "-x", str(cols), "-y", str(rows), f"cat {f}; sleep 60",
+            ]  # fmt: skip
+            pane = subprocess.run(argv, capture_output=True, text=True, check=True).stdout.strip()
+            deadline = time.monotonic() + 5
+            captured = ""
+            while "Gemini" not in captured:
+                assert time.monotonic() < deadline, f"{name}: screen never rendered: {captured!r}"
+                time.sleep(0.05)
+                captured = tmux.capture(PaneRef(socket, pane)) or ""
+            found = runtime.classify(captured)
+            assert (found.state, found.rule) == (expected_state, expected_rule), (name, found, captured)
+            assert len(found.options) == expected_opts, (name, found.options)
+    finally:
+        _drop(socket)
