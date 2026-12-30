@@ -678,3 +678,52 @@ def test_question_after_scrollback_prompt_and_wrapped_narrow_layouts(runtime: Ru
     found_idle = runtime.classify(quoted_above_idle)
     assert (found_idle.state, found_idle.rule) == (AgentState.IDLE, "ready")
     assert not found_idle.options
+
+
+def test_question_with_tmux_j_trailing_padding_spaces(runtime: Runtime) -> None:
+    """`tmux capture-pane -p -J` preserves right-edge spaces written by Bubble Tea / Lipgloss TUIs
+    on headings, highlighted rows, blank separator lines, and the `↑/↓ Navigate` footer."""
+    pad = " " * 120
+    padded_question = (
+        f"{screens.RULE}\n"
+        "> 自带 YouTube API Key（可选） 这个名字不好\n\n"
+        "▸ Thought for 7s, 295 tokens\n"
+        f"{pad}\n"
+        "? 这个折叠项的标题你更喜欢哪一个？\n"
+        f"{pad}\n"
+        "Question\n"
+        f"{'─' * 160}\n"
+        f"{pad}\n"
+        f"Question 1/1: 这个折叠项的标题你更喜欢哪一个？{pad}\n"
+        f"{pad}\n"
+        "  1. (Recommended) YouTube 搜索密钥（可选） / YouTube search key (optional)\n"
+        "  2. 高级：YouTube 搜索密钥 / Advanced: YouTube search key\n"
+        f"> 3. 自定义 YouTube API Key（可选） / Custom YouTube API key (optional){pad}\n"
+        "  4. 扩展 YouTube 搜索（可选） / Expand YouTube search (optional)\n"
+        f"  5. Write-in...{pad}\n"
+        f"{pad}\n"
+        f"  ↑/↓ Navigate · enter Select · esc Skip{pad}\n"
+        "esc to cancel                                              auto · Gemini Neon · high · ⚑ 1 needs you\n"
+    )
+    found = runtime.classify(padded_question)
+    assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, "question")
+    assert found.detail == "这个折叠项的标题你更喜欢哪一个？"
+    assert found.menu is not None and found.menu.cursor == 2
+    assert [o.key for o in found.options] == ["1", "2", "3", "4", "5"]
+    assert found.options[4].label == "Write-in..."
+
+    padded_multi = (
+        f"Question\n{screens.RULE}\n{pad}\n"
+        f"Question 1/2: 请选择要启用的选项{pad}\n{pad}\n"
+        f"> 1. [ ] 选项 A{pad}\n"
+        f"  2. [x] 选项 B{pad}\n{pad}\n"
+        f"  ↑/↓ Navigate · → Next · space Toggle · enter Select · esc Skip · ctrl+r Review{pad}\n"
+        "esc to cancel   auto · Gemini Neon · high\n"
+    )
+    found_multi = runtime.classify(padded_multi)
+    assert (found_multi.state, found_multi.rule, found_multi.kind) == (
+        AgentState.NEEDS_ANSWER,
+        "question-multiselect",
+        "dialog",
+    )
+    assert found_multi.detail == "Question 1/2: 请选择要启用的选项"

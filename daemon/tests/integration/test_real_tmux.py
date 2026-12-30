@@ -1346,6 +1346,26 @@ def test_antigravity_question_screen_classification_in_real_tmux(tmp_path: Path)
             "ready",
             0,
         ),
+        (
+            "padded-j-q",
+            200,
+            40,
+            f"{rule_wide}\n> 自带 YouTube API Key（可选） 这个名字不好\n\n"
+            "▸ Thought for 7s, 295 tokens\n"
+            f"{' ' * 80}\n"
+            f"Question\n{'─' * 180}\n{' ' * 40}\n"
+            f"Question 1/1: 这个折叠项的标题你更喜欢哪一个？{' ' * 100}\n{' ' * 40}\n"
+            "  1. (Recommended) YouTube 搜索密钥（可选） / YouTube search key (optional)\n"
+            "  2. 高级：YouTube 搜索密钥 / Advanced: YouTube search key\n"
+            f"> 3. 自定义 YouTube API Key（可选） / Custom YouTube API key (optional){' ' * 80}\n"
+            "  4. 扩展 YouTube 搜索（可选） / Expand YouTube search (optional)\n"
+            f"  5. Write-in...{' ' * 120}\n{' ' * 40}\n"
+            f"  ↑/↓ Navigate · enter Select · esc Skip{' ' * 120}\n"
+            "esc to cancel                                              auto · Gemini Neon · high · ⚑ 1 needs you\n",
+            AgentState.NEEDS_ANSWER,
+            "question",
+            5,
+        ),
     ]
     socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
     tmux = TmuxCli()

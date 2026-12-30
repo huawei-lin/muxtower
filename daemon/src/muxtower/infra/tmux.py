@@ -414,7 +414,12 @@ class TmuxCli:
         result = self._run(pane.socket, *args, check=False)
         if result.returncode != 0:
             return None  # pane is gone
-        return result.stdout.rstrip("\n")
+        text = result.stdout.rstrip("\n")
+        if not ansi:
+            # `-J` joins wrapped lines for screen rules, but tmux also makes it preserve trailing
+            # spaces that TUIs write to clear to the right edge; strip those per line.
+            text = "\n".join(line.rstrip(" ") for line in text.split("\n"))
+        return text
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         result = self._run(

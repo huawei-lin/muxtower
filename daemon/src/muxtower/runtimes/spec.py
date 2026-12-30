@@ -1164,7 +1164,7 @@ class Runtime:
         return classification
 
     def _classified(self, screen: str, now: datetime | None) -> Classification:
-        lines = screen.rstrip().splitlines()
+        lines = [line.rstrip(" ") for line in screen.rstrip().splitlines()]
         span = self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening

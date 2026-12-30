@@ -174,10 +174,10 @@ detail = ['(?m)^ *(?:🔓 *)?((?:Allow (?:creation of this file|sandbox bypass f
 name = "question"
 state = "needs_answer"
 last_lines = 56
-pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8}\n\n?(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n *(?!> |\d+\. |↑/↓|─{8,}|esc to cancel)\S[^\n]*){0,8}(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*(?:\n *(?!> |\d+\. |↑/↓|─{8,}|esc to cancel)\S[^\n]*){0,8}){1,8})\n\n *↑/↓ [Nn]avigate(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)(?:← Prev(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?(?:→ Next(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?enter(?:[ \t]+|\n[ \t]*)(?:Select|Submit(?:(?:[ \t]+|\n[ \t]*)All)?)(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)esc(?:[ \t]+|\n[ \t]*)Skip(?:(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)ctrl\+r(?:[ \t]+|\n[ \t]*)Review)?\n *esc to cancel(?:[ \t]+[^\n]+)?\Z'
+pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8}\n(?:[ \t]*\n)?(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n *(?!> |\d+\. |↑/↓|─{8,}|esc to cancel)\S[^\n]*){0,8}(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*(?:\n *(?!> |\d+\. |↑/↓|─{8,}|esc to cancel)\S[^\n]*){0,8}){1,8})\n[ \t]*\n *↑/↓ [Nn]avigate(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)(?:← Prev(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?(?:→ Next(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?enter(?:[ \t]+|\n[ \t]*)(?:Select|Submit(?:(?:[ \t]+|\n[ \t]*)All)?)(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)esc(?:[ \t]+|\n[ \t]*)Skip(?:(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)ctrl\+r(?:[ \t]+|\n[ \t]*)Review)?[ \t]*\n *esc to cancel(?:[ \t]+[^\n]+)?\Z'
 detail = [
-  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n\n?[> ] 1\. ',
-  '(?m)^Question 1/1: ([^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n\n?[> ] 1\. ',
+  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n(?:[ \t]*\n)?[> ] 1\. ',
+  '(?m)^Question 1/1: ([^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n(?:[ \t]*\n)?[> ] 1\. ',
 ]
 
 # Multi-select questions ([ ]/[x] with space Toggle) and multi-question Review screens must alert as
@@ -188,10 +188,10 @@ state = "needs_answer"
 kind = "dialog"
 deny = []
 last_lines = 56
-pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8}\n\n?[> ] 1\. \[.\][^\n]*(?:\n(?![ \t]*↑/↓|─{8,}|[ \t]*esc to cancel)[^\n]*){1,45}\n\n *↑/↓ [Nn]avigate(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)(?:← Prev(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?(?:→ Next(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?space(?:[ \t]+|\n[ \t]*)Toggle(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)enter(?:[ \t]+|\n[ \t]*)(?:Select|Submit(?:(?:[ \t]+|\n[ \t]*)All)?)(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)esc(?:[ \t]+|\n[ \t]*)Skip(?:(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)ctrl\+r(?:[ \t]+|\n[ \t]*)Review)?\n *esc to cancel(?:[ \t]+[^\n]+)?\Z'
+pattern = '(?m)^Question [1-9]\d*/[1-9]\d*: [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8}\n(?:[ \t]*\n)?[> ] 1\. \[.\][^\n]*(?:\n(?![ \t]*↑/↓|─{8,}|[ \t]*esc to cancel)[^\n]*){1,45}\n[ \t]*\n *↑/↓ [Nn]avigate(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)(?:← Prev(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?(?:→ Next(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*))?space(?:[ \t]+|\n[ \t]*)Toggle(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)enter(?:[ \t]+|\n[ \t]*)(?:Select|Submit(?:(?:[ \t]+|\n[ \t]*)All)?)(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)esc(?:[ \t]+|\n[ \t]*)Skip(?:(?:[ \t]+|\n[ \t]*)·(?:[ \t]+|\n[ \t]*)ctrl\+r(?:[ \t]+|\n[ \t]*)Review)?[ \t]*\n *esc to cancel(?:[ \t]+[^\n]+)?\Z'
 detail = [
-  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n\n?[> ] 1\. ',
-  '(?m)^Question 1/1: ([^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n\n?[> ] 1\. ',
+  '(?m)^(Question [1-9]\d*/(?:[2-9]|[1-9]\d+): [^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n(?:[ \t]*\n)?[> ] 1\. ',
+  '(?m)^Question 1/1: ([^\n]+(?:\n[ \t]*(?!> 1\. |1\. |─{8,}|↑/↓|esc to cancel)\S[^\n]*){0,8})\n(?:[ \t]*\n)?[> ] 1\. ',
 ]
 
 [[rules]]
