@@ -65,6 +65,37 @@
         "title": "AccountLoginInfo",
         "type": "object"
       },
+      "ActiveTrigger": {
+        "description": "An enabled, approved trigger delivering events to this session (`triggers/`).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what its events ask the agent to do",
+            "title": "Instruction"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ActiveTrigger",
+        "type": "object"
+      },
       "AddressCount": {
         "properties": {
           "address": {
@@ -6833,6 +6864,14 @@
             ],
             "description": "machine-local CLI account ID; null uses Default",
             "title": "Account Id"
+          },
+          "active_triggers": {
+            "description": "enabled, approved triggers delivering to this session (listed by the hub): display-only indicator that an external monitor or webhook watches this session even while it is idle",
+            "items": {
+              "$ref": "#/components/schemas/ActiveTrigger"
+            },
+            "title": "Active Triggers",
+            "type": "array"
           },
           "agent_name": {
             "anyOf": [

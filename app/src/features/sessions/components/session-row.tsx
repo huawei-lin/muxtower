@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
+import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, Webhook, WifiOff } from 'lucide-react'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
@@ -19,11 +19,12 @@ import {
   sourceKindOf,
   sourceOf,
 } from '../model/facets'
-import { modelInUse } from '../model/details'
+import { activeTriggersLabel, modelInUse } from '../model/details'
 import { alsoWritingText } from '../model/writes'
 import { AgentMark } from './agent-mark'
 import { AUTO_READ, NOTIFY_LEVELS } from './notify-items'
 import { sourceKind } from './source-icon'
+import { Badge } from '@/components/ui/badge'
 import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
 import { CutHead, FitLine, type FitRank } from '@/components/ui/fit-line'
@@ -125,6 +126,7 @@ export function SessionRow({
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
   const marks = marksOf(session, context)
+  const triggerBadge = activeTriggersLabel(session)
   // Cap the tag against the space left after the marks, even in a narrow docked list.
   const project = context.projectTag && context.places?.(entry).name
   // When several projects share an owner, keep the repository visible before its prefix.
@@ -205,9 +207,20 @@ export function SessionRow({
             )}
             <MarkStrip
               focused={focused}
-              items={[...marks, ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []), ...(context.hideSource ? [] : [kind])]}
+              items={[
+                ...(triggerBadge ? [{ icon: Webhook, label: triggerBadge.title.split('\n')[0]! }] : []),
+                ...marks,
+                ...(device ? [{ icon: Monitor, label: `Machine: ${device}` }] : []),
+                ...(context.hideSource ? [] : [kind]),
+              ]}
               more={session.context ? <UsageTip context={session.context} /> : null}
             >
+              {triggerBadge ? (
+                <Badge tone="success" data-active-triggers="" title={triggerBadge.title} className="h-5 max-w-28 shrink-0 px-1.5">
+                  <Webhook aria-hidden className="size-3 shrink-0" />
+                  <span className="min-w-0 truncate">{triggerBadge.text}</span>
+                </Badge>
+              ) : null}
               {marks.map((m) => (
                 <IconChip key={m.label} icon={m.icon} label={m.label} detail={m.detail} />
               ))}

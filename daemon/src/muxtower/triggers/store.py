@@ -11,8 +11,17 @@ from typing import Any
 
 from muxtower.errors import Conflict, NotFound
 from muxtower.infra.db import Database
-from muxtower.sessions.models import TriggerAsk
-from muxtower.triggers.models import Approval, ApprovalState, Firing, Origin, Trigger, TriggerPatch, TriggerSpec
+from muxtower.sessions.models import ActiveTrigger, TriggerAsk
+from muxtower.triggers.models import (
+    Approval,
+    ApprovalState,
+    DeliverAction,
+    Firing,
+    Origin,
+    Trigger,
+    TriggerPatch,
+    TriggerSpec,
+)
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
 KEPT_FIRINGS = 500  # per trigger, in the table (the audit log keeps them all)
@@ -47,12 +56,17 @@ class TriggerStore:
         self.db = db
         self.changed: Callable[[], object] | None = None  # set by the app: a trigger was made, changed or decided
         self._asks: dict[str, list[TriggerAsk]] | None = None  # by the session that made them; None: read again
+        self._active_by_id: dict[str, list[ActiveTrigger]] | None = None
+        self._active_by_role: dict[tuple[str, str], list[ActiveTrigger]] | None = None
         self._asks_gen = 0  # raised by each change: an answer read across one is not kept
         self._asks_lock = threading.Lock()  # never held while the database is read (a caller may hold its lock)
 
     def _touched(self) -> None:
         with self._asks_lock:
-            self._asks, self._asks_gen = None, self._asks_gen + 1
+            self._asks = None
+            self._active_by_id = None
+            self._active_by_role = None
+            self._asks_gen += 1
         if self.changed is not None:
             self.changed()
 
@@ -71,6 +85,35 @@ class TriggerStore:
                 if gen == self._asks_gen:
                     self._asks = found
         return found.get(session_id, [])
+
+    def active_for(self, session_id: str, role: str | None = None, project: str | None = None) -> list[ActiveTrigger]:
+        """Enabled, approved deliver triggers targeting `session_id` directly or via `role@project`."""
+        with self._asks_lock:
+            by_id, by_role, gen = self._active_by_id, self._active_by_role, self._asks_gen
+        if by_id is None or by_role is None:
+            by_id, by_role = {}, {}
+            for t in self.all():
+                if not t.enabled or t.approval.state != "approved" or not isinstance(t.action, DeliverAction):
+                    continue
+                item = ActiveTrigger(id=t.id, name=t.name, instruction=t.instruction)
+                target = t.action.to
+                by_id.setdefault(target, []).append(item)
+                r, at, p = target.rpartition("@")
+                if at and r.strip() and p.strip():
+                    key = (" ".join(r.split()).lower(), " ".join(p.split()).lower())
+                    by_role.setdefault(key, []).append(item)
+            with self._asks_lock:
+                if gen == self._asks_gen:
+                    self._active_by_id, self._active_by_role = by_id, by_role
+        direct = by_id.get(session_id, [])
+        if not role or not project:
+            return direct
+        role_key = (" ".join(role.split()).lower(), " ".join(project.split()).lower())
+        via_role = by_role.get(role_key, [])
+        if not via_role:
+            return direct
+        seen = {t.id for t in direct}
+        return [*direct, *(t for t in via_role if t.id not in seen)]
 
     # --- triggers ------------------------------------------------------------------------------------
 

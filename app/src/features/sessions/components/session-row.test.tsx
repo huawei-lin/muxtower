@@ -294,6 +294,40 @@ describe('SessionRow', () => {
     expect(document.querySelector('[data-avatar] [data-accent]')).toBeNull()
   })
 
+  it('shows active triggers as a badge while keeping an idle session idle', async () => {
+    await renderRow({
+      ...base,
+      state: 'idle',
+      needs_attention: false,
+      pending: null,
+      active_triggers: [{ id: 't1', name: 'flowjepa-clip42', instruction: 'Monitor H100 training' }],
+    } as Session)
+    expect(screen.getByRole('img', { name: 'Idle' })).toBeInTheDocument()
+    const badge = line('name').querySelector('[data-mark-strip] [data-active-triggers]')!
+    expect(badge).toHaveTextContent('flowjepa-clip42')
+    expect(badge).toHaveAttribute('title', 'Active trigger: flowjepa-clip42 — Monitor H100 training')
+    fireEvent.keyDown(document, { key: 'Tab' })
+    act(() => screen.getByRole('link').focus())
+    const items = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')].map((el) => el.textContent)
+    expect(items[0]).toBe('Active trigger: flowjepa-clip42 — Monitor H100 training')
+  })
+
+  it('summarizes multiple active triggers on a row', async () => {
+    await renderRow({
+      ...base,
+      state: 'idle',
+      needs_attention: false,
+      pending: null,
+      active_triggers: [
+        { id: 't1', name: 'flowjepa-clip42', instruction: null },
+        { id: 't2', name: 'gpu-health', instruction: null },
+      ],
+    } as Session)
+    const badge = line('name').querySelector('[data-mark-strip] [data-active-triggers]')!
+    expect(badge).toHaveTextContent('2 triggers')
+    expect(badge).toHaveAttribute('title', 'Active triggers: flowjepa-clip42\ngpu-health')
+  })
+
   it('names no agent and no source in code: its marks come from the runtime icons and the source registry', () => {
     expect(rowSource).not.toMatch(/claude|codex|gemini|aider|cursor|opencode/i)
     expect(rowSource).not.toMatch(/['"](?:muxtower|tmux|Headless|CLI|Desktop app|Web|SDK|IDE|Mobile app)['"]/)

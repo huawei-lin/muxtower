@@ -250,6 +250,23 @@ describe('the session header', () => {
     }
   })
 
+  it.each([false, true])('shows active triggers badge while staying Idle (phone %s)', async (mobile) => {
+    if (mobile) phone()
+    renderHeader({
+      ...base,
+      active_triggers: [{ id: 't1', name: 'flowjepa-clip42', instruction: 'Check H100 logs' }],
+    } as Session)
+    await screen.findByRole('heading', { name: base.name })
+    expect(screen.getByText('Idle')).toBeInTheDocument()
+    const badge = document.querySelector('[data-active-triggers]')!
+    expect(badge).toHaveTextContent('flowjepa-clip42')
+    expect(badge).toHaveAttribute('title', 'Active trigger: flowjepa-clip42 — Check H100 logs')
+    fireEvent.click(screen.getByRole('button', { name: 'Session details' }))
+    const details = await screen.findByRole('dialog', { name: 'Session details' })
+    const triggers = [...details.querySelectorAll('dt')].find((dt) => dt.textContent === 'Triggers')
+    expect(triggers?.nextElementSibling).toHaveTextContent('flowjepa-clip42')
+  })
+
   it('opens the same details as a sheet on a phone', async () => {
     phone()
     renderHeader(base)

@@ -26,6 +26,15 @@ export function modelInUse(session: Session): { head: string; tail: string; text
   }
 }
 
+/** Compact label and tooltip for enabled, approved triggers delivering to this session. */
+export function activeTriggersLabel(session: Session): { text: string; title: string } | null {
+  const active = session.active_triggers
+  if (!active?.length) return null
+  const text = active.length === 1 ? active[0]!.name : `${active.length} triggers`
+  const list = active.map((t) => (t.instruction ? `${t.name} — ${t.instruction}` : t.name)).join('\n')
+  return { text, title: `Active trigger${active.length > 1 ? 's' : ''}: ${list}` }
+}
+
 /** The tags under a session's name: its role's name, its project, its machine, the model it works with; each
  *  with what its tooltip says. One it does not have is left out. */
 export function headerTags(session: Session): { key: 'role' | 'project' | 'machine' | 'model'; text: string; title: string }[] {
@@ -83,6 +92,7 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
         }
       : null,
     { label: 'Permission mode', value: session.permission_mode || NONE },
+    session.active_triggers?.length ? { label: 'Triggers', value: session.active_triggers.map((t) => t.name).join(', ') } : null,
     using.model ? { label: 'Model', value: using.model, code: true } : null,
     using.effort ? { label: 'Effort', value: using.effort } : null,
     { label: 'Started by', value: sourceOf(session) },

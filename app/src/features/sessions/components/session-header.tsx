@@ -1,3 +1,4 @@
+import { Webhook } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { CutHead } from '@/components/ui/fit-line'
@@ -8,7 +9,7 @@ import { stateLabel } from '@/lib/agent-state'
 import type { Session } from '@/lib/api/types'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
-import { headerTags, modelInUse } from '../model/details'
+import { activeTriggersLabel, headerTags, modelInUse } from '../model/details'
 import { STANDING_LABEL, displayState, projectGroupOf, standingOf } from '../model/facets'
 import { SessionDetails } from './session-details'
 import { StateBadge } from './state-badge'
@@ -60,6 +61,7 @@ export function SessionHeader({
   const other = standing && STANDING_LABEL[standing]
   const shown = displayState(session)
   const state = other ? <Badge>{other}</Badge> : <StateBadge state={shown} kind={kind} />
+  const triggerBadge = activeTriggersLabel(session)
   return (
     <PaneHeader
       component="session header"
@@ -68,6 +70,12 @@ export function SessionHeader({
         <>
           <h1 className="min-w-0 truncate">{session.name}</h1>
           {phone ? null : state}
+          {phone || !triggerBadge ? null : (
+            <Badge tone="success" data-active-triggers="" title={triggerBadge.title}>
+              <Webhook aria-hidden className="size-3 shrink-0" />
+              <span className="max-w-36 truncate">{triggerBadge.text}</span>
+            </Badge>
+          )}
           <StreamMark daemonId={daemonId} />
         </>
       }
@@ -77,6 +85,12 @@ export function SessionHeader({
             <StateText key="state" state={other ? undefined : shown}>
               {other ?? stateLabel(shown, kind)}
             </StateText>
+          ) : null}
+          {phone && triggerBadge ? (
+            <Badge key="triggers" tone="success" data-active-triggers="" title={triggerBadge.title} className="min-w-0 max-w-36 shrink">
+              <Webhook aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{triggerBadge.text}</span>
+            </Badge>
           ) : null}
           {tags.map((t) =>
             t.key === 'project' ? (

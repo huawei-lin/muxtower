@@ -352,3 +352,46 @@ def test_archiving_its_session_rejects_what_waits_and_leaves_what_was_approved(r
         "/v1/triggers/fire-by-name", headers=rig.auth, json={"name": "acme-web-prices", "payload": {"id": "1"}}
     ).json()
     assert (fired["outcome"], fired["detail"]) == ("failed", f"target gone: {maker.id} is archived")
+
+
+def test_active_triggers_appear_on_target_session_without_changing_idle_state(rig: Rig, tmp_path: Path) -> None:
+    store: TriggerStore = rig.app.state.triggers
+    target = rig.session("monitor-owner", tmp_path)
+    other = rig.session("bystander", tmp_path)
+
+    # Pending agent trigger shows in trigger_approvals, not active_triggers.
+    tid = _agents(store, "flowjepa-clip42", target.id, "Check training progress")
+    before = _listed(rig, target.id)
+    assert before["active_triggers"] == [] and len(before["trigger_approvals"]) == 1
+
+    # Once approved & enabled: listed in active_triggers while keeping state unchanged and needs_you=False.
+    approve(rig.client, rig.auth, tid)
+    approved = _listed(rig, target.id)
+    assert approved["state"] == before["state"] and approved["needs_you"] is False
+    assert approved["active_triggers"] == [
+        {"id": tid, "name": "flowjepa-clip42", "instruction": "Check training progress"}
+    ]
+    assert _listed(rig, other.id)["active_triggers"] == []
+
+    # Pausing removes it from active_triggers; re-enabling restores it.
+    assert rig.client.patch(f"/v1/triggers/{tid}", headers=rig.auth, json={"enabled": False}).status_code == 200
+    assert _listed(rig, target.id)["active_triggers"] == []
+    assert rig.client.patch(f"/v1/triggers/{tid}", headers=rig.auth, json={"enabled": True}).status_code == 200
+    assert [t["name"] for t in _listed(rig, target.id)["active_triggers"]] == ["flowjepa-clip42"]
+
+    # Role@project deliver trigger matches the session with that role and project.
+    rig.app.state.teams.set_role(other.id, "watcher", None)
+    rig.app.state.teams.set_project(other.id, "FlowJEPA")
+    role_tid, _ = rig.make(
+        name="role-watch",
+        instruction="Check alerts",
+        action={"kind": "deliver", "to": "watcher@flowjepa"},
+    )
+    assert [t["id"] for t in _listed(rig, other.id)["active_triggers"]] == [role_tid]
+
+    # Archiving clears active_triggers from the archived session view.
+    assert rig.client.post(f"/v1/sessions/{target.id}/archive", headers=rig.auth).status_code in (200, 204)
+    archived = next(
+        s for s in rig.client.get("/v1/sessions?include_archived=true", headers=rig.auth).json() if s["id"] == target.id
+    )
+    assert archived["active_triggers"] == []

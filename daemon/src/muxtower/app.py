@@ -650,6 +650,7 @@ def create_app(
     triggers = TriggerStore(db)  # outside events that reach an agent (`triggers/`): kept on the hub
     # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
     directory.trigger_asks = triggers.asks
+    directory.active_triggers = triggers.active_for
     triggers.changed = lambda: bus.publish("sessions", None)
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).

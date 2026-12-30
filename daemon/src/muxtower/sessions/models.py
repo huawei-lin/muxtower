@@ -43,6 +43,14 @@ class TriggerAsk(BaseModel):
     instruction: str | None = Field(default=None, description="what its events ask the agent to do")
 
 
+class ActiveTrigger(BaseModel):
+    """An enabled, approved trigger delivering events to this session (`triggers/`)."""
+
+    id: str
+    name: str
+    instruction: str | None = Field(default=None, description="what its events ask the agent to do")
+
+
 class PendingAction(BaseModel):
     """What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen."""
 
@@ -501,6 +509,11 @@ class Session(BaseModel):
         default_factory=list,
         description="triggers its agent made that wait for the owner's approval (listed by the hub): the session "
         "needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+    )
+    active_triggers: list[ActiveTrigger] = Field(
+        default_factory=list,
+        description="enabled, approved triggers delivering to this session (listed by the hub): display-only "
+        "indicator that an external monitor or webhook watches this session even while it is idle",
     )
     last_message: str | None
     auto_approve: bool

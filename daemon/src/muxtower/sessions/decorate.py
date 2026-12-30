@@ -97,6 +97,11 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
         update["also_writing"] = writing
     if d.trigger_asks and not session.archived_at and (asks := d.trigger_asks(session.id)):
         update["trigger_approvals"] = asks  # kept on the hub, which lists a node's sessions too
+    if session.archived_at:
+        if session.active_triggers:
+            update["active_triggers"] = []
+    elif d.active_triggers and (active := d.active_triggers(session.id, placed.team_role, placed.project)):
+        update["active_triggers"] = active
     if d.concierge_id and session.id == d.concierge_id:
         update["role"] = SessionRole.CONCIERGE
         update["capabilities"] = _caps(update, session).model_copy(update={"archive": False})  # it is restarted

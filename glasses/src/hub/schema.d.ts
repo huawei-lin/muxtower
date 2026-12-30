@@ -2711,6 +2711,21 @@ export interface components {
             runtime: string;
             status: components["schemas"]["LoginStatus"];
         };
+        /**
+         * ActiveTrigger
+         * @description An enabled, approved trigger delivering events to this session (`triggers/`).
+         */
+        ActiveTrigger: {
+            /** Id */
+            id: string;
+            /**
+             * Instruction
+             * @description what its events ask the agent to do
+             */
+            instruction?: string | null;
+            /** Name */
+            name: string;
+        };
         /** AddressCount */
         AddressCount: {
             /**
@@ -5879,6 +5894,11 @@ export interface components {
              * @description machine-local CLI account ID; null uses Default
              */
             account_id?: string | null;
+            /**
+             * Active Triggers
+             * @description enabled, approved triggers delivering to this session (listed by the hub): display-only indicator that an external monitor or webhook watches this session even while it is idle
+             */
+            active_triggers?: components["schemas"]["ActiveTrigger"][];
             /**
              * Agent Name
              * @description the name its agent gives it (Claude Code's title), offered when renaming

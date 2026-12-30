@@ -66,6 +66,8 @@ def _view(record: ArchiveRecord, view: Session, blocked: ResumeBlock | None, *, 
             "goal": None,
             "held_inputs": [],
             "pending": None,
+            "trigger_approvals": [],
+            "active_triggers": [],
             "auto_approve": False,
             "can_auto_approve": False,
         }

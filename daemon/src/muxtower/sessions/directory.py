@@ -40,6 +40,7 @@ from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
+    ActiveTrigger,
     AlsoWriting,
     Conversation,
     ConversationItem,
@@ -187,6 +188,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, FileReading):
         self.model_in_use: Callable[[Session], ModelInUse | None] | None = None  # and the model it works with
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
+        self.active_triggers: Callable[[str, str | None, str | None], list[ActiveTrigger]] | None = None
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.older_fresh_start: Callable[[str], bool] = lambda _: False
