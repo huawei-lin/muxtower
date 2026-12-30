@@ -17,7 +17,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from muxtower.agent_text import describe_tool_input, truncate
+from muxtower.agent_text import describe_tool_input, strip_internal_markup, truncate
 from muxtower.agents.codex.metadata import child_of
 from muxtower.agents.codex.prompts import Prompts
 from muxtower.matching import DOTALL, BoundedPattern
@@ -220,7 +220,7 @@ class RolloutBuilder(LocatedImages):
         elif kind in ("AgentMessage", "Plan"):
             parts = item.get("content") if kind == "AgentMessage" else [{"text": item.get("text")}]
             texts = [str(c.get("text") or "") for c in parts or [] if isinstance(c, dict)]
-            if text := "\n".join(t for t in texts if t.strip()).strip():
+            if text := strip_internal_markup("\n".join(t for t in texts if t.strip())).strip():
                 return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
         return []
 
@@ -242,7 +242,7 @@ class RolloutBuilder(LocatedImages):
                 prompt = self._prompts.item(self._seq, content, inline=bool(inlines))
                 prompt.at = at
                 return [self._inline(prompt, self._seq, inlines) or prompt]
-            if sub == "agent_message" and (text := str(payload.get("message") or "").strip()):
+            if sub == "agent_message" and (text := strip_internal_markup(str(payload.get("message") or "")).strip()):
                 return [self._item(ConversationItemKind.REPLY, at, text=text, thinking=self._take_thinking())]
             if sub == "agent_reasoning":
                 return self._note_thinking(_reasoning_text(payload.get("text")))

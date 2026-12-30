@@ -415,3 +415,61 @@ def test_goal_follows_the_current_rollout_only(tmp_path: Path) -> None:
         db.execute("UPDATE thread_goals SET status='complete'")
         db.commit()
         assert readers.goal_for(str(path)) is None
+
+
+def test_codex_internal_pua_markup_is_stripped_across_rollout_source_and_hooks() -> None:
+    from muxtower.hooks.codex import CodexHooks
+    from muxtower.sessions.finished import digest
+    from muxtower.sources.codex.items import ThreadItems
+
+    genui = (
+        '\ue200genui\ue202{"display_automation":{"automation_id":"Automation_1c599b7b5a348191bb13e4b670f3f3db"}}\ue201'
+    )
+    cite = "\ue200cite\ue202turn1view0\ue201"
+    entity = '\ue200entity\ue202["organization","OpenAI","research lab"]\ue201'
+    raw = (
+        f"另外，H100 上取消分组的实验已安排并启用监控{cite}。\n\n"
+        f"{genui}\n\n"
+        f"来自 {entity} 的最新结果“正常”‘ok’µ∆√。\n\n"
+        f"{genui}"
+    )
+    expected = "另外，H100 上取消分组的实验已安排并启用监控。\n\n来自 OpenAI 的最新结果“正常”‘ok’µ∆√。"
+
+    # 1. Rollout: item_completed AgentMessage, Plan, and legacy event_msg agent_message.
+    builder = RolloutBuilder()
+    lines = [
+        rec(
+            "event_msg",
+            type="item_completed",
+            item={"type": "AgentMessage", "id": "m1", "content": [{"type": "Text", "text": raw}]},
+        ).encode(),
+        rec(
+            "event_msg",
+            type="item_completed",
+            item={"type": "Plan", "id": "p1", "text": f"步骤一\n\n{genui}"},
+        ).encode(),
+        rec("event_msg", type="agent_message", message=f"旧格式回复{cite}\n\n{genui}").encode(),
+        # Pure widget-only message should produce no empty reply bubble.
+        rec(
+            "event_msg",
+            type="item_completed",
+            item={"type": "AgentMessage", "id": "m2", "content": [{"type": "Text", "text": f"  {genui}  "}]},
+        ).encode(),
+    ]
+    items = builder.feed_lines(lines)
+    assert [item.text for item in items] == [expected, "步骤一", "旧格式回复"]
+
+    # 2. App-server ThreadItems (including streaming partial trailing directive).
+    thread = ThreadItems()
+    streaming = thread.item(
+        {"type": "agentMessage", "id": "a1", "text": '结果如下。\n\n\ue200genui\ue202{"display_automation":'}, False
+    )
+    assert streaming is not None and streaming.text == "结果如下。"
+    done = thread.item({"type": "agentMessage", "id": "a1", "text": raw}, True)
+    assert done is not None and done.text == expected
+    assert thread.item({"type": "agentMessage", "id": "a2", "text": genui}, True) is None
+
+    # 3. Stop hook last_assistant_message cleans identically so Turns digest matches rollout.
+    hook_event = CodexHooks().event(json.dumps({"hook_event_name": "Stop", "last_assistant_message": raw}).encode())
+    assert hook_event.last_assistant_message == expected
+    assert digest(hook_event.last_assistant_message) == digest(items[0].text)

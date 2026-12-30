@@ -9,7 +9,7 @@ requests, not items: the source adds them (`prompt`, `resolve`).
 from typing import Any
 from uuid import uuid4
 
-from muxtower.agent_text import truncate
+from muxtower.agent_text import strip_internal_markup, truncate
 from muxtower.agents.codex.prompts import Prompts
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
 
@@ -115,7 +115,7 @@ class ThreadItems:
             if (text := _reasoning(item)) and (not self._pending_thinking or self._pending_thinking[-1] != text):
                 self._pending_thinking.append(text)
             return None
-        if kind == "agentMessage" and (text := str(item.get("text") or "").strip()):
+        if kind == "agentMessage" and (text := strip_internal_markup(str(item.get("text") or "")).strip()):
             seq = self._seq(key)
             existing = self.items.get(seq)
             thinking = (existing.thinking if existing else None) or self._take_thinking()

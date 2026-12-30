@@ -21,6 +21,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from muxtower.agent_text import strip_internal_markup
 from muxtower.hooks.events import AskingTools, HookEvent
 from muxtower.hooks.ports import MCP_SERVER, MCP_TOKEN_ENV, HookLaunch
 from muxtower.hooks.relay import relay_command, write_target
@@ -91,6 +92,10 @@ class CodexHooks:
 
     def event(self, body: bytes) -> HookEvent:
         try:
-            return HookEvent.model_validate_json(body)
+            event = HookEvent.model_validate_json(body)
         except ValidationError as exc:
             raise ValueError("not a Codex hook event") from exc
+        if event.last_assistant_message:
+            cleaned = strip_internal_markup(event.last_assistant_message).strip()
+            event = event.model_copy(update={"last_assistant_message": cleaned or None})
+        return event

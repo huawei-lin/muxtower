@@ -1,11 +1,38 @@
 """Turning agent tool calls and long text into the short lines a phone or glasses can show."""
 
 import json
+import re
 from typing import Any
 
 from muxtower.runtimes.models import PendingQuestion, QuestionOption
 
 DETAIL_LIMIT = 4000
+_PUA_DIRECTIVE = re.compile(r"\ue200([^\ue201\ue202]*)(?:\ue202([^\ue201]*))?\ue201")
+_PUA_TRAILING = re.compile(r"\ue200[a-z][a-z0-9_]*(?:\ue202[^\ue201]*)?\Z")
+_EXTRA_BLANKS = re.compile(r"[ \t]*\n(?:[ \t]*\n){2,}")
+
+
+def strip_internal_markup(text: str) -> str:
+    """Remove OpenAI/Codex internal PUA directives (`\\ue200tag\\ue202payload\\ue201`, such as
+    `genui` widgets and `cite` markers), preserving human-readable `entity` labels."""
+    if "\ue200" not in text:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        tag, payload = match.group(1), match.group(2)
+        if tag == "entity" and payload:
+            try:
+                parsed = json.loads(payload)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, list) and len(parsed) >= 2 and isinstance(parsed[1], str):
+                return parsed[1]
+        return ""
+
+    cleaned = _PUA_DIRECTIVE.sub(_replace, text)
+    cleaned = _PUA_TRAILING.sub("", cleaned)
+    cleaned = _EXTRA_BLANKS.sub("\n\n", cleaned)
+    return cleaned.strip()
 
 
 def truncate(text: str) -> str:
