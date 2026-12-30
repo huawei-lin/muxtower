@@ -215,12 +215,6 @@ export function SessionRow({
               ]}
               more={session.context ? <UsageTip context={session.context} /> : null}
             >
-              {triggerBadge ? (
-                <Badge tone="success" data-active-triggers="" title={triggerBadge.title} className="h-5 max-w-28 shrink-0 px-1.5">
-                  <Webhook aria-hidden className="size-3 shrink-0" />
-                  <span className="min-w-0 truncate">{triggerBadge.text}</span>
-                </Badge>
-              ) : null}
               {marks.map((m) => (
                 <IconChip key={m.label} icon={m.icon} label={m.label} detail={m.detail} />
               ))}
@@ -277,6 +271,15 @@ export function SessionRow({
               {ago(session.updated_at)}
             </time>
           </div>
+          {triggerBadge ? (
+            <div data-row-line="triggers" className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5">
+              <Badge tone="success" data-active-triggers="" title={triggerBadge.title} className="h-5 max-w-full min-w-0 shrink-0 px-1.5">
+                <Webhook aria-hidden className="size-3 shrink-0" />
+                <span className="min-w-0 truncate">{triggerBadge.text}</span>
+              </Badge>
+              {triggerBadge.detail ? <span className={cn('min-w-0 flex-1 truncate', ink.meta)}>{triggerBadge.detail}</span> : null}
+            </div>
+          ) : null}
         </div>
       </Link>
       {children ? <div className={listRowBelow}>{children}</div> : null}

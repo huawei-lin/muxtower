@@ -294,7 +294,7 @@ describe('SessionRow', () => {
     expect(document.querySelector('[data-avatar] [data-accent]')).toBeNull()
   })
 
-  it('shows active triggers as a badge while keeping an idle session idle', async () => {
+  it('shows active triggers on a dedicated row line while keeping an idle session idle', async () => {
     await renderRow({
       ...base,
       state: 'idle',
@@ -303,9 +303,12 @@ describe('SessionRow', () => {
       active_triggers: [{ id: 't1', name: 'flowjepa-clip42', instruction: 'Monitor H100 training' }],
     } as Session)
     expect(screen.getByRole('img', { name: 'Idle' })).toBeInTheDocument()
-    const badge = line('name').querySelector('[data-mark-strip] [data-active-triggers]')!
+    expect(line('name').querySelector('[data-active-triggers]')).toBeNull()
+    const triggerLine = line('triggers')
+    const badge = triggerLine.querySelector('[data-active-triggers]')!
     expect(badge).toHaveTextContent('flowjepa-clip42')
     expect(badge).toHaveAttribute('title', 'Active trigger: flowjepa-clip42 — Monitor H100 training')
+    expect(triggerLine).toHaveTextContent('Monitor H100 training')
     fireEvent.keyDown(document, { key: 'Tab' })
     act(() => screen.getByRole('link').focus())
     const items = [...document.querySelectorAll('[data-mark-card] [data-mark-item]')].map((el) => el.textContent)
@@ -323,9 +326,11 @@ describe('SessionRow', () => {
         { id: 't2', name: 'gpu-health', instruction: null },
       ],
     } as Session)
-    const badge = line('name').querySelector('[data-mark-strip] [data-active-triggers]')!
+    const triggerLine = line('triggers')
+    const badge = triggerLine.querySelector('[data-active-triggers]')!
     expect(badge).toHaveTextContent('2 triggers')
     expect(badge).toHaveAttribute('title', 'Active triggers: flowjepa-clip42\ngpu-health')
+    expect(triggerLine).toHaveTextContent('flowjepa-clip42, gpu-health')
   })
 
   it('names no agent and no source in code: its marks come from the runtime icons and the source registry', () => {

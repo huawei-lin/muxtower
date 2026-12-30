@@ -250,21 +250,38 @@ describe('the session header', () => {
     }
   })
 
-  it.each([false, true])('shows active triggers badge while staying Idle (phone %s)', async (mobile) => {
+  it.each([false, true])('shows active triggers badge with interactive details while staying Idle (phone %s)', async (mobile) => {
     if (mobile) phone()
     renderHeader({
       ...base,
-      active_triggers: [{ id: 't1', name: 'flowjepa-clip42', instruction: 'Check H100 logs' }],
+      active_triggers: [{ id: 'trg_1234', name: 'flowjepa-clip42', instruction: 'Check H100 logs & report anomalies' }],
     } as Session)
     await screen.findByRole('heading', { name: base.name })
     expect(screen.getByText('Idle')).toBeInTheDocument()
     const badge = document.querySelector('[data-active-triggers]')!
     expect(badge).toHaveTextContent('flowjepa-clip42')
-    expect(badge).toHaveAttribute('title', 'Active trigger: flowjepa-clip42 — Check H100 logs')
+    expect(badge).toHaveAttribute('title', 'Active trigger: flowjepa-clip42 — Check H100 logs & report anomalies')
+    // On a phone, the badge sits on its own header sub-row instead of being crushed inside the narrow meta line.
+    const meta = document.querySelector('[data-component="session meta"]')!
+    if (mobile) {
+      expect(meta.querySelector('[data-active-triggers]')).toBeNull()
+      expect(document.querySelector('[data-active-triggers-row] [data-active-triggers]')).toBe(badge)
+    } else {
+      expect(document.querySelector('[data-active-triggers-row]')).toBeNull()
+    }
+    // Clicking/tapping the badge opens the trigger details popover (or bottom sheet on a phone).
+    fireEvent.click(badge.closest('button')!)
+    const triggerPanel = await screen.findByRole('dialog', { name: 'Active trigger' })
+    expect(triggerPanel).toHaveTextContent('flowjepa-clip42')
+    expect(triggerPanel).toHaveTextContent('Check H100 logs & report anomalies')
+    expect(triggerPanel).toHaveTextContent('trg_1234')
+    expect(within(triggerPanel).getByRole('link', { name: 'Manage triggers' })).toBeInTheDocument()
+    if (mobile) fireEvent.click(within(triggerPanel).getByRole('button', { name: 'Close' }))
+    // Session details (ⓘ) also includes both trigger name and instruction.
     fireEvent.click(screen.getByRole('button', { name: 'Session details' }))
     const details = await screen.findByRole('dialog', { name: 'Session details' })
     const triggers = [...details.querySelectorAll('dt')].find((dt) => dt.textContent === 'Triggers')
-    expect(triggers?.nextElementSibling).toHaveTextContent('flowjepa-clip42')
+    expect(triggers?.nextElementSibling).toHaveTextContent('flowjepa-clip42 — Check H100 logs & report anomalies')
   })
 
   it('opens the same details as a sheet on a phone', async () => {

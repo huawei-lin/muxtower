@@ -26,13 +26,20 @@ export function modelInUse(session: Session): { head: string; tail: string; text
   }
 }
 
-/** Compact label and tooltip for enabled, approved triggers delivering to this session. */
-export function activeTriggersLabel(session: Session): { text: string; title: string } | null {
+/** Compact label, preview detail, and tooltip for enabled, approved triggers delivering to this session. */
+export function activeTriggersLabel(session: Session): { text: string; detail: string | null; title: string } | null {
   const active = session.active_triggers
   if (!active?.length) return null
   const text = active.length === 1 ? active[0]!.name : `${active.length} triggers`
+  const detail =
+    active.length === 1
+      ? active[0]!.instruction?.trim() || null
+      : active
+          .map((t) => t.name)
+          .filter(Boolean)
+          .join(', ')
   const list = active.map((t) => (t.instruction ? `${t.name} — ${t.instruction}` : t.name)).join('\n')
-  return { text, title: `Active trigger${active.length > 1 ? 's' : ''}: ${list}` }
+  return { text, detail, title: `Active trigger${active.length > 1 ? 's' : ''}: ${list}` }
 }
 
 /** The tags under a session's name: its role's name, its project, its machine, the model it works with; each
@@ -92,7 +99,12 @@ export function sessionDetails(session: Session, now = Date.now()): Detail[] {
         }
       : null,
     { label: 'Permission mode', value: session.permission_mode || NONE },
-    session.active_triggers?.length ? { label: 'Triggers', value: session.active_triggers.map((t) => t.name).join(', ') } : null,
+    session.active_triggers?.length
+      ? {
+          label: 'Triggers',
+          value: session.active_triggers.map((t) => (t.instruction ? `${t.name} — ${t.instruction}` : t.name)).join('; '),
+        }
+      : null,
     using.model ? { label: 'Model', value: using.model, code: true } : null,
     using.effort ? { label: 'Effort', value: using.effort } : null,
     { label: 'Started by', value: sourceOf(session) },

@@ -1,12 +1,17 @@
+import { Link } from '@tanstack/react-router'
 import { Webhook } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Button, SMALL_HIT } from '@/components/ui/button'
+import { DetailItem, DetailList } from '@/components/ui/detail-list'
 import { CutHead } from '@/components/ui/fit-line'
 import { MetaLine, StateText } from '@/components/ui/meta-line'
 import { PaneHeader } from '@/components/ui/pane'
+import { Popover } from '@/components/ui/popover'
 import { ProjectInk } from '@/components/ui/project-hue'
 import { stateLabel } from '@/lib/agent-state'
-import type { Session } from '@/lib/api/types'
+import type { ActiveTrigger, Session } from '@/lib/api/types'
+import { cn } from '@/lib/cn'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
 import { activeTriggersLabel, headerTags, modelInUse } from '../model/details'
@@ -61,6 +66,7 @@ export function SessionHeader({
   const other = standing && STANDING_LABEL[standing]
   const shown = displayState(session)
   const state = other ? <Badge>{other}</Badge> : <StateBadge state={shown} kind={kind} />
+  const activeTriggers = session.active_triggers ?? []
   const triggerBadge = activeTriggersLabel(session)
   return (
     <PaneHeader
@@ -71,10 +77,7 @@ export function SessionHeader({
           <h1 className="min-w-0 truncate">{session.name}</h1>
           {phone ? null : state}
           {phone || !triggerBadge ? null : (
-            <Badge tone="success" data-active-triggers="" title={triggerBadge.title}>
-              <Webhook aria-hidden className="size-3 shrink-0" />
-              <span className="max-w-36 truncate">{triggerBadge.text}</span>
-            </Badge>
+            <ActiveTriggersPopover daemonId={daemonId} triggers={activeTriggers} label={triggerBadge} className="max-w-44" />
           )}
           <StreamMark daemonId={daemonId} />
         </>
@@ -85,12 +88,6 @@ export function SessionHeader({
             <StateText key="state" state={other ? undefined : shown}>
               {other ?? stateLabel(shown, kind)}
             </StateText>
-          ) : null}
-          {phone && triggerBadge ? (
-            <Badge key="triggers" tone="success" data-active-triggers="" title={triggerBadge.title} className="min-w-0 max-w-36 shrink">
-              <Webhook aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{triggerBadge.text}</span>
-            </Badge>
           ) : null}
           {tags.map((t) =>
             t.key === 'project' ? (
@@ -106,6 +103,61 @@ export function SessionHeader({
         </MetaLine>
       }
       actions={actions}
-    />
+    >
+      {phone && triggerBadge ? (
+        <div data-active-triggers-row="" className="flex min-w-0 items-center">
+          <ActiveTriggersPopover daemonId={daemonId} triggers={activeTriggers} label={triggerBadge} />
+        </div>
+      ) : null}
+    </PaneHeader>
+  )
+}
+
+/** Interactive badge for enabled, approved triggers targeting this session: opens a popover on desktop and
+ *  a bottom sheet on phones with each trigger's full instruction, copyable id, and a link to manage triggers. */
+function ActiveTriggersPopover({
+  daemonId,
+  triggers,
+  label,
+  className,
+}: {
+  daemonId: string
+  triggers: ActiveTrigger[]
+  label: { text: string; title: string }
+  className?: string
+}) {
+  return (
+    <Popover
+      title={triggers.length === 1 ? 'Active trigger' : 'Active triggers'}
+      trigger={
+        <Button
+          variant="plain"
+          aria-label={label.title}
+          className={cn(SMALL_HIT, 'inline-flex max-w-full min-w-0 shrink-0 items-center', className)}
+        >
+          <Badge tone="success" data-active-triggers="" title={label.title} className="max-w-full min-w-0">
+            <Webhook aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">{label.text}</span>
+          </Badge>
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {triggers.map((t) => (
+          <DetailList key={t.id}>
+            <DetailItem label="Name">{t.name}</DetailItem>
+            {t.instruction ? <DetailItem label="Instruction">{t.instruction}</DetailItem> : null}
+            <DetailItem label="Trigger id" code copy={t.id} copyLabel="Copy the trigger id">
+              {t.id}
+            </DetailItem>
+          </DetailList>
+        ))}
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} search={{ hub: daemonId }}>
+            Manage triggers
+          </Link>
+        </Button>
+      </div>
+    </Popover>
   )
 }
