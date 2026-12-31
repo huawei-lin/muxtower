@@ -554,6 +554,10 @@ class RuntimeConfig(BaseModel):
     # None: the app's generic mark. Shipped: its file is read beside the shipped TOML, not the copy (`_load_dir`).
     icon: Annotated[str | None, SHIPPED] = None
     binary: str
+    # Whether panes running `binary` outside muxtower are auto-adopted into the session list (`reconcile.py`).
+    # False lets a runtime (such as a manual `shell` runtime) still be launched on demand without adopting every
+    # background shell pane in tmux.
+    adopt: bool = True
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
     # refers to the session token by environment variable, so it never contains credentials.

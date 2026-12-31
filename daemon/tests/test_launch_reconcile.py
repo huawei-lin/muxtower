@@ -62,3 +62,64 @@ def test_launch_overlapping_direct_exit_check_defers_cleanup(
     app.state.monitor.tick()
     assert app.state.sessions.repo.get(sid).interrupted_at
     assert len(tmux.panes) == 1 and len(app.state.sessions.repo.list()) == 2
+
+
+def test_adopt_false_skips_external_panes_and_releases_prior_adopted_without_killing_pane(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path
+) -> None:
+    from muxtower.runtimes.spec import Runtime, RuntimeConfig
+    from muxtower.sessions.ports import SessionSource
+
+    # Register a custom `shell` runtime with adopt=True first, adopt an external bash pane,
+    # then switch it to adopt=False and verify the adopted session is released while its pane stays alive
+    # and a manually launched `shell` session remains tracked.
+    shell_on = Runtime(config=RuntimeConfig(name="shell", binary="bash", adopt=True), source="test")
+    app.state.sessions.runtimes["shell"] = shell_on
+
+    ext = tmux.new_session(SOCKET, "bg-watcher", str(tmp_path), ["bash"], {}, 120, 40)
+    app.state.monitor.tick()
+    adopted = [r for r in app.state.sessions.repo.list() if r.source == SessionSource.ADOPTED]
+    assert len(adopted) == 1 and adopted[0].pane == ext
+
+    app.state.sessions.runtimes["shell"] = Runtime(
+        config=RuntimeConfig(name="shell", binary="bash", adopt=False), source="test"
+    )
+    launched_view = app.state.sessions.create(CreateSession(runtime="shell", cwd=str(tmp_path)))
+    ext2 = tmux.new_session(SOCKET, "bg-sync", str(tmp_path), ["bash"], {}, 120, 40)
+
+    app.state.monitor.tick()
+    remaining = app.state.sessions.repo.list()
+    assert [r.id for r in remaining] == [launched_view.id]
+    assert remaining[0].source == SessionSource.LAUNCHED
+    # Neither background bash pane was killed or modified.
+    assert (ext.socket, ext.pane_id) in tmux.panes
+    assert (ext2.socket, ext2.pane_id) in tmux.panes
+
+
+def test_adopted_pane_moved_into_launched_session_is_released_without_killing_pane(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path
+) -> None:
+    from muxtower.sessions.ports import SessionSource
+
+    sid, _ = _start(app, tmux, tmp_path, "owner")
+    owner = app.state.sessions.repo.get(sid)
+    assert owner is not None
+
+    ext = tmux.new_session(SOCKET, "side-helper", str(tmp_path), ["codex"], {}, 120, 40)
+    app.state.monitor.tick()
+    adopted = [r for r in app.state.sessions.repo.list() if r.source == SessionSource.ADOPTED]
+    assert len(adopted) == 1 and adopted[0].pane == ext
+
+    # Simulate `tmux move-window` moving the adopted pane into the launched mxt-* session.
+    from dataclasses import replace
+
+    pane = tmux.pane(ext)
+    pane.info = replace(pane.info, session_name=owner.tmux_session)
+
+    app.state.monitor.tick()
+    assert [r.id for r in app.state.sessions.repo.list()] == [sid]
+    assert (ext.socket, ext.pane_id) in tmux.panes
+
+    # Subsequent tick must not re-adopt the extra pane inside the launched mxt-* session.
+    app.state.monitor.tick()
+    assert [r.id for r in app.state.sessions.repo.list()] == [sid]

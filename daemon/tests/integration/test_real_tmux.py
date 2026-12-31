@@ -1389,3 +1389,108 @@ def test_antigravity_question_screen_classification_in_real_tmux(tmp_path: Path)
             assert len(found.options) == expected_opts, (name, found.options)
     finally:
         _drop(socket)
+
+
+def test_real_tmux_adopt_false_and_moved_window_release(tmp_path: Path) -> None:
+    """Real tmux verification: `adopt = false` keeps manual shell sessions while ignoring external
+    background shell sessions, and releasing an already-adopted pane (or moving a window into an `mxt-*`
+    session) forgets the duplicate card without killing the running tmux pane."""
+    from fastapi import FastAPI
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    runtimes = tmp_path / "config" / "runtimes"
+    runtimes.mkdir(parents=True)
+    shell_toml = runtimes / "shell.toml"
+    shell_toml.write_text('name = "shell"\nbinary = "sh"\nadopt = true\n')
+
+    def make_app() -> FastAPI:
+        settings = load_settings(
+            config_file=tmp_path / "none.toml",
+            env={},
+            overrides={
+                "state_dir": tmp_path / "state",
+                "config_dir": tmp_path / "config",
+                "tmux_socket": socket,
+                "adopt_sockets": [],
+                "serve_ui": False,
+            },
+        )
+        return create_app(settings, run_loops=False)
+
+    def alive_panes() -> set[str]:
+        out = subprocess.run(
+            ["tmux", "-L", socket, "list-panes", "-a", "-F", "#{pane_id}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return set(out.stdout.splitlines())
+
+    def wait_cmd(pane_id: str, expected: str) -> None:
+        deadline = time.monotonic() + 5
+        while True:
+            cmd = subprocess.run(
+                ["tmux", "-L", socket, "display-message", "-p", "-t", pane_id, "#{pane_current_command}"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            if cmd == expected:
+                return
+            assert time.monotonic() < deadline, f"pane {pane_id} command stayed {cmd!r}, expected {expected!r}"
+            time.sleep(0.05)
+
+    try:
+        # 1) Start an external background sh session while adopt=true -> it gets adopted.
+        bg_argv = [
+            "tmux", "-L", socket, "-f", "/dev/null",
+            "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "v5watch", "sh",
+        ]  # fmt: skip
+        bg_pane = subprocess.run(bg_argv, capture_output=True, text=True, check=True).stdout.strip()
+        wait_cmd(bg_pane, "sh")
+        app1 = make_app()
+        app1.state.monitor.tick()
+        adopted = [r for r in app1.state.sessions.repo.list() if r.pane.pane_id == bg_pane]
+        assert len(adopted) == 1
+
+        # Also start a manually launched shell session via API, then move a second adopted window into it.
+        client1 = TestClient(app1)
+        _, token = app1.state.tokens.create("test")
+        auth = {"Authorization": f"Bearer {token}"}
+        manual = client1.post("/v1/sessions", json={"runtime": "shell", "cwd": str(tmp_path)}, headers=auth).json()
+        moved_pane = subprocess.run(
+            ["tmux", "-L", socket, "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "v5moved", "sh"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        wait_cmd(moved_pane, "sh")
+        app1.state.monitor.tick()
+        assert any(r.pane.pane_id == moved_pane for r in app1.state.sessions.repo.list())
+
+        # Move `v5moved` into the launched `mxt-*` session: adopted card must disappear, pane stays alive.
+        subprocess.run(
+            ["tmux", "-L", socket, "move-window", "-s", "v5moved:0", "-t", f"{manual['tmux_session']}:51"],
+            check=True,
+        )
+        app1.state.monitor.tick()
+        assert not any(r.pane.pane_id == moved_pane for r in app1.state.sessions.repo.list())
+        assert moved_pane in alive_panes()
+
+        # 2) Switch shell.toml to adopt=false and reload daemon: `v5watch` is released, manual stays, new bg ignored.
+        shell_toml.write_text('name = "shell"\nbinary = "sh"\nadopt = false\n')
+        app2 = make_app()
+        bg2_pane = subprocess.run(
+            ["tmux", "-L", socket, "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "v5sync", "sh"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        wait_cmd(bg2_pane, "sh")
+        app2.state.monitor.tick()
+        ids = [r.id for r in app2.state.sessions.repo.list()]
+        assert ids == [manual["id"]]
+        panes_now = alive_panes()
+        assert {bg_pane, bg2_pane, moved_pane, manual["tmux_pane"]}.issubset(panes_now)
+    finally:
+        _drop(socket)

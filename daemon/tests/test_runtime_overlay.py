@@ -436,3 +436,13 @@ def test_choice_lines_is_refused_where_the_menu_names_checkboxes(
     assert rule_names(runtime) == rule_names(SHIPPED["claude-code"])
     # Where the menu names none, as Antigravity's, the shipped rule that uses it stays.
     assert not SHIPPED["antigravity"].config.menu.checkboxes and "quota-limit" in rule_names(SHIPPED["antigravity"])
+
+
+def test_runtime_adopt_flag_defaults_true_and_can_opt_out(tmp_path: Path) -> None:
+    custom = load(tmp_path, "shell", 'name = "shell"\nbinary = "bash"\nadopt = false\n')
+    assert custom.config.adopt is False
+    for name in ("claude-code", "codex", "antigravity"):
+        assert SHIPPED[name].config.adopt is True
+        overlaid = load(tmp_path, name, f'name = "{name}"\nadopt = false\n')
+        assert overlaid.config.adopt is False
+        assert overlaid.config.binary == SHIPPED[name].config.binary

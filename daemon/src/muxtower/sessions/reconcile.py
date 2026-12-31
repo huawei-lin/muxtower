@@ -88,6 +88,11 @@ class Reconciler:
 
         self._deferred.clear()
         known: set[tuple[str, str]] = set()
+        launched_sessions = {
+            (r.pane.socket, r.tmux_session)
+            for r in records
+            if r.source == SessionSource.LAUNCHED and not r.interrupted_at
+        }
         for record in records:
             key = (record.pane.socket, record.pane.pane_id)
             found = listed.get(key)
@@ -101,6 +106,32 @@ class Reconciler:
                     self._deferred.add(record.id)
                 continue
             if live and found:
+                if record.source == SessionSource.ADOPTED and self._should_release_adopted(
+                    record, found, launched_sessions
+                ):
+                    lock = self.input_lock(record.id)
+                    if not lock.acquire(blocking=False):
+                        self._deferred.add(record.id)
+                        continue
+                    try:
+                        current = svc.repo.get(record.id)
+                        if (
+                            current is not None
+                            and current.source == SessionSource.ADOPTED
+                            and current.pane == record.pane
+                        ):
+                            logger.info(
+                                "releasing adopted session %s (%s) on pane %s",
+                                current.id,
+                                current.name,
+                                current.pane.pane_id,
+                            )
+                            svc.forget(current.id)
+                            self._captured.pop(current.id, None)
+                            changed = True
+                    finally:
+                        lock.release()
+                    continue
                 known.add(key)
                 server = found.server_id
                 if server and not record.server_id:  # learnt here for a session that predates it
@@ -130,9 +161,15 @@ class Reconciler:
 
         # Decide missing panes against the last sighting before learning any replacement server.
         self._seen_servers.update((p.socket, p.server_id) for p in panes if p.server_id)
-        binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values()}
+        binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values() if rt.config.adopt}
         # Re-read before adopting: a session started meanwhile owns its pane already.
-        known |= {(r.pane.socket, r.pane.pane_id) for r in svc.repo.list() if not r.interrupted_at}
+        current_records = svc.repo.list()
+        known |= {(r.pane.socket, r.pane.pane_id) for r in current_records if not r.interrupted_at}
+        launched_sessions |= {
+            (r.pane.socket, r.tmux_session)
+            for r in current_records
+            if r.source == SessionSource.LAUNCHED and not r.interrupted_at
+        }
         for pane in self._panes.values():
             if (pane.socket, pane.pane_id) in known:
                 continue
@@ -147,6 +184,8 @@ class Reconciler:
                     continue
                 if outcome == "skip":
                     continue
+            if (pane.socket, pane.session_name) in launched_sessions:
+                continue
             runtime = binaries.get(pane.command)
             if runtime:
                 candidate = self._adopted_record(pane, runtime)
@@ -157,6 +196,16 @@ class Reconciler:
                 svc.repo.upsert(candidate)
                 changed = True
         return changed
+
+    def _should_release_adopted(
+        self, record: SessionRecord, pane: PaneInfo, launched_sessions: set[tuple[str, str]]
+    ) -> bool:
+        """Drop an adopted record (leaving its pane running) when its runtime opted out of adoption or
+        when the pane was moved inside an active muxtower-launched tmux session."""
+        runtime = self.service.runtime_of(record)
+        if runtime is not None and not runtime.config.adopt:
+            return True
+        return (pane.socket, pane.session_name) in launched_sessions
 
     def _still_there(self, record: SessionRecord) -> bool:
         """Whether a session's pane, not listed, still runs when asked for directly: muxtower's own by the
@@ -189,7 +238,7 @@ class Reconciler:
             return "skip"  # gone or changed since the listing
         session_id = ours(marks)
         if session_id is None:
-            if not any(rt.config.binary == pane.command for rt in svc.runtimes.values()):
+            if not any(rt.config.adopt and rt.config.binary == pane.command for rt in svc.runtimes.values()):
                 self._skipped[seen] = time.monotonic()
             return "not_ours"
         record = svc.repo.get(session_id)
