@@ -25,7 +25,7 @@ import { useConversation, useConversationFrom } from '@/features/conversation/ap
 import { useOlderItems } from '@/features/conversation/api/use-older-items'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
-import { extractStreamingReply } from '@/features/conversation/model/streaming-reply'
+import { useStreamingReply } from '@/features/conversation/model/use-streaming-reply'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
@@ -198,11 +198,15 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     session.capabilities.shell_prefixes,
     !!session.capabilities.submit_checked, // older daemons: absent, so waited for as any message
   )
-  const streamingReply = useMemo(() => {
-    if (session.state !== 'busy' || terminal.stale || !terminal.ansi || (earlier.data && jump !== null && !inLatest)) return null
-    const outgoingTexts = outgoing.pending.map((m) => m.text).filter((t): t is string => Boolean(t))
-    return extractStreamingReply(terminal.ansi, shownConversation, outgoingTexts)
-  }, [session.state, terminal.stale, terminal.ansi, earlier.data, jump, inLatest, shownConversation, outgoing.pending])
+  const outgoingTexts = useMemo(() => outgoing.pending.map((m) => m.text).filter((t): t is string => Boolean(t)), [outgoing.pending])
+  const streamingReply = useStreamingReply(
+    session.state === 'busy',
+    terminal.stale,
+    terminal.ansi,
+    shownConversation,
+    outgoingTexts,
+    Boolean(earlier.data && jump !== null && !inLatest),
+  )
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
   const now = useSendNow(daemonId, session.id, session.queue)

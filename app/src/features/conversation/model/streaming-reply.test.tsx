@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, render, renderHook, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from '@/lib/api/types'
 import { ConversationView } from '../components/conversation-view'
-import { extractStreamingReply, stripAnsi } from './streaming-reply'
+import { extractStreamingReply, inspectStreamingReply, stripAnsi } from './streaming-reply'
+import { useStreamingReply } from './use-streaming-reply'
 
 const reply = (seq: number, text: string): ConversationItem => ({ seq, kind: 'reply', text })
 const prompt = (seq: number, text: string): ConversationItem => ({ seq, kind: 'prompt', text })
@@ -53,6 +54,54 @@ describe('extractStreamingReply', () => {
     )
   })
 
+  it('never leaks Claude Code titled composer border or Monitor/shell status chrome', () => {
+    const ansi = [
+      '  FourRoom 种子 44 的预热对照也正常，预计下午 1 点左右训完。',
+      '',
+      '✻ Churned for 9s · done 11:01 AM',
+      '',
+      '● Monitor event: [Monitor expired after 30m with no events delivered…]',
+      '',
+      '  Running 1 shell command…',
+      '',
+      '✽ Prestidigitating…',
+      '',
+      '─────────────────────────────────────────────────────────── 看一下当前这个项目，特别是 v4 (fork) ─',
+      '❯ ',
+      '──────────────────────────────────────────────────────────────────────────────────────────',
+      '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt',
+    ].join('\n')
+
+    expect(extractStreamingReply(ansi, [reply(1, 'FourRoom 种子 44 的预热对照也正常，预计下午 1 点左右训完。')])).toBeNull()
+  })
+
+  it('keeps long replies containing Markdown rules, Unicode tables, and multiple bullets intact', () => {
+    const ansi = [
+      '› 给我一个完整总结',
+      '',
+      '• 第一部分：核心指标对比',
+      '',
+      '  ┌──────────┬──────┐',
+      '  │ 方法     │ 成功 │',
+      '  ├──────────┼──────┤',
+      '  │ 新版     │ 89%  │',
+      '  └──────────┴──────┘',
+      '',
+      '────────────────────────────────────',
+      '',
+      '• 第二部分：后续计划继续流式输出中',
+      '',
+      '────────────────────────────────────────────────────────────',
+      '› Ask Codex to do anything',
+      '────────────────────────────────────────────────────────────',
+    ].join('\n')
+
+    const extracted = extractStreamingReply(ansi, [prompt(1, '给我一个完整总结')])
+    expect(extracted).toContain('第一部分：核心指标对比')
+    expect(extracted).toContain('└──────────┴──────┘')
+    expect(extracted).toContain('第二部分：后续计划继续流式输出中')
+  })
+
   it('extracts an Antigravity streaming reply below thought/tool lines', () => {
     const ansi = [
       '────────────────────────────────────────────────────────────',
@@ -80,6 +129,10 @@ describe('extractStreamingReply', () => {
     const ansi = [
       '  第三段继续流式输出中……',
       '',
+      '  ┌────┬────┐',
+      '  │ A  │ B  │',
+      '  └────┴────┘',
+      '',
       '  这里还有一个结论正在生成。',
       '',
       '• Working (42s • esc to interrupt)',
@@ -88,7 +141,10 @@ describe('extractStreamingReply', () => {
       '────────────────────────────────────────────────────────────',
     ].join('\n')
 
-    expect(extractStreamingReply(ansi, [reply(1, '上一轮已经完成的旧回复')])).toBe('第三段继续流式输出中……\n\n这里还有一个结论正在生成。')
+    const extracted = extractStreamingReply(ansi, [reply(1, '上一轮已经完成的旧回复')])
+    expect(extracted).toContain('第三段继续流式输出中……')
+    expect(extracted).toContain('└────┴────┘')
+    expect(extracted).toContain('这里还有一个结论正在生成。')
   })
 
   it('returns null while running a tool, thinking, or showing a dialog', () => {
@@ -135,7 +191,12 @@ describe('extractStreamingReply', () => {
       '  2. No',
       '  Press enter to confirm',
     ].join('\n')
-    expect(extractStreamingReply(dialog, [])).toBeNull()
+    expect(inspectStreamingReply(dialog, [])).toEqual({ kind: 'none' })
+  })
+
+  it('flags missing-composer mid-redraw frames separately from real non-replies', () => {
+    const midRedraw = ['  第一段输出', '  第二段继续输出'].join('\n')
+    expect(inspectStreamingReply(midRedraw, [])).toEqual({ kind: 'composer_missing' })
   })
 
   it('suppresses duplicates once the reply is already confirmed in items (even with Markdown formatting)', () => {
@@ -171,16 +232,71 @@ describe('extractStreamingReply', () => {
   })
 })
 
+describe('useStreamingReply stability', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('holds streaming text across transient composer-missing redraws and busy-to-idle handoff until confirmed', () => {
+    vi.useFakeTimers()
+    const frame1 = ['› hi', '', '• Streaming paragraph one', '────────────────────', '› ', '────────────────────'].join('\n')
+    const midRedraw = ['  Streaming paragraph one', '  redrawing composer...'].join('\n')
+    const items0 = [prompt(1, 'hi')]
+    const outgoing: string[] = []
+
+    const { result, rerender } = renderHook(
+      ({ busy, ansi, items }: { busy: boolean; ansi: string; items: ConversationItem[] }) =>
+        useStreamingReply(busy, false, ansi, items, outgoing, false),
+      { initialProps: { busy: true, ansi: frame1, items: items0 } },
+    )
+    expect(result.current).toBe('Streaming paragraph one')
+
+    // Transient mid-redraw frame without composer must not flash to null.
+    rerender({ busy: true, ansi: midRedraw, items: items0 })
+    expect(result.current).toBe('Streaming paragraph one')
+
+    // Transition to idle before transcript arrives holds text seamlessly until confirmed in items.
+    rerender({ busy: false, ansi: frame1, items: items0 })
+    expect(result.current).toBe('Streaming paragraph one')
+
+    // Once the transcript item arrives, streaming reply clears immediately with zero overlap.
+    rerender({ busy: false, ansi: frame1, items: [...items0, reply(2, 'Streaming paragraph one')] })
+    expect(result.current).toBeNull()
+  })
+
+  it('clears held idle streaming text after the handoff timeout if no transcript item arrives', () => {
+    vi.useFakeTimers()
+    const frame = ['› hi', '', '• Temporary stream text', '────────────────────', '› ', '────────────────────'].join('\n')
+    const items = [prompt(1, 'hi')]
+    const outgoing: string[] = []
+
+    const { result, rerender } = renderHook(
+      ({ busy }: { busy: boolean }) => useStreamingReply(busy, false, frame, items, outgoing, false),
+      { initialProps: { busy: true } },
+    )
+    expect(result.current).toBe('Temporary stream text')
+
+    rerender({ busy: false })
+    expect(result.current).toBe('Temporary stream text')
+
+    act(() => {
+      vi.advanceTimersByTime(3100)
+    })
+    expect(result.current).toBeNull()
+  })
+})
+
 describe('ConversationView streamingReply rendering', () => {
-  it('renders the streaming reply with a live indicator and removes it cleanly once confirmed', () => {
-    const { rerender } = render(<ConversationView items={[prompt(1, 'hello')]} working streamingReply={'First **chunk** streaming now'} />)
+  it('renders streaming reply directly without a Streaming… badge and swaps cleanly once confirmed', () => {
+    const { rerender } = render(<ConversationView items={[prompt(1, 'hello')]} working streamingReply={'First **chunk** arriving now'} />)
     expect(screen.getByText('chunk')).toBeInTheDocument()
-    expect(screen.getByText('Streaming…')).toBeInTheDocument()
+    expect(screen.queryByText(/Streaming/i)).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
 
     rerender(
-      <ConversationView items={[prompt(1, 'hello'), reply(2, 'First **chunk** streaming now')]} working={false} streamingReply={null} />,
+      <ConversationView items={[prompt(1, 'hello'), reply(2, 'First **chunk** arriving now')]} working={false} streamingReply={null} />,
     )
-    expect(screen.queryByText('Streaming…')).toBeNull()
+    expect(screen.queryByText(/Streaming/i)).toBeNull()
     expect(screen.getByText('chunk')).toBeInTheDocument()
   })
 })

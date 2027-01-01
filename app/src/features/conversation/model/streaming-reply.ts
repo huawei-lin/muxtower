@@ -4,20 +4,32 @@ import type { ConversationItem } from '@/lib/api/types'
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g
 
-const RULE_RE = /^─{8,}\s*$/
+// Matches plain horizontal rules (`────────`) and titled composer borders (`──────── Session Title ─`).
+const RULE_RE = /^─{8,}(?:[^\n]*─)?[ \t]*$/
+const RULE_ONLY_RE = /^[\s─━═┄┅┈┉-]+$/
 const COMPOSER_CURSOR_RE = /^[›❯>](?:[\s\u00a0]|$)/
 const BRAILLE_SPINNER_RE = /^[\u2801-\u28ff]\s+/
 const CLAUDE_SPINNER_RE = /^[·✢✳✶✻✽*]\s+(?:.*(?:…\s*\(\d|\bfor\s+\d)|[^\n]*…\s*$)/
 const TRAILING_CHROME_RE =
-  /^(?:[•◦]\s+(?:Working\b|Queued\s+follow-up\b)|▸\s+(?:Worked\s+for\b|.*\(alt\+m\b)|[ \t]*\?\s+\d+\s+questions?\b|[ \t]*shift\+←|[ \t]*└\s+Tip:|[ \t]+⎿\s+Queued\b|─{8,}\s*$)/i
+  /^(?:[•◦]\s+(?:Working\b|Queued\s+follow-up\b)|▸\s+(?:Worked\s+for\b|.*\(alt\+m\b)|[ \t]*Worked\s+for\s+\d+|[ \t]*\?\s+\d+\s+questions?\b|[ \t]*shift\+←|[ \t]*└[ \t]+Tip:|[ \t]+⎿\s+Queued\b|[ \t]*(?:Ran|Running)\s+\d+\s+shell\s+commands?\b|─{8,}(?:[^\n]*─)?[ \t]*$)/i
 const DIALOG_RE =
   /^[ \t]*(?:↑\/↓\s+[Nn]avigate|Accept this file edit\?|Allow calling this tool\?|Run this command\?|Would you like to (?:run|make|grant|proceed)|Question\s+\d+\/\d+:|Implement this plan\?|Do you trust|Select login method:)/
 
+// Lines that start a non-reply block (user prompts, tool runs, turn dividers, spinners, system notices).
+// Deliberately excludes plain Markdown horizontal rules (`────`) so dividers inside a reply never truncate it.
 const NON_REPLY_BOUNDARY_RE =
-  /^(?:[›❯>](?:[\s\u00a0]|$)|■\s|▸\s|◦\s|○\s|…\s+\d+\s+more\s+actions|[\u2801-\u28ff]\s+|[·✢✳✶✻✽*]\s+|─{8,}\s*$|[●⏺]\s+[\w.:-]+\(|[●⏺]\s+API\s+Error:|[●⏺•]\s+(?:Ran|Running|Explored|Exploring|Called|Calling|Edited|Editing|Read|Reading|Searched|Searching|Updated|Updating|Listed|Listing|Waited|Waiting|Created|Deleted|Patched|Wrote|Writing|Checked|Checking|Proposed Plan|Working|Queued)\b)/
+  /^(?:[›❯>](?:[\s\u00a0]|$)|■\s|▸\s|◦\s|○\s|…\s+\d+\s+more\s+actions|[\u2801-\u28ff]\s+|[·✢✳✶✻✽*]\s+|[●⏺]\s+[\w.:-]+\(|[●⏺]\s+API\s+Error:|[●⏺]\s+Monitor\s+event:|[●⏺•]\s+(?:Ran|Running|Explored|Exploring|Called|Calling|Edited|Editing|Read|Reading|Searched|Searching|Updated|Updating|Listed|Listing|Waited|Waiting|Created|Deleted|Patched|Wrote|Writing|Checked|Checking|Proposed Plan|Working|Queued)\b)/
+
+// Indented turn separators printed between finished turns (e.g. Codex `  Worked for 6s • 11:24 AM`).
+const INDENTED_TURN_BOUNDARY_RE = /^[ \t]+(?:Worked\s+for\s+\d+[smh]|(?:Ran|Running)\s+\d+\s+shell\s+commands?\b)/
 
 const BULLET_REPLY_RE = /^([•●⏺]) (.*)$/
-const TOOL_OUTPUT_LINE_RE = /^[ \t]*(?:└|⎿|Ran\s+\d+\s+shell\s+commands?\b)/
+// Tool output lines use `⎿` or `└ ` (corner + space), never Unicode table bottom borders (`└───`).
+const TOOL_OUTPUT_LINE_RE = /^[ \t]*(?:⎿|└[ \t]+|(?:Ran|Running)\s+\d+\s+shell\s+commands?\b)/
+
+/** Inspection result distinguishing transient mid-redraw frames (`composer_missing`) from explicit non-reply
+ *  states (`none`: tool call, dialog, thinking, or already confirmed in transcript). */
+export type StreamingInspection = { kind: 'reply'; text: string } | { kind: 'composer_missing' } | { kind: 'none' }
 
 /** Strips ANSI escape sequences and normalizes line endings into plain terminal lines. */
 export function stripAnsi(raw: string): string {
@@ -41,8 +53,9 @@ function comparable(text: string): string {
 }
 
 /** Strips the bottom composer box, footer, and active status/spinner chrome; returns null when no
- *  composer box is present near the bottom (e.g. full-screen dialogs or alternate-screen apps). */
-function bodyAboveComposer(lines: string[]): string[] | null {
+ *  composer box is present near the bottom (e.g. full-screen dialogs, alternate-screen apps, or a
+ *  transient mid-redraw frame). */
+function bodyAboveComposer(lines: string[]): { body: string[] } | { empty: true } | null {
   let end = lines.length
   while (end > 0 && !lines[end - 1]!.trim()) end--
   if (end === 0) return null
@@ -64,10 +77,16 @@ function bodyAboveComposer(lines: string[]): string[] | null {
   if (composerStart <= 0) return null
 
   const body = lines.slice(0, composerStart)
-  // Trim trailing blank lines, spinners, status lines, tips, and queued message previews above the composer.
+  // Trim trailing blank lines, spinners, status lines, tips, rules, and queued message previews above the composer.
   while (body.length > 0) {
     const last = body[body.length - 1]!
-    if (!last.trim() || BRAILLE_SPINNER_RE.test(last) || CLAUDE_SPINNER_RE.test(last) || TRAILING_CHROME_RE.test(last)) {
+    if (
+      !last.trim() ||
+      RULE_RE.test(last) ||
+      BRAILLE_SPINNER_RE.test(last) ||
+      CLAUDE_SPINNER_RE.test(last) ||
+      TRAILING_CHROME_RE.test(last)
+    ) {
       body.pop()
       continue
     }
@@ -78,7 +97,7 @@ function bodyAboveComposer(lines: string[]): string[] | null {
     }
     break
   }
-  return body.length > 0 ? body : null
+  return body.length > 0 ? { body } : { empty: true }
 }
 
 function deindent(lines: string[]): string {
@@ -88,46 +107,63 @@ function deindent(lines: string[]): string {
   return out.join('\n')
 }
 
+function cleanCandidate(text: string): string | null {
+  if (!text || RULE_ONLY_RE.test(text)) return null
+  return text
+}
+
 function extractLastBlock(body: string[]): string | null {
   // Never surface active confirmation/question dialogs as streaming prose.
   const tailSlice = body.slice(-12)
   if (tailSlice.some((line) => DIALOG_RE.test(line))) return null
 
+  let topBulletIdx = -1
+  let boundaryIdx = -1
   for (let i = body.length - 1; i >= 0; i--) {
     const line = body[i]!
     if (!line.trim()) continue
+    if (INDENTED_TURN_BOUNDARY_RE.test(line)) {
+      boundaryIdx = i
+      break
+    }
     // Continuation lines are indented (or inside markdown blocks); only column-0 lines start a new block.
     if (/^[ \t]/.test(line)) continue
 
     if (NON_REPLY_BOUNDARY_RE.test(line)) {
-      // Lines below this boundary: only treat as an un-bulleted reply (e.g. Antigravity prose below
-      // `○ Thought for …` or `● Ran …`) when separated by a blank line and not tool output (`└` / `⎿`).
-      const below = body.slice(i + 1)
-      const firstNonBlank = below.findIndex((l) => l.trim().length > 0)
-      if (firstNonBlank <= 0) return null
-      const rest = below.slice(firstNonBlank)
-      if (rest.some((l) => TOOL_OUTPUT_LINE_RE.test(l) || DIALOG_RE.test(l))) return null
-      const text = deindent(rest)
-      return text || null
+      boundaryIdx = i
+      break
     }
 
-    const bullet = BULLET_REPLY_RE.exec(line)
-    if (bullet) {
-      const rest = [bullet[2]!, ...body.slice(i + 1)]
-      const text = deindent(rest)
-      return text || null
+    if (BULLET_REPLY_RE.test(line)) {
+      topBulletIdx = i
     }
   }
 
-  // Long streaming reply whose opening line has scrolled past the top of the buffer: require at least one
+  if (topBulletIdx >= 0) {
+    const first = BULLET_REPLY_RE.exec(body[topBulletIdx]!)!
+    const rest = [first[2]!, ...body.slice(topBulletIdx + 1)]
+    return cleanCandidate(deindent(rest))
+  }
+
+  if (boundaryIdx >= 0) {
+    // Un-bulleted reply below a boundary (e.g. Antigravity prose below `○ Thought for …` or `● Ran …`):
+    // require a blank line separating it from the boundary and no tool-output markers.
+    const below = body.slice(boundaryIdx + 1)
+    const firstNonBlank = below.findIndex((l) => l.trim().length > 0)
+    if (firstNonBlank <= 0) return null
+    const rest = below.slice(firstNonBlank)
+    if (rest.some((l) => TOOL_OUTPUT_LINE_RE.test(l) || DIALOG_RE.test(l))) return null
+    return cleanCandidate(deindent(rest))
+  }
+
+  // Long streaming reply whose opening line scrolled past the top of the scan buffer: require at least one
   // indented prose line and no tool-output markers.
   if (body.some((l) => TOOL_OUTPUT_LINE_RE.test(l))) return null
   if (!body.some((l) => l.startsWith('  ') && l.trim().length > 0)) return null
-  const text = deindent(body)
-  return text || null
+  return cleanCandidate(deindent(body))
 }
 
-function alreadyInItems(candidate: string, items: readonly ConversationItem[], outgoing: readonly string[] = []): boolean {
+export function isReplyAlreadyInItems(candidate: string, items: readonly ConversationItem[], outgoing: readonly string[] = []): boolean {
   const candNorm = comparable(candidate)
   if (candNorm.length < 2) return true
   for (const text of outgoing) {
@@ -158,6 +194,34 @@ function alreadyInItems(candidate: string, items: readonly ConversationItem[], o
 }
 
 /**
+ * Inspects the terminal screen for an in-progress assistant reply when the agent's transcript file has
+ * not yet flushed it, separating transient mid-redraw frames (`composer_missing`) from real non-reply
+ * states (`none`).
+ */
+export function inspectStreamingReply(
+  ansi: string | undefined,
+  items: readonly ConversationItem[],
+  outgoing: readonly string[] = [],
+): StreamingInspection {
+  if (!ansi) return { kind: 'none' }
+  const plain = stripAnsi(ansi)
+  // Scan a generous tail window so long multi-paragraph streaming replies retain their opening boundary.
+  const allLines = plain.split('\n')
+  const tail = allLines.length > 600 ? allLines.slice(-600) : allLines
+  const above = bodyAboveComposer(tail)
+  if (above === null) {
+    // Full-screen dialogs are explicit non-replies; a missing composer without a dialog is likely a redraw frame.
+    const recent = tail.slice(-16)
+    return recent.some((line) => DIALOG_RE.test(line)) ? { kind: 'none' } : { kind: 'composer_missing' }
+  }
+  if ('empty' in above) return { kind: 'none' }
+  const candidate = extractLastBlock(above.body)
+  if (!candidate) return { kind: 'none' }
+  if (isReplyAlreadyInItems(candidate, items, outgoing)) return { kind: 'none' }
+  return { kind: 'reply', text: candidate }
+}
+
+/**
  * Extracts an in-progress assistant reply currently streaming on the terminal screen when the agent's
  * transcript file has not yet flushed that reply. Returns null when the agent is thinking, running a
  * tool, showing a dialog, or when the visible reply is already present in `items`.
@@ -167,15 +231,6 @@ export function extractStreamingReply(
   items: readonly ConversationItem[],
   outgoing: readonly string[] = [],
 ): string | null {
-  if (!ansi) return null
-  const plain = stripAnsi(ansi)
-  // Inspect only the tail of the scrollback so extraction stays O(1) even on long terminal histories.
-  const allLines = plain.split('\n')
-  const tail = allLines.length > 200 ? allLines.slice(-200) : allLines
-  const body = bodyAboveComposer(tail)
-  if (!body) return null
-  const candidate = extractLastBlock(body)
-  if (!candidate) return null
-  if (alreadyInItems(candidate, items, outgoing)) return null
-  return candidate
+  const result = inspectStreamingReply(ansi, items, outgoing)
+  return result.kind === 'reply' ? result.text : null
 }

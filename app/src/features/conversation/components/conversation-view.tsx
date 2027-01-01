@@ -364,12 +364,8 @@ export function ConversationView({
       )
     if (entry.kind === 'streaming')
       return (
-        <div data-streaming-reply className="flex flex-col gap-1.5">
+        <div data-streaming-reply>
           <Markdown>{entry.text}</Markdown>
-          <span role="status" className={`${ink.meta} flex items-center gap-1.5`}>
-            <Spinner className="size-3 shrink-0" />
-            <span>Streaming…</span>
-          </span>
         </div>
       )
     if (entry.kind === 'outgoing')
