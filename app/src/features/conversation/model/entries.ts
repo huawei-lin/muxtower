@@ -8,7 +8,10 @@ import type { Mark } from './times'
  *  their shared group, so a long one is drawn only where seen and a search lands on its row), then what was sent and
  *  is not in it yet. */
 export type Entry =
-  { kind: 'earlier' } | { kind: 'row'; row: Row; mark: Mark | null; group?: TeamGroup } | { kind: 'outgoing'; message: ShownOutgoing }
+  | { kind: 'earlier' }
+  | { kind: 'row'; row: Row; mark: Mark | null; group?: TeamGroup }
+  | { kind: 'streaming'; text: string }
+  | { kind: 'outgoing'; message: ShownOutgoing }
 
 /** The list's entries. The next step the agent offers is left out while a message is on its way. `open`:
  *  whether a team group (by `teamKey`) shows its rows. */
@@ -18,6 +21,7 @@ export function conversationEntries(
   pending: ShownOutgoing[],
   earlier: boolean,
   open: (key: string) => boolean = () => false,
+  streaming?: string | null,
 ): Entry[] {
   const out: Entry[] = earlier ? [{ kind: 'earlier' }] : []
   rows.forEach((row, i) => {
@@ -27,6 +31,7 @@ export function conversationEntries(
     const group = teamKey(row.group)
     if (open(group)) for (const inner of row.group.rows) out.push({ kind: 'row', row: inner, mark: null, group: row.group })
   })
+  if (streaming && !earlier) out.push({ kind: 'streaming', text: streaming })
   for (const message of pending) out.push({ kind: 'outgoing', message })
   return out
 }
@@ -39,6 +44,7 @@ export function rowKey(row: Row): string {
 
 export function entryKey(entry: Entry): string {
   if (entry.kind === 'earlier') return 'earlier'
+  if (entry.kind === 'streaming') return 'streaming'
   if (entry.kind === 'outgoing') return `o${entry.message.id}`
   return rowKey(entry.row)
 }
@@ -55,6 +61,7 @@ const textHeight = (text: string | null | undefined) =>
  *  rows come into it. */
 export function estimateEntry(entry: Entry): number {
   if (entry.kind === 'earlier') return 56
+  if (entry.kind === 'streaming') return 24 + textHeight(entry.text)
   if (entry.kind === 'outgoing')
     return 40 + (entry.message.images?.length ? 72 : 0) + (entry.message.text ? Math.min(textHeight(entry.message.text), 8 * LINE) : 0)
   const mark = entry.mark ? 32 : 0

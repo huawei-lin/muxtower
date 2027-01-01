@@ -25,6 +25,7 @@ import { useConversation, useConversationFrom } from '@/features/conversation/ap
 import { useOlderItems } from '@/features/conversation/api/use-older-items'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
+import { extractStreamingReply } from '@/features/conversation/model/streaming-reply'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
@@ -176,6 +177,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const older = useOlderItems(daemonId, session.id, conversation.data) // what the reader scrolled up to, with the latest
   const inLatest = jump !== null && (older.items ?? []).some((i) => i.seq === jump)
   const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null)
+  const shownConversation = earlier.data && jump !== null && !inLatest ? earlier.data : (older.items ?? [])
   useEffect(() => {
     if (jump !== null && hasConversation && view !== 'conversation') setView('conversation')
   }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -196,6 +198,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     session.capabilities.shell_prefixes,
     !!session.capabilities.submit_checked, // older daemons: absent, so waited for as any message
   )
+  const streamingReply = useMemo(() => {
+    if (session.state !== 'busy' || terminal.stale || !terminal.ansi || (earlier.data && jump !== null && !inLatest)) return null
+    const outgoingTexts = outgoing.pending.map((m) => m.text).filter((t): t is string => Boolean(t))
+    return extractStreamingReply(terminal.ansi, shownConversation, outgoingTexts)
+  }, [session.state, terminal.stale, terminal.ansi, earlier.data, jump, inLatest, shownConversation, outgoing.pending])
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.
   const now = useSendNow(daemonId, session.id, session.queue)
@@ -466,7 +473,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
                     <ConversationView
                       sessionName={session.name}
-                      items={earlier.data && jump !== null && !inLatest ? earlier.data : (older.items ?? [])}
+                      items={shownConversation}
                       focus={jump ?? undefined}
                       earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
                       onNearStart={earlier.data && jump !== null && !inLatest ? undefined : older.load}
@@ -482,6 +489,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                       working={session.state === 'busy'}
                       goal={session.goal}
                       backgroundTasks={session.background_tasks}
+                      streamingReply={streamingReply}
                       scrollKey={canPinTab ? key : undefined}
                       onOpenFile={(target) => openPreviewFile(key, target)}
                       loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone

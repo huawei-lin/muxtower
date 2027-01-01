@@ -1,6 +1,7 @@
 import { ArrowDown, MessagesSquare } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Markdown } from '@/components/ui/markdown'
 import { MarkdownLinkContext, type MarkdownLinkHandler, type MarkdownLinkTarget } from '@/components/ui/markdown-link'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
@@ -82,6 +83,7 @@ export function ConversationView({
   queued,
   goal,
   backgroundTasks = [],
+  streamingReply,
   working = false,
   loaded = true,
   onShowTerminal,
@@ -113,6 +115,8 @@ export function ConversationView({
   goal?: string | null
   /** Running background tasks, timers, shells, or subagents read from the terminal's status area. */
   backgroundTasks?: string[]
+  /** Live in-progress reply text streamed from the terminal before the transcript flushes it. */
+  streamingReply?: string | null
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
@@ -179,7 +183,10 @@ export function ConversationView({
     const open = new Set(openKeys)
     return (key: string) => key === forced || open.has(groupPrefix + key)
   }, [openKeys, forced, groupPrefix])
-  const entries = useMemo(() => conversationEntries(shown, marks, pending, !!earlier, isOpen), [shown, marks, pending, earlier, isOpen])
+  const entries = useMemo(
+    () => conversationEntries(shown, marks, pending, !!earlier, isOpen, streamingReply),
+    [shown, marks, pending, earlier, isOpen, streamingReply],
+  )
   // Text selected while the phone's keyboard goes down (or comes up for Reply) stays under the finger.
   const { release, holding } = useHoldSelection(scroller)
   // What the reader opened (tool runs, long prompts), by row: preserved across virtualisation and open tab switches.
@@ -354,6 +361,16 @@ export function ConversationView({
         >
           An earlier part of the conversation, from what was found.
         </Banner>
+      )
+    if (entry.kind === 'streaming')
+      return (
+        <div data-streaming-reply className="flex flex-col gap-1.5">
+          <Markdown>{entry.text}</Markdown>
+          <span role="status" className={`${ink.meta} flex items-center gap-1.5`}>
+            <Spinner className="size-3 shrink-0" />
+            <span>Streaming…</span>
+          </span>
+        </div>
       )
     if (entry.kind === 'outgoing')
       return (
