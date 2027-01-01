@@ -148,6 +148,13 @@ export const delivered = (message: Outgoing, working: boolean) =>
 const PASTED = /<\/?pasted_content\b[^>]*>/g
 const PLACEHOLDER = /\[(?:Pasted text|Image)(?:\s*#\d+)?[^\]]*\]|<image>/gi
 const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
+const linesOf = (text: string) =>
+  text
+    .replace(PASTED, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ''))
+    .filter((line) => line.length > 0)
 
 // Older quotes can contain a blank math strut. Only compare a cleaned copy of the outgoing
 // quote line, never remove zero-width breaks inside text or use that copy for placeholders.
@@ -157,7 +164,9 @@ function candidate(message: Outgoing) {
   return {
     message,
     key,
+    lines: linesOf(message.text),
     stripped: clean === message.text ? undefined : keyOf(clean),
+    strippedLines: clean === message.text ? undefined : linesOf(clean),
     hasImages: Boolean(message.images?.length),
     hasFiles: Boolean(message.files?.length),
   }
@@ -223,6 +232,53 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
   claim((m, p) => m.hasFiles && hasNames(m, p.raw) && (!m.key || p.bare.endsWith(m.key)))
   // Fallback for image + text if an older agent recorded the text without media refs or placeholders
   claim((m, p) => m.hasImages && m.key.length > 0 && p.bare === m.key)
+
+  // Coalesced prompts: when an agent merges multiple queued inputs (for example a teammate task/trigger
+  // delivery plus an owner's queued reply, or two back-to-back owner messages) into one prompt item, confirm
+  // each unconfirmed plain message that appears as a contiguous whole-line span inside that prompt.
+  const findSpan = (haystack: readonly string[], needle: readonly string[], taken: readonly boolean[]) => {
+    if (!needle.length || needle.length >= haystack.length) return -1
+    outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (taken[i + j] || haystack[i + j] !== needle[j]) continue outer
+      }
+      return i
+    }
+    return -1
+  }
+  for (const prompt of prompts) {
+    if (used.has(prompt.seq)) continue
+    const pLines = linesOf(prompt.raw)
+    if (pLines.length < 2) continue
+    const taken = new Array<boolean>(pLines.length).fill(false)
+    for (const m of open) {
+      if (done.has(m.message.id) || !plain(m) || prompt.seq <= after(m.message)) continue
+      let start = findSpan(pLines, m.lines, taken)
+      let len = m.lines.length
+      if (start < 0 && m.strippedLines && /[^>]/.test(prompt.key)) {
+        // Only allow stripped math-strut line matching when no distinct pending message matches the same span.
+        const candidateStart = findSpan(pLines, m.strippedLines, taken)
+        if (candidateStart >= 0) {
+          const ambiguous = open.some(
+            (other) =>
+              !done.has(other.message.id) &&
+              other.message.text !== m.message.text &&
+              plain(other) &&
+              prompt.seq > after(other.message) &&
+              (findSpan(pLines, other.lines, taken) === candidateStart ||
+                (other.strippedLines ? findSpan(pLines, other.strippedLines, taken) === candidateStart : false)),
+          )
+          if (!ambiguous) {
+            start = candidateStart
+            len = m.strippedLines.length
+          }
+        }
+      }
+      if (start < 0) continue
+      for (let j = 0; j < len; j++) taken[start + j] = true
+      done.set(m.message.id, prompt.seq)
+    }
+  }
   return done
 }
 

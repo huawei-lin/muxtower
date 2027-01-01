@@ -90,6 +90,33 @@ describe('confirmed', () => {
     expect(confirmed([one, two], [prompt(1, '[Pasted text #1]')])).toEqual(new Map())
     expect(confirmed([one, { ...one, id: 'b' }], [clean])).toEqual(new Map([['a', 1]]))
   })
+
+  it('confirms queued messages coalesced with a teammate task or another queued prompt', () => {
+    const replyText =
+      '> 如果想让它更接近实时，有两个做法\n> 轻量方案（推荐，几乎零成本）\n\n还有更好的办法获取吗？例如房间如果有任何活动应该都可以算有房间吧？'
+    const mergedWithTask = prompt(
+      12224,
+      '[muxtower task from Helper · mac~abc] Completed Grafana updates.\n### Cleanup\n- Closed tab.\n' + replyText,
+    )
+    expect(confirmed([message('q1', replyText, 12133)], [mergedWithTask])).toEqual(new Map([['q1', 12224]]))
+
+    // Two distinct owner messages coalesced by the agent into one prompt both confirm.
+    const mergedTwo = prompt(5, 'run the tests\nthen deploy')
+    expect(confirmed([message('a', 'run the tests', 0), message('b', 'then deploy', 0)], [mergedTwo])).toEqual(
+      new Map([
+        ['a', 5],
+        ['b', 5],
+      ]),
+    )
+
+    // Duplicate identical sends only consume as many matching whole-line occurrences as appear in the prompt.
+    const once = prompt(6, '[muxtower task from Helper · s1] done\ngo on')
+    expect(confirmed([message('a', 'go on', 0), message('b', 'go on', 0)], [once])).toEqual(new Map([['a', 6]]))
+
+    // Substring matches inside another line never falsely confirm.
+    const unrelated = prompt(7, '[muxtower task from Helper · s1] done\nlook at this')
+    expect(confirmed([message('a', 'ok', 0)], [unrelated])).toEqual(new Map())
+  })
 })
 
 it('is queued while the agent works, and not delivered a moment after it stopped without it', () => {
