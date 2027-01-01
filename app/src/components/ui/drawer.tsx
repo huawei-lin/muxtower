@@ -1,5 +1,6 @@
-import { Activity, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Activity, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
+import { isIosDevice } from '@/lib/external-links'
 import { escapeForPopup } from './dialog'
 import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, onTouchOver, sideways, Speed, type Pull } from './gesture'
 
@@ -43,11 +44,56 @@ export function Drawer({
   const shown = drawer && open
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
+  const cancelCloseTimer = useRef<(() => void) | null>(null)
   // Once wanted (outside a drawer at once), what a `DrawerContent` holds is shown for good.
   const [revealed, setRevealed] = useState(!drawer || open)
   if (!revealed && (!drawer || open)) setRevealed(true)
-  useSwipeClose(panel, scrim, shown, () => onOpenChange(false), push)
-  usePullOpen(panel, scrim, drawer && !open, () => onOpenChange(true), onPull, push, revealed ? undefined : () => setRevealed(true))
+  useSwipeClose(panel, scrim, shown, () => onOpenChange(false), push, cancelCloseTimer)
+  usePullOpen(
+    panel,
+    scrim,
+    drawer && !open,
+    () => onOpenChange(true),
+    onPull,
+    push,
+    revealed ? undefined : () => setRevealed(true),
+    cancelCloseTimer,
+  )
+
+  // Opening a drawer (or returning to a standalone iOS PWA while open): clear any stale negative inline
+  // translate from an interrupted close swipe, and nudge WebKit to allocate/paint the fixed panel's
+  // compositing layer so the panel is never left invisible over its scrim while still intercepting taps.
+  useLayoutEffect(() => {
+    const el = panel.current
+    const behind = scrim.current
+    if (!shown || !el) return
+    cancelCloseTimer.current?.()
+    if (el.style.translate.startsWith('-')) {
+      el.style.transition = el.style.translate = el.style.visibility = el.style.willChange = ''
+      if (behind) behind.style.transition = behind.style.opacity = ''
+    }
+    let frame = 0
+    const flushPaint = () => {
+      void el.offsetHeight
+      el.style.transform = 'translateZ(0)'
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (panel.current === el) el.style.transform = ''
+      })
+    }
+    flushPaint()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') flushPaint()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pageshow', flushPaint)
+    return () => {
+      cancelAnimationFrame(frame)
+      el.style.transform = ''
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pageshow', flushPaint)
+    }
+  }, [shown])
 
   useEffect(() => {
     const el = push?.current
@@ -142,7 +188,7 @@ export function Drawer({
                 'z-50',
               )
             : 'contents',
-          drawer && !open && '-translate-x-full',
+          drawer && !open && '-translate-x-full pointer-events-none',
           drawer && !open && settled && 'invisible',
         )}
       >
@@ -155,9 +201,13 @@ export function Drawer({
 const Revealed = createContext(true)
 
 /** What a drawer holds that is shown only once the drawer is first wanted (`Drawer`), drawn hidden at the
- *  lowest priority until then; outside a drawer, at once. */
+ *  lowest priority until then; outside a drawer, at once. On iOS WebKit, mounting on first reveal avoids a
+ *  compositor bug where flipping `<Activity mode="hidden">` to `visible` inside a fixed translated drawer
+ *  leaves the panel unpainted while still capturing taps. */
 export function DrawerContent({ children }: { children: ReactNode }) {
-  return <Activity mode={useContext(Revealed) ? 'visible' : 'hidden'}>{children}</Activity>
+  const revealed = useContext(Revealed)
+  if (isIosDevice()) return revealed ? <>{children}</> : null
+  return <Activity mode={revealed ? 'visible' : 'hidden'}>{children}</Activity>
 }
 
 /** Whether the viewer asked for less motion: then the drawer shows and hides, without sliding. */
@@ -193,6 +243,7 @@ function usePullOpen(
   push?: RefObject<HTMLElement | null>,
   /** A pull began: what the drawer holds is wanted now. */
   onStart?: () => void,
+  cancelCloseTimer?: RefObject<(() => void) | null>,
 ) {
   const opening = useRef(open)
   opening.current = open
@@ -210,6 +261,18 @@ function usePullOpen(
       el.style.willChange = ''
       settle(push)
     }
+    const abort = () => {
+      if (!held) return
+      held = false
+      clearTimeout(timer)
+      release()
+      if (push?.current) push.current.style.transition = push.current.style.transform = ''
+    }
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') abort()
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    window.addEventListener('blur', abort)
     const place = (at: number, ms: number, ease = LAND_EASE) => {
       const width = Math.max(1, el.offsetWidth)
       const slide = ms && !stillness() ? ms : 0
@@ -225,6 +288,7 @@ function usePullOpen(
     onPull({
       move: (px) => {
         clearTimeout(timer)
+        cancelCloseTimer?.current?.()
         held = true
         starting.current?.()
         place(Math.min(px, el.offsetWidth), 0)
@@ -241,6 +305,8 @@ function usePullOpen(
       },
     })
     return () => {
+      document.removeEventListener('visibilitychange', onHidden)
+      window.removeEventListener('blur', abort)
       onPull(null)
       if (!held) return // at rest, or landing: its timer tidies up
       // Pulled as it opened some other way, or as its page went: its end will never be told. Left as the finger
@@ -248,7 +314,7 @@ function usePullOpen(
       release()
       if (push?.current) push.current.style.transition = push.current.style.transform = ''
     }
-  }, [panel, scrim, active, onPull, push])
+  }, [panel, scrim, active, onPull, push, cancelCloseTimer])
 }
 
 /** While `active`, a swipe left on the drawer or its scrim drags the drawer with the finger, and let go,
@@ -261,6 +327,7 @@ function useSwipeClose(
   active: boolean,
   close: () => void,
   push?: RefObject<HTMLElement | null>,
+  cancelCloseTimer?: RefObject<(() => void) | null>,
 ) {
   const closing = useRef(close)
   closing.current = close
@@ -270,6 +337,28 @@ function useSwipeClose(
     if (!active || !el || !behind) return
     let g: { x: number; y: number; at: number; axis?: 'x' | 'y'; speed: Speed } | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
+    const cancel = () => {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    if (cancelCloseTimer) cancelCloseTimer.current = cancel
+    const release = () => {
+      el.style.transition = behind.style.transition = el.style.translate = behind.style.opacity = ''
+      el.style.willChange = ''
+      settle(push)
+    }
+    const abort = () => {
+      if (g?.axis !== 'x') return
+      g = null
+      cancel()
+      release()
+      if (push?.current) shift(push, el.offsetWidth, 0)
+    }
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') abort()
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    window.addEventListener('blur', abort)
     const down = (e: TouchEvent) => {
       if (e.touches.length > 1 && g?.axis === 'x') return // another finger: the swipe goes on to its end
       const t = e.touches[0]
@@ -316,12 +405,8 @@ function useSwipeClose(
       shift(push, shut ? 0 : width, Math.max(ms, 1), curve.ease)
       el.style.translate = `${shut ? -width : 0}px` // where its classes will put it (shut: -100%)
       behind.style.opacity = shut ? '0' : ''
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        el.style.transition = behind.style.transition = el.style.translate = behind.style.opacity = ''
-        el.style.willChange = ''
-        settle(push)
-      }, ms + 50)
+      cancel()
+      timer = setTimeout(release, ms + 50)
       if (shut) afterFrame(() => closing.current()) // the render after the landing is under way
     }
     const targets = [el, behind]
@@ -333,7 +418,9 @@ function useSwipeClose(
     }
     const released = targets.map((target) => holdScroll(target, () => g?.axis === 'x')) // after `move`
     return () => {
-      released.forEach((release) => release())
+      document.removeEventListener('visibilitychange', onHidden)
+      window.removeEventListener('blur', abort)
+      released.forEach((r) => r())
       for (const target of targets) {
         target.removeEventListener('touchstart', down)
         target.removeEventListener('touchmove', move)
@@ -343,5 +430,5 @@ function useSwipeClose(
       // A landing under way finishes on its own (its timer tidies up); otherwise nothing is left set.
       if (!el.style.transition || el.style.transition === 'none') el.style.translate = behind.style.opacity = ''
     }
-  }, [panel, scrim, active, push])
+  }, [panel, scrim, active, push, cancelCloseTimer])
 }

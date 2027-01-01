@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Drawer } from './drawer'
+import { Drawer, DrawerContent } from './drawer'
 import type { Pull } from './gesture'
 import { Pager } from './pager'
 
@@ -124,4 +124,66 @@ it('swiped shut with what was touched drawn again, it still closes', () => {
   row.remove()
   fireEvent.touchEnd(row, { changedTouches: [at(60)] })
   atRest(false)
+})
+
+it('re-opened while a close-swipe landing is still in flight clears stale negative translate immediately', () => {
+  render(<Phone />)
+  press('open')
+  fireEvent.touchStart(panel(), { touches: [at(280)] })
+  for (const x of [250, 150, 60]) fireEvent.touchMove(panel(), { touches: [at(x)] })
+  fireEvent.touchEnd(panel(), { changedTouches: [at(60)] })
+  // Advance one frame so `afterFrame(() => closing())` runs, while the close landing timer is still pending.
+  act(() => void vi.advanceTimersByTime(32))
+  expect(panel().style.translate).toBe('-300px')
+  press('open')
+  // Immediately cleared on re-open — never stuck off-screen behind the scrim.
+  expect(panel().style.translate).toBe('')
+  atRest(true)
+})
+
+it('app backgrounded mid-pull clears inline translate and scrim opacity', () => {
+  render(<Phone />)
+  drag()
+  expect(panel().style.translate).not.toBe('')
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  expect(panel().style.translate).toBe('')
+  expect(scrim().style.opacity).toBe('')
+  expect(panel()).toHaveClass('pointer-events-none')
+})
+
+it('on iOS, DrawerContent mounts on first reveal instead of staying hidden inside Activity', () => {
+  const origUA = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+  Object.defineProperty(navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+    configurable: true,
+  })
+  function IosDrawer() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <Drawer drawer open={open} onOpenChange={setOpen} label="Sessions">
+          <DrawerContent>
+            <p>ios list</p>
+          </DrawerContent>
+        </Drawer>
+        <button onClick={() => setOpen(true)}>open ios</button>
+      </>
+    )
+  }
+  try {
+    render(<IosDrawer />)
+    expect(screen.queryByText('ios list')).toBeNull()
+    press('open ios')
+    expect(screen.getByText('ios list')).toBeInTheDocument()
+    const drawerEl = screen.getByText('ios list').closest<HTMLElement>('[data-drawer]')!
+    expect(drawerEl.style.transform).toBe('translateZ(0)')
+    act(() => void vi.advanceTimersByTime(32))
+    expect(drawerEl.style.transform).toBe('')
+  } finally {
+    if (origUA) Object.defineProperty(navigator, 'userAgent', origUA)
+  }
 })
