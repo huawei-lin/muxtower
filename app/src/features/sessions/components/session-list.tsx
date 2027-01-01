@@ -269,7 +269,7 @@ function placed(node: GroupNode | SectionNode | RowNode, where: string): [string
  *  when they change groups (a session that finished, one kept at the end once opened). `extra` renders a
  *  slot under a row (quick actions); `held` is what each row holds: side chats folded under it, forks
  *  listed under it. */
-export function SessionList({
+export const SessionList = memo(function SessionList({
   groups,
   selectedKey,
   context = {},
@@ -399,4 +399,4 @@ export function SessionList({
       <div ref={spacer} aria-hidden />
     </div>
   )
-}
+})

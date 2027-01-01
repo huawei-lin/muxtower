@@ -72,6 +72,7 @@ export function Drawer({
       el.style.transition = el.style.translate = el.style.visibility = el.style.willChange = ''
       if (behind) behind.style.transition = behind.style.opacity = ''
     }
+    if (!isIosDevice()) return
     let frame = 0
     const flushPaint = () => {
       void el.offsetHeight
@@ -179,7 +180,7 @@ export function Drawer({
         className={cn(
           drawer
             ? cn(
-                'fixed inset-y-0 left-0 flex bg-bg transition-transform duration-200 ease-out motion-reduce:transition-none',
+                'fixed inset-y-0 left-0 flex bg-bg transition-transform duration-200 ease-out [contain:layout_style] motion-reduce:transition-none',
                 push
                   ? 'w-[min(85vw,18rem)] border-r border-border'
                   : wide

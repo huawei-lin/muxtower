@@ -28,7 +28,7 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
-import { entryKey, folderName, isAssistant } from '@/features/sessions/model/facets'
+import { entryKey, folderName, isAssistant, type SessionEntry } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
@@ -50,6 +50,11 @@ import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
+
+const renderQuickApproval = ({ daemon, session }: SessionEntry) =>
+  session.needs_attention && session.pending ? (
+    <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={session.pending} />
+  ) : null
 
 /**
  * The session list next to the open session (from `md`), or on phones the list alone and, while a
@@ -127,15 +132,43 @@ function SessionsLayout() {
     selectedKey,
     visible.some((e) => e.key === selectedKey),
   )
-  const kept = keptEntries(entries, visible, opened, query)
-
-  if (!daemons.length) return <Onboarding />
+  const kept = useMemo(() => keptEntries(entries, visible, opened, query), [entries, visible, opened, query])
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
   // forked sessions stay top-level rows so they appear in Working / Needs you independently of their parent.
-  const { shown, sideChats } = foldSideChats(visible)
+  const { shown, sideChats } = useMemo(() => foldSideChats(visible), [visible])
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
-  const groups = [...groupEntries(shown, query.group, projectOrder, places), ...keptGroups(kept)]
+  const folders = folderSplitsOf(entries, places)
+  const groups = useMemo(
+    () => [...groupEntries(shown, query.group, projectOrder, places), ...keptGroups(kept)],
+    [shown, query.group, projectOrder, places, kept],
+  )
+  const held = useMemo(() => ({ sideChats }), [sideChats])
+  const saveProjectOrder = saveOrder.mutate
+  const ordering = useMemo(
+    () => (query.group === 'project' ? { stored: projectOrder, save: (projects: string[]) => saveProjectOrder(projects) } : undefined),
+    [query.group, projectOrder, saveProjectOrder],
+  )
+  const hideDevice = Boolean(query.device)
+  const hideFolder = Boolean(query.folder)
+  const hideSource = Boolean(query.source)
+  const showAccount = facets.accounts.length > 0 && !query.account
+  const rowContext = useMemo(
+    () => ({
+      hideDevice,
+      hideFolder,
+      hideSource,
+      showAccount,
+      places,
+      folders,
+      replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
+      tabs: tabsActive,
+    }),
+    [hideDevice, hideFolder, hideSource, showAccount, places, folders, asDrawer, tabsActive],
+  )
+
+  if (!daemons.length) return <Onboarding />
+
   const count = visible.filter((e) => !isAssistant(e.session)).length
   const { title, within } = queryTitle(query)
   const counted = `${count} session${count === 1 ? '' : 's'}`
@@ -222,29 +255,14 @@ function SessionsLayout() {
               {groups.length ? (
                 <SessionList
                   groups={groups}
-                  held={{ sideChats }}
-                  ordering={
-                    query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
-                  }
+                  held={held}
+                  ordering={ordering}
                   selectedKey={markedKey}
                   foldScope={query.view === 'archived' ? `archived:${query.group}` : query.group}
                   foldedFirst={query.view === 'archived'}
                   unfolded={Boolean(query.q?.trim())}
-                  context={{
-                    hideDevice: Boolean(query.device),
-                    hideFolder: Boolean(query.folder),
-                    hideSource: Boolean(query.source),
-                    showAccount: facets.accounts.length > 0 && !query.account,
-                    places,
-                    folders: folderSplitsOf(entries, places),
-                    replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
-                    tabs: tabsActive,
-                  }}
-                  extra={({ daemon, session }) =>
-                    session.needs_attention && session.pending ? (
-                      <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={session.pending} />
-                    ) : null
-                  }
+                  context={rowContext}
+                  extra={renderQuickApproval}
                 />
               ) : loading ? (
                 <Loading label="Loading sessions…">

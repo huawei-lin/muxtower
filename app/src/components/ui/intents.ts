@@ -173,9 +173,14 @@ export const listItem = ({ selected = false, dim = false }: { selected?: boolean
   )
 
 /** Where a list's row stands, its fork tree's indent and rails included: when it is the one shown, the
- *  accent's tint across all of it, and a bar in the accent down its outer left edge, outside the rails. */
+ *  accent's tint across all of it, and a bar in the accent down its outer left edge, outside the rails.
+ *  `content-visibility: auto` skips layout and painting of off-screen rows in long lists (especially inside
+ *  sliding drawers on phones). */
 export const listItemPlace = ({ selected = false }: { selected?: boolean }) =>
-  cn('relative isolate scroll-mt-10', selected && box({ ground: 'accentSoft', marked: true })) // isolate: under sticky headers
+  cn(
+    'relative isolate scroll-mt-10 [content-visibility:auto] [contain-intrinsic-size:auto_5.25rem]',
+    selected && box({ ground: 'accentSoft', marked: true }),
+  ) // isolate: under sticky headers
 
 /** A link in a tree under a row (a side chat): grounded when pointed at, and when it is the one shown. */
 export const treeLink = ({ selected = false }: { selected?: boolean }) =>
