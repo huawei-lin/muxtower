@@ -1494,3 +1494,94 @@ def test_real_tmux_adopt_false_and_moved_window_release(tmp_path: Path) -> None:
         assert {bg_pane, bg2_pane, moved_pane, manual["tmux_pane"]}.issubset(panes_now)
     finally:
         _drop(socket)
+
+
+def test_real_tmux_streaming_output_keeps_busy_until_output_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real tmux PTY verification: while a pane actively streams lines of output past `busy_stale_seconds`
+    without any new hook, Monitor tracks `last_changed` and keeps effective state BUSY; once output stops,
+    the stale-hook timer expires to IDLE."""
+    from datetime import UTC, datetime
+
+    from muxtower.hooks.events import HookEvent, apply_event
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.runtimes.models import AgentState
+    from muxtower.sessions.ports import SessionRecord, SessionSource
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    rt_dir = tmp_path / "config" / "runtimes"
+    rt_dir.mkdir(parents=True)
+    (rt_dir / "streamer.toml").write_text(
+        'name = "streamer"\nbinary = "python3"\ndefault_state = "idle"\nbusy_stale_seconds = 0.6\nprompt = "^› "\n'
+    )
+    script = tmp_path / "stream.py"
+    script.write_text(
+        "import sys, time\n"
+        "for i in range(1, 7):\n"
+        "    print(f'• streaming chunk {i}', flush=True)\n"
+        "    time.sleep(0.2)\n"
+        "print('› ready', flush=True)\n"
+        "time.sleep(10)\n",
+        encoding="utf-8",
+    )
+    tmux = TmuxCli()
+    try:
+        ref = tmux.new_session(socket, "stream", str(tmp_path), [sys.executable, str(script)], {}, 80, 24)
+        settings = load_settings(
+            config_file=tmp_path / "none.toml",
+            env={},
+            overrides={
+                "state_dir": tmp_path / "state",
+                "config_dir": tmp_path / "config",
+                "tmux_socket": socket,
+                "adopt_sockets": [],
+                "serve_ui": False,
+            },
+        )
+        app = create_app(settings, run_loops=False)
+        svc = app.state.sessions
+        monitor = app.state.monitor
+        record = SessionRecord(
+            id="stream000001",
+            name="stream",
+            runtime="streamer",
+            cwd=str(tmp_path),
+            source=SessionSource.ADOPTED,
+            pane=ref,
+            tmux_session="stream",
+            hook_token_hash="",
+            auto_approve=False,
+            created_at=datetime.now(UTC),
+        )
+        svc.repo.upsert(record)
+        monitor.add_viewer(record.id, 0)
+        # Simulate a BUSY hook firing at t=0, with no Stop hook arriving later.
+        live = svc.live_of(record.id)
+        live.hook = apply_event(None, HookEvent(hook_event_name="UserPromptSubmit"))
+
+        # Poll while the script streams for ~1.1s (> busy_stale_seconds=0.6s): must stay BUSY throughout.
+        saw_chunks = 0
+        deadline = time.monotonic() + 1.15
+        while time.monotonic() < deadline:
+            monitor.tick()
+            eff = svc.effective(record)
+            if live.screen and "streaming chunk" in live.screen.text:
+                saw_chunks += 1
+                assert eff.state == AgentState.BUSY
+            time.sleep(0.15)
+        assert saw_chunks >= 2
+
+        # Once output stops at "› ready", after > busy_stale_seconds it transitions to IDLE.
+        quiet_deadline = time.monotonic() + 3.0
+        final_state = AgentState.BUSY
+        while time.monotonic() < quiet_deadline:
+            monitor.tick()
+            final_state = svc.effective(record).state
+            if final_state == AgentState.IDLE:
+                break
+            time.sleep(0.15)
+        assert final_state == AgentState.IDLE
+    finally:
+        _drop(socket)

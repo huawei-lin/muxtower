@@ -222,3 +222,38 @@ def test_a_codex_app_server_thread_attaches_reasoning_to_next_reply() -> None:
     reply = thread.item({"type": "agentMessage", "id": "a1", "text": "Done."}, True)
     assert reply is not None and reply.kind.value == "reply" and reply.thinking == "Plan the refactor."
     assert thread.last_reply == "Done."
+
+
+def test_codex_app_server_streams_agent_message_and_reasoning_deltas() -> None:
+    from muxtower.sources.codex.thread import CodexThread, apply
+
+    thread = CodexThread(raw={"id": THREAD, "status": {"type": "active"}})
+    r1 = apply(
+        thread, Message("item/reasoning/summaryTextDelta", {"threadId": THREAD, "itemId": "r1", "delta": "Step 1. "})
+    )
+    assert not r1.changed and not r1.conversation
+    apply(thread, Message("item/reasoning/summaryTextDelta", {"threadId": THREAD, "itemId": "r1", "delta": "Step 2."}))
+    apply(
+        thread,
+        Message("item/completed", {"threadId": THREAD, "item": {"type": "reasoning", "id": "r1", "summary": []}}),
+    )
+
+    d1 = apply(thread, Message("item/agentMessage/delta", {"threadId": THREAD, "itemId": "a1", "delta": "Hello "}))
+    assert not d1.changed and len(d1.conversation) == 1
+    first = d1.conversation[0]
+    assert first.kind.value == "reply" and first.text == "Hello" and first.thinking == "Step 1. Step 2."
+
+    d2 = apply(thread, Message("item/agentMessage/delta", {"threadId": THREAD, "itemId": "a1", "delta": "world!"}))
+    assert not d2.changed and len(d2.conversation) == 1
+    assert d2.conversation[0].seq == first.seq and d2.conversation[0].text == "Hello world!"
+    assert d2.conversation[0].thinking == "Step 1. Step 2."
+
+    done = apply(
+        thread,
+        Message(
+            "item/completed", {"threadId": THREAD, "item": {"type": "agentMessage", "id": "a1", "text": "Hello world!"}}
+        ),
+    )
+    assert done.changed and len(done.conversation) == 1
+    assert done.conversation[0].seq == first.seq and done.conversation[0].text == "Hello world!"
+    assert done.conversation[0].thinking == "Step 1. Step 2."

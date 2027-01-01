@@ -196,3 +196,20 @@ def test_a_later_hook_of_any_kind_ends_the_prompt() -> None:
     moved = apply_event(hook, HookEvent(hook_event_name="PreToolUse", tool_name="Bash"), asking)
     assert moved is not None and moved.state == AgentState.BUSY
     assert merge(moved, boxed(AgentState.IDLE, 5, False), now=moved.at + 1).state == AgentState.BUSY
+
+
+def test_busy_hook_stays_busy_while_terminal_output_keeps_changing() -> None:
+    """When Monitor refreshes `screen.since` as terminal output streams in, a BUSY hook stays BUSY even past
+    `busy_stale_seconds` without a new tool hook; once output stops for longer than `busy_stale_seconds`, it
+    expires cleanly to STALE_HOOK / IDLE."""
+    hook = HookState(AgentState.BUSY, at=10.0)
+    streaming = ScreenState(
+        Classification(AgentState.IDLE, None, box_shown=True),
+        text="• Streaming line 42\n› Ask Codex to do anything",
+        since=45.0,
+    )
+    still_streaming = merge(hook, streaming, now=50.0, busy_stale=20.0, busy_stale_hidden=600.0)
+    assert (still_streaming.state, still_streaming.source) == (AgentState.BUSY, StateSource.HOOK)
+
+    quiet = merge(hook, streaming, now=70.0, busy_stale=20.0, busy_stale_hidden=600.0)
+    assert (quiet.state, quiet.source) == (AgentState.IDLE, StateSource.STALE_HOOK)

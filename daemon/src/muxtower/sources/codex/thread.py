@@ -121,6 +121,16 @@ def apply(thread: CodexThread, message: Message) -> Applied:
         result.add(thread.items.turn_ended(params["turn"]))
     elif method in ("item/started", "item/completed") and isinstance(params.get("item"), dict):
         result.add(thread.items.item(params["item"], completed=method == "item/completed"))
+    elif method == "item/agentMessage/delta" and isinstance(params.get("delta"), str):
+        item_id = str(params.get("itemId") or "")
+        result = Applied(changed=False)
+        result.add(thread.items.delta(item_id, params["delta"]))
+    elif method in ("item/reasoning/summaryTextDelta", "item/reasoning/textDelta") and isinstance(
+        params.get("delta"), str
+    ):
+        item_id = str(params.get("itemId") or "")
+        result = Applied(changed=False)
+        thread.items.delta(item_id, params["delta"], reasoning=True)
     elif method == "thread/name/updated":
         thread.raw["name"] = params.get("threadName") or params.get("name")
     elif method in ("thread/archived", "thread/closed"):

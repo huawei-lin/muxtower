@@ -295,7 +295,24 @@ class Monitor(Reconciler):
                 and live.hook.state == AgentState.BUSY
                 and live.hook.at >= previous.since
             )
-            since = previous.since if same_state and previous is not None and not back_to_back else now
+            background_tasks = runtime.background_tasks_of(text) if runtime and not live.shared else []
+            # While a BUSY hook is active and the terminal text keeps changing (streaming output with no
+            # explicit idle/working rule matched), refresh `since` so `busy_stale_seconds` never expires
+            # mid-stream. Dropping background tasks onto an idle screen is not streaming output.
+            streaming_output = (
+                same_state
+                and previous is not None
+                and previous.text != text
+                and classification.rule is None
+                and live.hook is not None
+                and live.hook.state == AgentState.BUSY
+                and not (live.background_tasks and not background_tasks)
+            )
+            since = (
+                previous.since
+                if same_state and previous is not None and not back_to_back and not streaming_output
+                else now
+            )
             if previous is None and classification.rule is None and pane and pane.activity:
                 since = now - max(0.0, wall - pane.activity)
             ansi = None
@@ -385,7 +402,6 @@ class Monitor(Reconciler):
                 live.screen = ScreenState(
                     classification, text, since, ansi, dialog_authoritative=local, box_since=box_since
                 )
-                background_tasks = runtime.background_tasks_of(text) if runtime and not live.shared else []
                 if background_tasks != live.background_tasks:
                     live.background_tasks, result.sessions_changed = background_tasks, True
                 if runtime and not live.shared and self._model_shown(live, runtime, text, wall):

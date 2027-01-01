@@ -191,6 +191,15 @@ pattern = '(?m)^[ \t]*[•◦⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯
 last_lines = 40
 
 [[rules]]
+# Codex 0.179+ renders "esc to interrupt" / "esc twice to interrupt" in the footer row under the framed
+# composer ("← for agents · esc to interrupt · ? for shortcuts"). Anchored strictly to footer syntax on
+# the last 2 lines so thread titles or replies mentioning "esc to interrupt" never trigger it.
+name = "working-hint"
+state = "busy"
+pattern = '(?m)^[ \t]*(?:(?:←[ \t]+for[ \t]+agents|[^\n]*\b(?:for[ \t]+agents|to[ \t]+queue))[ \t]*·[ \t]+)?esc\s+(?:twice\s+)?to\s+inter(?:rupt|…)(?:[ \t]*·[^\n]*|[ \t]{2,}[^\n]*|[ \t]*)$'
+last_lines = 2
+
+[[rules]]
 # Codex's red "■" lines: the turn failed (interrupting one is not a failure). Only while nothing but the
 # composer and the status line follow it (blank lines between: the viewport is not full), so a failure
 # long scrolled up does not hold a session in error.

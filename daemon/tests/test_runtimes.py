@@ -690,3 +690,53 @@ def test_codex_prompt_detected_with_wrapped_footer_and_multiline_draft() -> None
     dialog_after_prompt = "› run pytest\n\n" + screens.CODEX_PERMISSIONS
     assert codex.box_at(dialog_after_prompt.rstrip().splitlines()) is None
     assert codex.classify(dialog_after_prompt).state == AgentState.NEEDS_PERMISSION
+
+
+def test_codex_0179_footer_working_hint_and_negative_guards() -> None:
+    codex = load_runtimes(None)["codex"]
+    rule = "─" * 60
+    for footer in (
+        "  ← for agents · esc to interrupt · ? for shortcuts            ⚠ 4 warnings · f2 to view",
+        "  esc to interrupt",
+        "  esc twice to interrupt",
+        "  tab to queue · esc to inter…",
+    ):
+        screen = (
+            "› discuss v5\n\n"
+            "• Streaming a long reply...\n\n"
+            f"{rule}\n"
+            "› Ask Codex to do anything\n"
+            f"{rule}\n"
+            "  GPT-6.3-Astra high · ~/projects/FlowJEPA · V5\n"
+            f"{footer}\n"
+        )
+        cls = codex.classify(screen)
+        assert (cls.state, cls.rule) == (AgentState.BUSY, "working-hint"), footer
+
+    # A thread title or reply mentioning "esc to interrupt" must stay IDLE.
+    title_mention = (
+        "› Fix esc to interrupt bug\n\n"
+        '• Fixed the rule matching "esc to interrupt" in replies.\n\n'
+        f"{rule}\n"
+        "› Ask Codex to do anything\n"
+        f"{rule}\n"
+        "  GPT-6.3-Astra high · ~/projects/muxtower · Fix esc to interrupt bug\n"
+        "  ← for agents · ? for shortcuts\n"
+    )
+    assert codex.classify(title_mention).state == AgentState.IDLE
+
+
+def test_antigravity_working_rule_matches_wrapped_narrow_footer() -> None:
+    agy = load_runtimes(None)["antigravity"]
+    rule = "─" * 40
+    wrapped = (
+        "> explain the architecture\n\n"
+        "  Streaming response...\n"
+        f"{rule}\n"
+        "> \n"
+        f"{rule}\n"
+        "esc to cancel\n"
+        "auto · Gemini Neon · high\n"
+    )
+    cls = agy.classify(wrapped)
+    assert (cls.state, cls.rule) == (AgentState.BUSY, "working")

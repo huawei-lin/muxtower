@@ -275,8 +275,8 @@ detail = ['(?m)^ *([^\n]+\?)\n[> ] 1\. ']
 [[rules]]
 name = "working"
 state = "busy"
-last_lines = 1
-pattern = '^ *(?:[Ee]sc to (?:cancel|interrupt)(?: |$)|Thinking(?:\.\.\.|…) \(Enter/Esc to cancel\)$)'
+last_lines = 3
+pattern = '(?m)^ *(?:[Ee]sc to (?:cancel|interrupt)(?: |$)|Thinking(?:\.\.\.|…) \(Enter/Esc to cancel\)$)'
 
 [[rules]]
 name = "ready"

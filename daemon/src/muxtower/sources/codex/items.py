@@ -63,6 +63,8 @@ class ThreadItems:
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
         self._pending_thinking: list[str] = []
+        self._deltas: dict[str, str] = {}  # item id → accumulated streaming reply text
+        self._reasoning_deltas: dict[str, str] = {}  # item id → accumulated streaming reasoning text
         self._prompts = Prompts()
 
     def _take_thinking(self) -> str | None:
@@ -102,6 +104,23 @@ class ThreadItems:
         newer = [self.items[s] for s in sorted(self.items) if s > seq]
         return newer[-limit:] if seq == 0 else newer[:limit]
 
+    def delta(self, item_id: str, text_delta: str, *, reasoning: bool = False) -> ConversationItem | None:
+        """Streaming text delta for an in-progress item; updates the same seq in place."""
+        if not item_id or not text_delta:
+            return None
+        if reasoning:
+            self._reasoning_deltas[item_id] = self._reasoning_deltas.get(item_id, "") + text_delta
+            return None
+        accumulated = self._deltas.get(item_id, "") + text_delta
+        self._deltas[item_id] = accumulated
+        cleaned = strip_internal_markup(accumulated).strip()
+        if not cleaned:
+            return None
+        seq = self._seq(item_id)
+        existing = self.items.get(seq)
+        thinking = (existing.thinking if existing else None) or self._take_thinking()
+        return self._put(ConversationItem(seq=seq, kind=ConversationItemKind.REPLY, text=cleaned, thinking=thinking))
+
     def item(self, item: dict[str, Any], completed: bool) -> ConversationItem | None:
         """An item started or completed; None when nothing shows yet (empty start, buffered reasoning)."""
         kind, key = item.get("type"), str(item.get("id") or "")
@@ -112,14 +131,23 @@ class ThreadItems:
             self._pending_thinking.clear()
             return self._put(self._prompts.item(self._seq(key), content))
         if kind == "reasoning":
-            if (text := _reasoning(item)) and (not self._pending_thinking or self._pending_thinking[-1] != text):
+            streamed = self._reasoning_deltas.pop(key, "").strip() if completed and key else ""
+            if (text := _reasoning(item) or streamed) and (
+                not self._pending_thinking or self._pending_thinking[-1] != text
+            ):
                 self._pending_thinking.append(text)
             return None
-        if kind == "agentMessage" and (text := strip_internal_markup(str(item.get("text") or "")).strip()):
-            seq = self._seq(key)
-            existing = self.items.get(seq)
-            thinking = (existing.thinking if existing else None) or self._take_thinking()
-            return self._put(ConversationItem(seq=seq, kind=ConversationItemKind.REPLY, text=text, thinking=thinking))
+        if kind == "agentMessage":
+            streamed = self._deltas.pop(key, "") if completed and key else self._deltas.get(key, "")
+            raw_text = str(item.get("text") or "") or streamed
+            if text := strip_internal_markup(raw_text).strip():
+                seq = self._seq(key)
+                existing = self.items.get(seq)
+                thinking = (existing.thinking if existing else None) or self._take_thinking()
+                return self._put(
+                    ConversationItem(seq=seq, kind=ConversationItemKind.REPLY, text=text, thinking=thinking)
+                )
+            return None
         tool = tool_of(item)
         if tool is None:
             return None
