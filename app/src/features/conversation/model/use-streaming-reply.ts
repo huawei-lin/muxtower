@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationItem } from '@/lib/api/types'
-import { inspectStreamingReply, isReplyAlreadyInItems } from './streaming-reply'
+import { formatTerminalProse, inspectStreamingReply, isReplyAlreadyInItems, stitchRawLines } from './streaming-reply'
 
 /** Minimum gap between visual updates while streaming rapidly, avoiding layout thrash on long replies. */
 const THROTTLE_MS = 150
@@ -9,6 +9,7 @@ const IDLE_HANDOFF_MS = 3000
 
 /**
  * Stabilizes live terminal-extracted streaming replies for `ConversationView`:
+ * - stitches scrolled-off prefix lines across alt-screen viewport scrolling so long replies grow monotonically,
  * - holds the last extracted text across transient mid-redraw frames where the composer momentarily vanishes,
  * - throttles rapid chunk updates so long Markdown replies do not flicker or thrash virtualized measurements,
  * - keeps the text visible briefly across the `busy -> idle` transition until the confirmed transcript reply lands.
@@ -28,14 +29,16 @@ export function useStreamingReply(
 
   const [shown, setShown] = useState<string | null>(null)
   const shownRef = useRef<string | null>(null)
+  const rawLinesRef = useRef<string[]>([])
   const lastUpdateRef = useRef(0)
   const throttleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const handoffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => {
-    const commit = (next: string | null) => {
+    const commit = (next: string | null, rawLines: string[] = []) => {
       clearTimeout(throttleTimer.current)
       throttleTimer.current = undefined
+      rawLinesRef.current = next ? rawLines : []
       if (shownRef.current === next) return
       shownRef.current = next
       lastUpdateRef.current = Date.now()
@@ -61,14 +64,22 @@ export function useStreamingReply(
         if (shownRef.current && isReplyAlreadyInItems(shownRef.current, items, outgoing)) commit(null)
         return
       }
-      const nextText = inspection.text
-      if (shownRef.current === nextText) return
+      const stitched = stitchRawLines(rawLinesRef.current, inspection.rawLines)
+      const nextText = stitched === inspection.rawLines ? inspection.text : formatTerminalProse(stitched)
+      if (!nextText || isReplyAlreadyInItems(nextText, items, outgoing)) {
+        commit(null)
+        return
+      }
+      if (shownRef.current === nextText) {
+        rawLinesRef.current = stitched
+        return
+      }
       const elapsed = Date.now() - lastUpdateRef.current
       if (shownRef.current === null || elapsed >= THROTTLE_MS) {
-        commit(nextText)
+        commit(nextText, stitched)
       } else {
         clearTimeout(throttleTimer.current)
-        throttleTimer.current = setTimeout(() => commit(nextText), THROTTLE_MS - elapsed)
+        throttleTimer.current = setTimeout(() => commit(nextText, stitched), THROTTLE_MS - elapsed)
       }
       return
     }

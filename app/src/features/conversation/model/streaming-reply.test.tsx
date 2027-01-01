@@ -2,7 +2,7 @@ import { act, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from '@/lib/api/types'
 import { ConversationView } from '../components/conversation-view'
-import { extractStreamingReply, inspectStreamingReply, stripAnsi } from './streaming-reply'
+import { extractStreamingReply, inspectStreamingReply, stitchRawLines, stripAnsi } from './streaming-reply'
 import { useStreamingReply } from './use-streaming-reply'
 
 const reply = (seq: number, text: string): ConversationItem => ({ seq, kind: 'reply', text })
@@ -32,7 +32,7 @@ describe('extractStreamingReply', () => {
     )
   })
 
-  it('extracts a Claude Code streaming reply above its spinner and framed composer', () => {
+  it('extracts a Claude Code streaming reply while stripping effort badges and wrapped 2-line tips', () => {
     const ansi = [
       '❯ 什么时候会有下一步结果',
       '',
@@ -40,9 +40,13 @@ describe('extractStreamingReply', () => {
       '',
       '● 开发题成绩预计今天 12:25–12:50 PM（PT）出来。',
       '',
-      '  三个种子都正常，速度稳定。',
+      '  三个种子都正常，速度稳',
+      '  定。',
       '',
       '✢ Pondering… (18s · ↓ 420 tokens)',
+      '  ⎿  Tip: Use /btw to ask a side question without',
+      '     interrupting Claude',
+      '                                    ◐ medium · /effort',
       '────────────────────────────────────────────────────────────',
       '❯ ',
       '────────────────────────────────────────────────────────────',
@@ -54,8 +58,42 @@ describe('extractStreamingReply', () => {
     )
   })
 
-  it('never leaks Claude Code titled composer border or Monitor/shell status chrome', () => {
-    const ansi = [
+  it('never leaks startup banners, MCP startup notices, titled dividers, or Monitor chrome', () => {
+    const agyBanner = [
+      '    ▄▀▀▄        Antigravity CLI 1.6.4',
+      '   ▀▀▀▀▀▀       ~/projects/muxtower_dev',
+      ' ▄▀▀    ▀▀▄',
+      '────────────────────────────────────────────────────────',
+      '> hello',
+      '────────────────────────────────────────────────────────',
+    ].join('\n')
+    expect(extractStreamingReply(agyBanner, [])).toBeNull()
+
+    const claudeBanner = [
+      ' ▐▛███▛█   Claude Code v2.1.356',
+      '▝▜██████▀  Opus 5.6 · Claude Pro',
+      ' ▝▝   ▝▝   ~/projects/muxtower_dev',
+      '',
+      "  ✉ You've got mail · a letter from the Claude Code team",
+      '                                    ◐ medium · /effort',
+      '────────────────────────────────────────────────────────',
+      '❯ ',
+      '────────────────────────────────────────────────────────',
+    ].join('\n')
+    expect(extractStreamingReply(claudeBanner, [])).toBeNull()
+
+    const codexBanner = [
+      '  >_ OpenAI Codex (v0.179.0)',
+      '     ~/projects/muxtower_dev',
+      '› hello',
+      '• Starting MCP servers (2/3): codex_apps (0s • esc to i…',
+      '────────────────────────────────────────────────────────',
+      '› Ask Codex to do anything',
+      '────────────────────────────────────────────────────────',
+    ].join('\n')
+    expect(extractStreamingReply(codexBanner, [])).toBeNull()
+
+    const claudeTitledRule = [
       '  FourRoom 种子 44 的预热对照也正常，预计下午 1 点左右训完。',
       '',
       '✻ Churned for 9s · done 11:01 AM',
@@ -71,8 +109,76 @@ describe('extractStreamingReply', () => {
       '──────────────────────────────────────────────────────────────────────────────────────────',
       '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt',
     ].join('\n')
+    expect(extractStreamingReply(claudeTitledRule, [reply(1, 'FourRoom 种子 44 的预热对照也正常，预计下午 1 点左右训完。')])).toBeNull()
+  })
 
-    expect(extractStreamingReply(ansi, [reply(1, 'FourRoom 种子 44 的预热对照也正常，预计下午 1 点左右训完。')])).toBeNull()
+  it('returns null when Codex is running indented collapsed tools after earlier commentary', () => {
+    const codexMidTool = [
+      '• 第一次训练在编译 ViT 时遇到了兼容问题。',
+      '    ▸ Ran 9 commands',
+      '',
+      '• 三个种子的无辅助基线都已跑完，短程对照正在训练。',
+      '    ▸ 5 tool calls · Ran ssh -o BatchMode=yes launchpad',
+      '',
+      '• Working (8m 18s • esc to interrupt)',
+      '  └ Tip: Use /keymap to configure keyboard shortcuts.',
+      '──────────────────────────────────────────────────────────',
+      '› Ask Codex to do anything',
+      '──────────────────────────────────────────────────────────',
+    ].join('\n')
+
+    expect(extractStreamingReply(codexMidTool, [])).toBeNull()
+  })
+
+  it('keeps Codex sticky row-0 prompt replies intact without dropping when row 1 is non-blank', () => {
+    const stickyFrame = [
+      '› 请直接用中文输出：1）一个二级标题；2）一个3行2列的Ma…',
+      '   阶段      核心任务',
+      '  ━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+      '   发布前    复现问题，验证修复，完成全量回归',
+      '  ────────  ──────────────────────────────────',
+      '   发布后    核对各机版本，检查服务与节点心跳',
+      '',
+      '  1. 先记录触发问题的环境和步骤。',
+      '────────────────────────────────────────────────────────',
+      '› Ask Codex to do anything',
+      '────────────────────────────────────────────────────────',
+    ].join('\n')
+
+    const extracted = extractStreamingReply(stickyFrame, [])
+    expect(extracted).toContain('```text')
+    expect(extracted).toContain('发布后    核对各机版本，检查服务与节点心跳')
+    expect(extracted).toContain('1. 先记录触发问题的环境和步骤。')
+  })
+
+  it('unwraps narrow-pane Antigravity CJK wraps and bare bullets into clean Markdown', () => {
+    const ansi = [
+      '────────────────────────────────────────────────────────────',
+      '> 总结一下刚才的修复',
+      '',
+      '○ Thought for 12s (checking files...)',
+      '● Ran 2 commands (git diff)',
+      '',
+      '  本次修复包含两部分：',
+      '  •',
+      '  采用渐进式灰度发布策略，降低新版本上线带来的影响面',
+      '  。',
+      '  • 定期开展阶段复盘会议，持续优化团队研发流程与交付节',
+      '  奏。',
+      '⠋ Generating...',
+      '────────────────────────────────────────────────────────────',
+      '> ',
+      '────────────────────────────────────────────────────────────',
+      'esc to cancel                               auto · Gemini Neon · high',
+    ].join('\n')
+
+    expect(extractStreamingReply(ansi, [prompt(1, '总结一下刚才的修复')])).toBe(
+      [
+        '本次修复包含两部分：',
+        '- 采用渐进式灰度发布策略，降低新版本上线带来的影响面。',
+        '- 定期开展阶段复盘会议，持续优化团队研发流程与交付节奏。',
+      ].join('\n'),
+    )
   })
 
   it('keeps long replies containing Markdown rules, Unicode tables, and multiple bullets intact', () => {
@@ -100,51 +206,6 @@ describe('extractStreamingReply', () => {
     expect(extracted).toContain('第一部分：核心指标对比')
     expect(extracted).toContain('└──────────┴──────┘')
     expect(extracted).toContain('第二部分：后续计划继续流式输出中')
-  })
-
-  it('extracts an Antigravity streaming reply below thought/tool lines', () => {
-    const ansi = [
-      '────────────────────────────────────────────────────────────',
-      '> 总结一下刚才的修复',
-      '',
-      '○ Thought for 12s (checking files...)',
-      '● Ran 2 commands (git diff)',
-      '',
-      '  本次修复包含两部分：',
-      '  - 修复了流式输出期间提前显示 idle 的问题',
-      '  - 在 Conversation View 中增加了实时流式预览',
-      '⠋ Generating...',
-      '────────────────────────────────────────────────────────────',
-      '> ',
-      '────────────────────────────────────────────────────────────',
-      'esc to cancel                               auto · Gemini Neon · high',
-    ].join('\n')
-
-    expect(extractStreamingReply(ansi, [prompt(1, '总结一下刚才的修复')])).toBe(
-      '本次修复包含两部分：\n- 修复了流式输出期间提前显示 idle 的问题\n- 在 Conversation View 中增加了实时流式预览',
-    )
-  })
-
-  it('extracts a very long streaming reply whose opening bullet scrolled past the top', () => {
-    const ansi = [
-      '  第三段继续流式输出中……',
-      '',
-      '  ┌────┬────┐',
-      '  │ A  │ B  │',
-      '  └────┴────┘',
-      '',
-      '  这里还有一个结论正在生成。',
-      '',
-      '• Working (42s • esc to interrupt)',
-      '────────────────────────────────────────────────────────────',
-      '› Ask Codex to do anything',
-      '────────────────────────────────────────────────────────────',
-    ].join('\n')
-
-    const extracted = extractStreamingReply(ansi, [reply(1, '上一轮已经完成的旧回复')])
-    expect(extracted).toContain('第三段继续流式输出中……')
-    expect(extracted).toContain('└────┴────┘')
-    expect(extracted).toContain('这里还有一个结论正在生成。')
   })
 
   it('returns null while running a tool, thinking, or showing a dialog', () => {
@@ -199,18 +260,41 @@ describe('extractStreamingReply', () => {
     expect(inspectStreamingReply(midRedraw, [])).toEqual({ kind: 'composer_missing' })
   })
 
-  it('suppresses duplicates once the reply is already confirmed in items (even with Markdown formatting)', () => {
-    const ansi = [
-      '› title?',
+  it('deduplicates wrapped CJK, Markdown links, and bullet formatting against confirmed transcript replies', () => {
+    const wrappedChinese = [
+      '› 免费版限制？',
       '',
-      '• 广义上可以，但严格来说更适合 Unseen Objects。',
+      '  Pine 免费版主要是给你体验和轻度使用的，核心限制有 4',
+      '  点：',
+      '  • 基础免费额度：注册通常送 200',
+      '  credits，每天登录自动送 50 credits。',
+      '',
+      '────────────────────',
+      '> ',
+      '────────────────────',
+    ].join('\n')
+    const confirmedChinese = reply(
+      10,
+      'Pine 免费版主要是给你体验和轻度使用的，核心限制有 4 点：\n\n* **基础免费额度**：注册通常送 **200 credits**，每天登录自动送 50 credits。',
+    )
+    expect(extractStreamingReply(wrappedChinese, [confirmedChinese])).toBeNull()
+
+    const withLink = [
+      '› 预览？',
+      '',
+      '• 已重新渲染完成。',
+      '',
+      '  论文首页预览 · 高清矢量 PDF',
       '',
       '────────────────────',
       '› Ask Codex to do anything',
       '────────────────────',
     ].join('\n')
-
-    expect(extractStreamingReply(ansi, [reply(10, '**广义上可以**，但严格来说更适合 `Unseen Objects`。')])).toBeNull()
+    const confirmedLink = reply(
+      11,
+      '已重新渲染完成。\n\n[论文首页预览](https://example.com/a.png) · [高清矢量 PDF](https://example.com/a.pdf)',
+    )
+    expect(extractStreamingReply(withLink, [confirmedLink])).toBeNull()
   })
 
   it('never echoes an unconfirmed multi-paragraph outgoing prompt as a streaming reply', () => {
@@ -227,6 +311,19 @@ describe('extractStreamingReply', () => {
     expect(extractStreamingReply(ansi, [], ['First paragraph of prompt\n\nSecond paragraph of prompt'])).toBeNull()
   })
 
+  it('stitches scrolled-off alt-screen prefix lines monotonically', () => {
+    const prev = ['标题行：完整总结', '', '- 第一条完整内容', '- 第二条完整内容', '- 第三条正在输']
+    const curr = ['- 第一条完整内容', '- 第二条完整内容', '- 第三条正在输出中', '- 第四条新增内容']
+    expect(stitchRawLines(prev, curr)).toEqual([
+      '标题行：完整总结',
+      '',
+      '- 第一条完整内容',
+      '- 第二条完整内容',
+      '- 第三条正在输出中',
+      '- 第四条新增内容',
+    ])
+  })
+
   it('stripAnsi removes CSI and OSC escape sequences cleanly', () => {
     expect(stripAnsi('\x1b]0;title\x07\x1b[38;5;39mhello\x1b[0m\r\n')).toBe('hello\n')
   })
@@ -237,11 +334,30 @@ describe('useStreamingReply stability', () => {
     vi.useRealTimers()
   })
 
-  it('holds streaming text across transient composer-missing redraws and busy-to-idle handoff until confirmed', () => {
+  it('stitches alt-screen scrolled replies monotonically and hands off cleanly to confirmed transcript items', () => {
     vi.useFakeTimers()
-    const frame1 = ['› hi', '', '• Streaming paragraph one', '────────────────────', '› ', '────────────────────'].join('\n')
-    const midRedraw = ['  Streaming paragraph one', '  redrawing composer...'].join('\n')
-    const items0 = [prompt(1, 'hi')]
+    const frame1 = [
+      '❯ 总结一下',
+      '● 第一段标题',
+      '',
+      '  - 第一条要点内容',
+      '  - 第二条要点内容',
+      '                                    ◐ medium · /effort',
+      '────────────────────',
+      '❯ ',
+      '────────────────────',
+    ].join('\n')
+    const frame2 = [
+      '  - 第一条要点内容',
+      '  - 第二条要点内容',
+      '  - 第三条新增内容',
+      '                                    ◐ medium · /effort',
+      '────────────────────',
+      '❯ ',
+      '────────────────────',
+    ].join('\n')
+    const midRedraw = ['  - 第二条要点内容', '  redrawing...'].join('\n')
+    const items0 = [prompt(1, '总结一下')]
     const outgoing: string[] = []
 
     const { result, rerender } = renderHook(
@@ -249,18 +365,32 @@ describe('useStreamingReply stability', () => {
         useStreamingReply(busy, false, ansi, items, outgoing, false),
       { initialProps: { busy: true, ansi: frame1, items: items0 } },
     )
-    expect(result.current).toBe('Streaming paragraph one')
+    expect(result.current).toContain('第一段标题')
+    expect(result.current).toContain('第二条要点内容')
+
+    // Alt-screen scrolls `第一段标题` off row 0 -> stitched output keeps the title AND adds item 3.
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    rerender({ busy: true, ansi: frame2, items: items0 })
+    expect(result.current).toContain('第一段标题')
+    expect(result.current).toContain('第三条新增内容')
 
     // Transient mid-redraw frame without composer must not flash to null.
     rerender({ busy: true, ansi: midRedraw, items: items0 })
-    expect(result.current).toBe('Streaming paragraph one')
+    expect(result.current).toContain('第一段标题')
+    expect(result.current).toContain('第三条新增内容')
 
-    // Transition to idle before transcript arrives holds text seamlessly until confirmed in items.
-    rerender({ busy: false, ansi: frame1, items: items0 })
-    expect(result.current).toBe('Streaming paragraph one')
+    // Transition to idle holds stitched reply seamlessly until transcript confirms it.
+    rerender({ busy: false, ansi: frame2, items: items0 })
+    expect(result.current).toContain('第一段标题')
 
-    // Once the transcript item arrives, streaming reply clears immediately with zero overlap.
-    rerender({ busy: false, ansi: frame1, items: [...items0, reply(2, 'Streaming paragraph one')] })
+    // Once confirmed in items, clears immediately.
+    rerender({
+      busy: false,
+      ansi: frame2,
+      items: [...items0, reply(2, '第一段标题\n\n- 第一条要点内容\n- 第二条要点内容\n- 第三条新增内容')],
+    })
     expect(result.current).toBeNull()
   })
 
