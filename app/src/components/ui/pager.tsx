@@ -1,9 +1,11 @@
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { axisOf, holdScroll, LAND_EASE, landing, landMs, onTouchOver, sideways, Speed, type Pull } from './gesture'
+import { isIosDevice } from '@/lib/external-links'
+import { axisOf, EDGE_PX, holdScroll, LAND_EASE, landing, landMs, onTouchOver, sideways, Speed, type Pull } from './gesture'
 
 const RESIST = 0.3 // past the last page a swipe moves the pages this much per pixel
 const WHEEL_PX = 60 // a trackpad's sideways scroll this far turns the page
+const INTERACTIVE_EDGE_TARGET = 'a, button, input, textarea, select, summary, [role="button"], [role="link"]'
 
 type Gesture = {
   x: number
@@ -85,11 +87,21 @@ export function Pager({
   const gesture = useRef<Gesture | null>(null)
   useEffect(() => {
     const el = root.current!
+    const ios = isIosDevice()
     const down = (e: TouchEvent) => {
       const t = e.touches[0]
       if (e.touches.length > 1 && gesture.current?.pull) return // another finger: the pull goes on to its end
       gesture.current = null
       if (e.touches.length !== 1 || !t) return
+      if (ios && t.clientX < EDGE_PX) {
+        const canSwipeRight = state.current.shown > 0 || Boolean(pull.current)
+        const interactive = e.target instanceof Element && Boolean(e.target.closest(INTERACTIVE_EDGE_TARGET))
+        if (!canSwipeRight || interactive || sideways(e.target, el, 1) || !e.cancelable) return
+        // On iOS Safari / standalone PWA, preventDefault() on a non-passive touchstart near the left
+        // edge suppresses the native edge-swipe back transition so the webview does not slide right
+        // while the drawer (or previous page) is simultaneously pulled in.
+        e.preventDefault()
+      }
       gesture.current = { x: t.clientX, y: t.clientY, from: 0, at: 0, speed: new Speed() }
       gesture.current.speed.add(t.clientX) // from the first touch: a short flick has few moves
       onTouchOver(e.target, up)
@@ -138,7 +150,7 @@ export function Pager({
       const pages = Math.min(1, Math.round(Math.abs(to) / Math.max(1, el.clientWidth)))
       turn.current(state.current.shown - Math.sign(to) * pages, g.at, speed)
     }
-    el.addEventListener('touchstart', down, { passive: true })
+    el.addEventListener('touchstart', down, { passive: !ios })
     el.addEventListener('touchmove', move, { passive: true })
     el.addEventListener('touchend', up)
     el.addEventListener('touchcancel', up)

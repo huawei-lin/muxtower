@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Drawer, DrawerContent } from './drawer'
-import type { Pull } from './gesture'
+import { EDGE_PX, type Pull } from './gesture'
 import { Pager } from './pager'
 
 // A swipe right in a session pulls the list's drawer in, over a scrim that darkens the page with it. However the
@@ -186,4 +186,103 @@ it('on iOS, DrawerContent mounts on first reveal instead of staying hidden insid
   } finally {
     if (origUA) Object.defineProperty(navigator, 'userAgent', origUA)
   }
+})
+
+function withIosUserAgent(fn: () => void) {
+  const origUA = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+  Object.defineProperty(navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+    configurable: true,
+  })
+  try {
+    fn()
+  } finally {
+    if (origUA) Object.defineProperty(navigator, 'userAgent', origUA)
+  }
+}
+
+it('on iOS, a left-edge swipe on Pager calls preventDefault on touchstart to suppress native back-swipe and pulls the drawer cleanly', () => {
+  withIosUserAgent(() => {
+    render(<Phone />)
+    const msg = screen.getByText('a message')
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start, 'touches', { value: [at(6)] })
+    msg.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(true)
+    for (const x of [30, 140, 260]) fireEvent.touchMove(msg, { touches: [at(x)] })
+    expect(Number(scrim().style.opacity)).toBeGreaterThan(0.5)
+    fireEvent.touchEnd(msg, { changedTouches: [at(260)] })
+    atRest(true)
+  })
+})
+
+it('on iOS, touches away from the left edge do not preventDefault on touchstart and still pull the drawer', () => {
+  withIosUserAgent(() => {
+    render(<Phone />)
+    const msg = screen.getByText('a message')
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start, 'touches', { value: [at(EDGE_PX + 12)] })
+    msg.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(false)
+    for (const x of [EDGE_PX + 32, EDGE_PX + 140, EDGE_PX + 240]) fireEvent.touchMove(msg, { touches: [at(x)] })
+    fireEvent.touchEnd(msg, { changedTouches: [at(EDGE_PX + 240)] })
+    atRest(true)
+  })
+})
+
+it('on iOS, a left-edge touch on an interactive control neither blocks click nor double-slides the drawer', () => {
+  withIosUserAgent(() => {
+    const pull = { move: vi.fn(), end: vi.fn() }
+    render(
+      <Pager index={0} pastStart={pull} label="Views">
+        <a href="https://example.com">edge link</a>
+      </Pager>,
+    )
+    const link = screen.getByText('edge link')
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start, 'touches', { value: [at(12)] })
+    link.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(false)
+    for (const x of [40, 140, 240]) fireEvent.touchMove(link, { touches: [at(x)] })
+    fireEvent.touchEnd(link, { changedTouches: [at(240)] })
+    expect(pull.move).not.toHaveBeenCalled()
+    expect(pull.end).not.toHaveBeenCalled()
+  })
+})
+
+it('on iOS, a left-edge swipe on page 1 suppresses native back-swipe and turns back to page 0', () => {
+  withIosUserAgent(() => {
+    const onIndexChange = vi.fn()
+    render(
+      <Pager index={1} onIndexChange={onIndexChange} label="Views">
+        <p>Conversation</p>
+        <p>Terminal</p>
+      </Pager>,
+    )
+    const pager = screen.getByRole('region', { name: 'Views' })
+    Object.defineProperty(pager, 'clientWidth', { value: 360 })
+    const term = screen.getByText('Terminal')
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start, 'touches', { value: [at(8)] })
+    term.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(true)
+    for (const x of [30, 150, 260]) fireEvent.touchMove(term, { touches: [at(x)] })
+    fireEvent.touchEnd(term, { changedTouches: [at(260)] })
+    expect(onIndexChange).toHaveBeenCalledWith(0)
+  })
+})
+
+it('on iOS, a left-edge touch when Pager has nowhere to swipe right yields to the system without preventDefault', () => {
+  withIosUserAgent(() => {
+    render(
+      <Pager index={0} label="Views">
+        <p>Only page</p>
+      </Pager>,
+    )
+    const page = screen.getByText('Only page')
+    const start = new Event('touchstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(start, 'touches', { value: [at(8)] })
+    page.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(false)
+  })
 })

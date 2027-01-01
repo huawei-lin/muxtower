@@ -4,6 +4,8 @@
  *  (`landing`). */
 
 export const START_PX = 10 // how far a finger moves before the gesture counts as a swipe or a scroll
+/** Touches starting this close to the screen's left edge fall in the system's edge-swipe back zone (iOS / Android). */
+export const EDGE_PX = 28
 const SIDEWAYS = 1.2 // a swipe may rise this much per pixel across (about 50°) and still be sideways
 const PROJECT_MS = 200 // a released swipe lands where its speed would carry it in this long
 const FLICK = 0.4 // px/ms: let go this fast, a swipe goes on its way, short as it may be

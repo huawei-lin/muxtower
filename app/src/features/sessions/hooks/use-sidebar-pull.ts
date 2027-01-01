@@ -1,9 +1,8 @@
 import { useEffect, type RefObject } from 'react'
-import { axisOf, holdScroll, onTouchOver, sideways, Speed } from '@/components/ui/gesture'
+import { axisOf, EDGE_PX, holdScroll, onTouchOver, sideways, Speed } from '@/components/ui/gesture'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 
-/** Touches starting this close to the screen's left edge are the system's (Android's and iOS's back). */
-export const EDGE_PX = 24
+export { EDGE_PX }
 
 /** Whether a swipe right that began here may pull the sidebar open: not at the screen's edge, not on
  *  what moves sideways itself (the chip rows, `data-own-swipe`; anything that scrolls sideways and can
