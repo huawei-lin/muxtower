@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { useExternalLinkProps } from '@/lib/external-links'
 import { Input } from '@/components/ui/input'
 import { useDaemonMe } from '../api/use-daemon-me'
 import type { Daemon } from '@/lib/daemons/types'
@@ -78,6 +79,8 @@ export function ClaudeLoginDialog({ daemon, onClose }: { daemon: Daemon; onClose
     </Link>
   ) : null
 
+  const loginLink = useExternalLinkProps(login?.url ?? undefined, '_blank')
+
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && close()}>
       <DialogContent
@@ -111,7 +114,7 @@ export function ClaudeLoginDialog({ daemon, onClose }: { daemon: Daemon; onClose
           >
             {login.url ? (
               <Button asChild variant="outline">
-                <a href={login.url} target="_blank" rel="noreferrer">
+                <a href={loginLink.href} target={loginLink.target} rel="noreferrer">
                   1. Open the sign-in page <ExternalLink />
                 </a>
               </Button>

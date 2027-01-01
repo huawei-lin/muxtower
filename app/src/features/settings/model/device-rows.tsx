@@ -16,6 +16,7 @@ import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
 import { liveDetails, setLiveDetails } from '@/features/voice/live/feedback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
+import { EXTERNAL_BROWSERS, useExternalLinkPrefs, type ExternalBrowser } from '@/lib/external-links'
 import { useShallow } from 'zustand/react/shallow'
 import { useState } from 'react'
 import type { DeviceRowSpec } from './page-model'
@@ -132,6 +133,12 @@ const RELOAD: DeviceRowSpec = {
   group: 'device.app',
   label: 'Reload app',
   help: 'Fetches the app again; you stay paired',
+}
+const EXTERNAL_BROWSER: DeviceRowSpec = {
+  key: 'device.external_browser',
+  group: 'device.app',
+  label: 'Open external links in',
+  help: 'On iPhone and iPad Home Screen apps, open web links in this browser instead of the in-app overlay.',
 }
 const DETAILS: DeviceRowSpec = {
   key: 'device.live_details',
@@ -271,6 +278,29 @@ export const DEVICE_ROWS: DeviceRow[] = [
           >
             {busy ? 'Reloading…' : 'Reload'}
           </Button>
+        </SettingRow>
+      )
+    },
+  },
+  {
+    ...EXTERNAL_BROWSER,
+    Row: ({ scope }) => {
+      const browser = useExternalLinkPrefs((s) => s.browser)
+      const setBrowser = useExternalLinkPrefs((s) => s.setBrowser)
+      return (
+        <SettingRow id={EXTERNAL_BROWSER.key} label={EXTERNAL_BROWSER.label} help={EXTERNAL_BROWSER.help} scope={scope}>
+          <Select
+            aria-label={EXTERNAL_BROWSER.label}
+            value={browser}
+            onChange={(e) => setBrowser(e.target.value as ExternalBrowser)}
+            className="w-48"
+          >
+            {EXTERNAL_BROWSERS.map((b) => (
+              <option key={b.value} value={b.value}>
+                {b.label}
+              </option>
+            ))}
+          </Select>
         </SettingRow>
       )
     },

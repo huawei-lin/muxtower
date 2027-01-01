@@ -1,5 +1,6 @@
 import { createContext, useContext, type ComponentProps } from 'react'
 import { cn } from '@/lib/cn'
+import { useExternalLinkProps } from '@/lib/external-links'
 import { focusRing } from './styles'
 
 /** Parsed local file or intra-document link target (`file:///...#L5-L42`, `doc.md:5-42`, `#3.2`, etc.). */
@@ -168,6 +169,8 @@ export function MarkdownLink({ node: _node, href, className, children, ...props 
   const onOpenFile = useContext(MarkdownLinkContext)
   const raw = typeof href === 'string' ? href : ''
   const local = raw ? parseLocalLink(raw) : null
+  const internal = raw.startsWith('#')
+  const external = useExternalLinkProps(local === null && !internal ? raw : undefined, internal ? undefined : '_blank')
 
   if (local !== null) {
     const label = local.line ? `${local.path}:${local.line}${local.endLine ? `-${local.endLine}` : ''}` : local.path
@@ -190,12 +193,11 @@ export function MarkdownLink({ node: _node, href, className, children, ...props 
     )
   }
 
-  const internal = raw.startsWith('#')
   return (
     <a
       {...props}
-      href={href}
-      target={internal ? undefined : '_blank'}
+      href={internal ? href : (external.href ?? href)}
+      target={internal ? undefined : external.target}
       rel={internal ? undefined : 'noreferrer noopener'}
       onClick={(e) => {
         props.onClick?.(e)
