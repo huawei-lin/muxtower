@@ -1,7 +1,7 @@
 // Multi-tab session bar on desktop/tablet: replace on click, open in new tab via Ctrl/Meta+click,
 // middle-click or row menu, drag-to-reorder, persistence across reloads, browser setting toggle, and hidden on phones.
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Open sessions' })
 const tabIds = (page: Page) =>
@@ -12,10 +12,9 @@ const tabIds = (page: Page) =>
 test('desktop: single click replaces active tab; Ctrl+click, middle-click and menu open new tabs; persists, reorders, closes and toggles off', async ({
   browser,
 }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-  const page = await ctx.newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
+  const ctx = page.context()
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
   // Only one session is open: tab bar stays hidden until 2+ tabs exist.
   await expect(tabBar(page)).toHaveCount(0)
 
@@ -131,19 +130,17 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
 })
 
 test('phone: hides the session tab bar', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
-  const page = await ctx.newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 390, height: 844 }, hasTouch: true })
+  const ctx = page.context()
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
   await expect(tabBar(page)).toHaveCount(0)
   await ctx.close()
 })
 
 test('desktop: many open tabs shrink to fit the bar instead of overflowing horizontally', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-  const page = await ctx.newPage()
-  await page.goto(`${DEMO}#/d/demo/s/web-app`)
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible({ timeout: 20_000 })
+  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
+  const ctx = page.context()
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
 
   // Open 8 tabs via Ctrl+click across the session list (enough that fixed-width 208px tabs would overflow by >600px).
   const rows = page.locator('[data-component="session list"] [data-row-link]')
@@ -200,9 +197,8 @@ for (const [label, itemCount] of [
   test(`desktop: switching tabs preserves exact pixel scroll position in a ${label} conversation and follows the end when left at the bottom`, async ({
     browser,
   }) => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-    const page = await ctx.newPage()
-    await page.goto(`${DEMO}?long=${itemCount}#/d/demo/s/plan-launch`)
+    const page = await openDemo(browser, `?long=${itemCount}#/d/demo/s/plan-launch`, { viewport: { width: 1280, height: 900 } })
+    const ctx = page.context()
     const log = page.getByRole('log', { name: 'Conversation' })
     await expect(log.locator(`[data-seq="${itemCount}"]`)).toBeVisible({ timeout: 30_000 })
 

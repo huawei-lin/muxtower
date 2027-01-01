@@ -52,6 +52,7 @@ export default defineConfig({
     { name: 'app', testIgnore: /switch-speed|long-session/ },
     // Its own output folder: its run (after the app's) cleans only that, so the app run's traces stay.
     { name: 'speed', testMatch: /switch-speed/, workers: 1, outputDir: 'test-results/speed', use: { trace: 'off' } },
+    { name: 'webkit', testIgnore: /switch-speed|long-session/, outputDir: 'test-results/webkit', use: { browserName: 'webkit' } },
     ...(process.env.MUXTOWER_LONG_SESSION ? [{ name: 'long', testMatch: /long-session/, outputDir: 'test-results/long' }] : []),
   ],
   webServer: [

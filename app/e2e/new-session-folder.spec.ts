@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { DEMO } from './demo'
+import { openDemo } from './demo'
 
 test('selecting a project in the sidebar prefills the list header New session dialog and resets form between launches', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${DEMO}#/`)
+  await openDemo(page, '#/')
   await page.getByRole('navigation', { name: 'Sessions' }).locator('a[href*="project=acme%2Fweb-app"]').click()
   const headerAdd = page.locator('[data-component="session list"] header').getByRole('button', { name: 'New session in acme/web-app' })
   await headerAdd.click()
