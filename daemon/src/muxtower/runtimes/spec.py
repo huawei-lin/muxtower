@@ -477,6 +477,9 @@ class StopConfig(BaseModel):
     escalate: StrictBool = False
 
 
+PermissionNotify = Literal["always", "defer", "skip"]
+
+
 class PermissionMode(BaseModel):
     """A way to start the agent with more or less asked of the owner: what it adds to the command line."""
 
@@ -486,6 +489,11 @@ class PermissionMode(BaseModel):
     dangerous: bool = False  # nothing asked, or nothing sandboxed: warned about, never an agent's to pick
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
     menu_order: int | None = Field(default=None, ge=0)  # presentation only, never used for permission checks
+    # How push notifications handle mid-turn `needs_permission` in this mode:
+    # - "always": notify after the normal short debounce
+    # - "defer": agent auto-approves most calls (e.g. guardian/auto); notify only if it stays waiting or shows a dialog
+    # - "skip": mode bypasses/skips permissions; never push mid-turn `needs_permission` alerts
+    permission_notify: PermissionNotify = "always"
 
     def info(self) -> ModeInfo:
         return ModeInfo(id=self.id, label=self.label, dangerous=self.dangerous, menu_order=self.menu_order)

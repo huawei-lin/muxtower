@@ -280,12 +280,14 @@ id = "approve-for-me"
 label = "Approve for me"
 menu_order = 2
 args = ["--approve-for-me"]
+permission_notify = "defer"
 
 [[permission_modes]]
 id = "full-auto"
 label = "Custom (sandboxed, never ask)"
 menu_order = 0
 args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
+permission_notify = "skip"
 
 [[permission_modes]]
 id = "full-access"
@@ -293,6 +295,7 @@ label = "Full Access"
 menu_order = 3
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
+permission_notify = "skip"
 
 [[effort_levels]]
 id = "low"

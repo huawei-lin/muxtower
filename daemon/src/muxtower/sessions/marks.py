@@ -116,6 +116,8 @@ class SessionMarks:
         self.repo = repo
         self._lock = threading.Lock()
         self._records = repo.load()
+        # In-memory timestamps of explicit owner reads (`seen()`), distinct from `auto_read` turn-end writes.
+        self._viewed: dict[str, datetime] = {}
 
     def _change(self, session_id: str, **changes: object) -> None:
         # Only the changed columns are written: writes of other marks, built from this copy a moment before
@@ -133,7 +135,10 @@ class SessionMarks:
         self._change(session_id, finished_at=at or datetime.now(UTC))
 
     def seen(self, session_id: str, at: datetime | None = None) -> None:
-        self._change(session_id, seen_at=at or datetime.now(UTC), marked_unread=False)
+        now = at or datetime.now(UTC)
+        with self._lock:
+            self._viewed[session_id] = now
+        self._change(session_id, seen_at=now, marked_unread=False)
 
     def mark_unread(self, session_id: str) -> None:
         self._change(session_id, marked_unread=True)
@@ -215,3 +220,9 @@ class SessionMarks:
         """Someone is looking at it (clients say so every few seconds while it is open)."""
         seen = self.get(session_id).seen_at
         return seen is not None and datetime.now(UTC) - seen < timedelta(seconds=seconds)
+
+    def viewed_within(self, session_id: str, seconds: float) -> bool:
+        """The owner actively viewed this session recently (excludes automatic `auto_read` turn-end marks)."""
+        with self._lock:
+            viewed = self._viewed.get(session_id)
+        return viewed is not None and datetime.now(UTC) - viewed < timedelta(seconds=seconds)

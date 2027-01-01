@@ -315,12 +315,14 @@ args = ["--mode", "accept-edits"]
 id = "auto"
 label = "Auto"
 args = ["--mode", "auto"]
+permission_notify = "defer"
 
 [[permission_modes]]
 id = "bypass"
 label = "Bypass permissions"
 args = ["--dangerously-skip-permissions"]
 dangerous = true
+permission_notify = "skip"
 
 [[effort_levels]]
 id = "none"

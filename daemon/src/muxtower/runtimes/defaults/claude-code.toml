@@ -509,6 +509,7 @@ args = ["--permission-mode", "plan"]
 id = "dontAsk"
 label = "Don't Ask"
 args = ["--permission-mode", "dontAsk"]
+permission_notify = "skip"
 
 [[permission_modes]]
 id = "default"
@@ -525,12 +526,14 @@ args = ["--permission-mode", "acceptEdits"]
 id = "auto"
 label = "Auto"
 args = ["--permission-mode", "auto"]
+permission_notify = "defer"
 
 [[permission_modes]]
 id = "bypassPermissions"
 label = "Bypass permissions"
 args = ["--permission-mode", "bypassPermissions"]
 dangerous = true
+permission_notify = "skip"
 
 [[models]]
 id = "opus"

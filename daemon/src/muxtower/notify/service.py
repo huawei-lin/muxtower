@@ -13,13 +13,17 @@ from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subsc
 from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.spec import PermissionNotify
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.models import NotifyLevel, Session, SessionRole
+from muxtower.sessions.models import NotifyLevel, Session, SessionRole, StateSource
 
 logger = logging.getLogger("muxtower.push")
 
 
 WATCHING_SECONDS = 45  # a client looked at the session this recently: someone is watching it
+PERMISSION_DEBOUNCE_SECONDS = 2.0  # brief settle so transient permission flickers never push
+AUTO_MODE_GRACE_SECONDS = 8.0  # defer-mode (e.g. approve-for-me / auto): wait for agent's own guardian
+AUTO_APPROVE_GRACE_SECONDS = 12.0  # per-session auto_approve: wait for AutoApprover; fallback only if stuck
 APPLE_PUSH = "push.apple.com"  # iOS and iPadOS: a push that shows nothing loses the subscription
 CLEAR_SECONDS = 30.0  # how often settled notifications are taken away, all of a device's at once
 NOTIFIED_KEPT = 64  # sessions remembered as notified about, for telling devices when they are settled
@@ -72,6 +76,7 @@ class PushService:
     def __init__(
         self, repo: SubscriptionRepository, sender: PushSender, sessions: SessionDirectory, daemon_name: str,
         paired: Callable[[str], bool], store: ShownStore | None = None,
+        permission_notify: Callable[[str, str | None], PermissionNotify] | None = None,
     ) -> None:  # fmt: skip
         self.repo = repo
         self.sender = sender
@@ -79,6 +84,12 @@ class PushService:
         self.fresh_failed: Callable[[str, str], None] = lambda _sid, _why: None
         self.daemon_name = daemon_name
         self.paired = paired  # whether a device is still paired: a revoked one's subscriptions stop
+        self._permission_notify: Callable[[str, str | None], PermissionNotify] = permission_notify or (
+            lambda _runtime, _mode: "always"
+        )
+        self.permission_debounce = PERMISSION_DEBOUNCE_SECONDS
+        self.auto_mode_grace = AUTO_MODE_GRACE_SECONDS
+        self.auto_approve_grace = AUTO_APPROVE_GRACE_SECONDS
         # Per subscription: the sessions its device was last shown a notification of, not said settled since.
         self._shown: dict[str, dict[str, float]] = {}
         # Per subscription: previously named in a clear, eligible for retry on visible pushes.
@@ -133,7 +144,33 @@ class PushService:
         """Under the lock: a start in flight began before this session was there."""
         return any(session_id not in known for known in self._starts.values())
 
-    def notify(self, session_id: str) -> int:
+    def _permission_policy(self, view: Session) -> PermissionNotify:
+        return self._permission_notify(view.runtime, view.permission_mode)
+
+    def _watching(self, session_id: str) -> bool:
+        marks = getattr(self.sessions, "marks", None)
+        if marks is None:
+            return False
+        check = getattr(marks, "viewed_within", marks.seen_within)
+        return bool(check(session_id, WATCHING_SECONDS))
+
+    def _attention_delay(self, view: Session) -> float | None:
+        """How long to wait before pushing an attention alert for `view`, or None to suppress it."""
+        if not view.needs_attention or view.notify == NotifyLevel.OFF or view.hidden or self._watching(view.id):
+            return None
+        if view.state != AgentState.NEEDS_PERMISSION:
+            return 0.0
+        policy = self._permission_policy(view)
+        if policy == "skip":
+            return None
+        if view.auto_approve:
+            return self.auto_approve_grace
+        if policy == "defer":
+            interactive = view.state_source == StateSource.SCREEN or bool(view.pending and view.pending.options)
+            return self.permission_debounce if interactive else self.auto_mode_grace
+        return self.permission_debounce
+
+    def notify(self, session_id: str, *, allow_auto_approve_fallback: bool = False) -> int:
         """A session entered a state that needs the owner."""
         with self._lock:
             if self._held(session_id):
@@ -142,6 +179,13 @@ class PushService:
         view = self.sessions.find(session_id)
         if view is None or not view.needs_attention or view.notify == NotifyLevel.OFF:
             return 0
+        if view.hidden or self._watching(session_id):
+            return 0
+        if view.state == AgentState.NEEDS_PERMISSION:
+            if self._permission_policy(view) == "skip":
+                return 0
+            if view.auto_approve and not allow_auto_approve_fallback:
+                return 0
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
 
@@ -433,6 +477,7 @@ class PushService:
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         bus.subscribe("attention:*", queue)
         bus.subscribe("done:*", queue)
+        bus.subscribe("sessions", queue)
         bus.subscribe("claude-login:*", queue)
         bus.subscribe("recovery:*", queue)
         bus.subscribe("fresh_start_failed:*", queue)
@@ -440,62 +485,122 @@ class PushService:
         bus.subscribe("team_trusted:*", queue)
         bus.subscribe("undelivered:*", queue)
         waiting: set[asyncio.Task[None]] = set()  # finished turns waiting for their summary
+        # Deferred attention timers (debounce / auto-mode / auto-approve grace): sid -> (task, expected_state).
+        pending_attention: dict[str, tuple[asyncio.Task[None], AgentState]] = {}
+
+        def cancel_pending(session_id: str) -> None:
+            entry = pending_attention.pop(session_id, None)
+            if entry is not None:
+                entry[0].cancel()
+
+        def plan_attention(session_id: str) -> tuple[bool, float | None, AgentState | None, bool]:
+            """Worker-thread snapshot: (held, delay, state, fallback_auto_approve)."""
+            with self._lock:
+                if self._held(session_id):
+                    return True, None, None, False
+            view = self.sessions.find(session_id)
+            if view is None:
+                return False, None, None, False
+            return False, self._attention_delay(view), view.state, bool(view.auto_approve)
+
+        async def dispatch_delayed(session_id: str, delay: float, expected: AgentState, fallback: bool) -> None:
+            try:
+                await asyncio.sleep(delay)
+                view = await asyncio.to_thread(self.sessions.find, session_id)
+                if view is None or view.state != expected:
+                    return
+                await asyncio.to_thread(self.notify, session_id, allow_auto_approve_fallback=fallback)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("push dispatch failed")
+            finally:
+                current = pending_attention.get(session_id)
+                if current is not None and current[0] is asyncio.current_task():
+                    pending_attention.pop(session_id, None)
+
+        def stale_pending(entries: list[tuple[str, AgentState]]) -> list[str]:
+            stale: list[str] = []
+            for sid, expected in entries:
+                view = self.sessions.find(sid)
+                if view is None or not view.needs_attention or view.state != expected:
+                    stale.append(sid)
+            return stale
+
         # Do not send unsolicited background `kind="clear"` pushes every 30s: Chrome requires every push to
         # display a notification, which left persistent "Notifications cleared" ghost notices on screen.
         # Settled notifications are cleared piggybacked on real pushes and silently when the app is open.
-        while True:
-            topic, payload = await queue.get()
-            kind, session_id = topic.split(":", 1)
-            if kind == "recovery":
+        try:
+            while True:
+                topic, payload = await queue.get()
+                if topic == "sessions":
+                    if pending_attention:
+                        snapshot = [(sid, expected) for sid, (_, expected) in pending_attention.items()]
+                        for sid in await asyncio.to_thread(stale_pending, snapshot):
+                            cancel_pending(sid)
+                    continue
+                kind, session_id = topic.split(":", 1)
+                if kind == "recovery":
+                    try:
+                        await asyncio.to_thread(self.notify_interrupted, int(payload or 0))
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "fresh_start_failed":
+                    try:
+                        await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "undelivered":
+                    try:
+                        title, body = payload
+                        await asyncio.to_thread(self.notify_undelivered, session_id, str(title), str(body))
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "ended":
+                    try:
+                        title, body = payload
+                        await asyncio.to_thread(self.notify_ended, session_id, str(title), str(body))
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "team_trusted":
+                    told = payload if isinstance(payload, dict) else {}
+                    try:
+                        await asyncio.to_thread(
+                            self.notify_team_trusted, session_id, str(told.get("folder")), str(told.get("project"))
+                        )
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "claude-login":
+                    try:
+                        await asyncio.to_thread(self.notify_login_expired)
+                    except Exception:
+                        logger.exception("push dispatch failed")
+                    continue
+                if kind == "done":
+                    task = asyncio.create_task(self._finished(session_id))
+                    waiting.add(task)
+                    task.add_done_callback(waiting.discard)
+                    continue
+                cancel_pending(session_id)
                 try:
-                    await asyncio.to_thread(self.notify_interrupted, int(payload or 0))
+                    held, delay, state, fallback = await asyncio.to_thread(plan_attention, session_id)
+                    if held or delay == 0.0:
+                        await asyncio.to_thread(self.notify, session_id)
+                    elif delay is not None and state is not None:
+                        task = asyncio.create_task(dispatch_delayed(session_id, delay, state, fallback))
+                        pending_attention[session_id] = (task, state)
                 except Exception:
                     logger.exception("push dispatch failed")
-                continue
-            if kind == "fresh_start_failed":
-                try:
-                    await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
-                except Exception:
-                    logger.exception("push dispatch failed")
-                continue
-            if kind == "undelivered":
-                try:
-                    title, body = payload
-                    await asyncio.to_thread(self.notify_undelivered, session_id, str(title), str(body))
-                except Exception:
-                    logger.exception("push dispatch failed")
-                continue
-            if kind == "ended":
-                try:
-                    title, body = payload
-                    await asyncio.to_thread(self.notify_ended, session_id, str(title), str(body))
-                except Exception:
-                    logger.exception("push dispatch failed")
-                continue
-            if kind == "team_trusted":
-                told = payload if isinstance(payload, dict) else {}
-                try:
-                    await asyncio.to_thread(
-                        self.notify_team_trusted, session_id, str(told.get("folder")), str(told.get("project"))
-                    )
-                except Exception:
-                    logger.exception("push dispatch failed")
-                continue
-            if kind == "claude-login":
-                try:
-                    await asyncio.to_thread(self.notify_login_expired)
-                except Exception:
-                    logger.exception("push dispatch failed")
-                continue
-            if kind == "done":
-                task = asyncio.create_task(self._finished(session_id))
-                waiting.add(task)
-                task.add_done_callback(waiting.discard)
-                continue
-            try:
-                await asyncio.to_thread(self.notify, session_id)
-            except Exception:
-                logger.exception("push dispatch failed")
+        finally:
+            for task, _ in pending_attention.values():
+                task.cancel()
+            if pending_attention:
+                await asyncio.gather(*(task for task, _ in pending_attention.values()), return_exceptions=True)
 
     async def _clear_loop(self) -> None:
         """Every CLEAR_SECONDS: notifications that no longer matter, taken away where that is safe."""

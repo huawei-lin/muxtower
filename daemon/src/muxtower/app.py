@@ -111,7 +111,7 @@ from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download
 from muxtower.runtimes.model_discovery import ModelCatalog
-from muxtower.runtimes.spec import Runtime, load_runtimes
+from muxtower.runtimes.spec import PermissionNotify, Runtime, load_runtimes
 from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
 from muxtower.search.indexer import Indexer
@@ -424,9 +424,27 @@ def create_app(
     concierge.starts.name_given = lambda: feature_settings.explicit("concierge.name")[0]
     if not concierge_wanted():  # off (as set, or by default): the device token a concierge before had goes, once
         retire_token(tokens, concierge_store, concierge_store.load())
+
+    def permission_notify_of(runtime: str, mode_id: str | None) -> PermissionNotify:
+        if not mode_id:
+            return "always"
+        spec = specs.get(runtime) or shipped_spec(runtime)
+        if spec is None:
+            return "always"
+        for mode in spec.permission_modes:
+            if mode.id == mode_id:
+                return mode.permission_notify
+        return "always"
+
     sender = WebPushSender(settings.state_dir, subject(settings.push_contact, settings.public_url))
     push = PushService(
-        SqliteSubscriptionRepository(db), sender, directory, daemon_name, tokens.exists, SqliteShownStore(db)
+        SqliteSubscriptionRepository(db),
+        sender,
+        directory,
+        daemon_name,
+        tokens.exists,
+        SqliteShownStore(db),
+        permission_notify=permission_notify_of,
     )
     plan_reader, plan_book = wire_plan_usage(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
