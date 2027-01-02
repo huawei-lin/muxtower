@@ -83,3 +83,50 @@ it('gives ⌘K its picker while it shows', () => {
   unmount()
   expect(useAttachPickers.getState().pickers['nas/s1']).toBeUndefined()
 })
+
+it('lets the photo picker select videos (mp4 with preview, mov as a file) and upload them', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:vid', revokeObjectURL: () => undefined }))
+  render(<InputBar daemonId="nas" sessionId="s1" images />)
+  const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
+  expect(library.accept).toBe('image/*,video/*')
+  const mp4 = made('demo.mp4', 400, 'video/mp4')
+  const mov = made('clip.MOV', 500, 'video/quicktime')
+  await act(async () => {
+    fireEvent.change(library, { target: { files: [mp4, mov] } })
+  })
+  expect(uploads.map((u) => u.file.name)).toEqual(['demo.mp4', 'clip.MOV'])
+  expect(screen.getByRole('button', { name: 'Play demo.mp4' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Play clip.MOV' })).toBeNull()
+  expect(chip(/clip\.MOV, uploading/)).toBeTruthy()
+  await act(async () => {
+    uploads[0]!.ok(attachment('v1', 'demo.mp4'))
+    uploads[1]!.ok(attachment('v2', 'clip.MOV'))
+  })
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+  await vi.waitFor(() => expect(mutate).toHaveBeenCalledOnce())
+  expect(mutate.mock.calls[0]![0]).toEqual({ text: '', enter: true, images: [], attachments: ['v1', 'v2'] })
+})
+
+it('splits a mixed photo + video pick from the photo picker into images and file attachments', async () => {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 100, height: 100, close() {} }))
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:media', revokeObjectURL: () => undefined }))
+  render(<InputBar daemonId="nas" sessionId="s1" images />)
+  const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
+  const photo = made('shot.png', 120, 'image/png')
+  const video = made('screen.mp4', 600, 'video/mp4')
+  await act(async () => {
+    fireEvent.change(library, { target: { files: [photo, video] } })
+  })
+  await screen.findByRole('img', { name: 'Picture 1' })
+  expect(uploads.map((u) => u.file.name)).toEqual(['screen.mp4'])
+  await act(async () => uploads[0]!.ok(attachment('v1', 'screen.mp4')))
+  fireEvent.change(box(), { target: { value: 'check both' } })
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+  await vi.waitFor(() => expect(mutate).toHaveBeenCalledOnce())
+  expect(mutate.mock.calls[0]![0]).toMatchObject({
+    text: 'check both',
+    enter: true,
+    images: [{ media_type: 'image/png' }],
+    attachments: ['v1'],
+  })
+})

@@ -425,7 +425,8 @@ describe('InputBar', () => {
     const touch = render(<InputBar daemonId="nas" sessionId="s1" images />)
     const photos = screen.getByRole('button', { name: 'Add photos' })
     const library = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
-    expect(library.accept).toBe('image/*')
+    expect(library.accept).toBe('image/*,video/*')
+    expect(library.multiple).toBe(true)
     expect(library.hasAttribute('capture')).toBe(false) // the library, not the camera
     const opened = vi.spyOn(library, 'click')
     fireEvent.click(photos)

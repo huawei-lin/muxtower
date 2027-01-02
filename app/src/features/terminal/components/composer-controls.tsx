@@ -20,10 +20,10 @@ export type AttachRefs = {
   file: RefObject<HTMLInputElement | null>
 }
 
-/** The composer's three unseen pickers: the photo library (pictures only), the camera, any file. */
+/** The composer's three unseen pickers: the photo library (photos and videos), the camera, any file. */
 export function AttachPickers({ refs, onPicked }: { refs: AttachRefs; onPicked: (files: FileList | null) => void }) {
   const pickers = [
-    { key: 'photos', ref: refs.photos, accept: 'image/*' },
+    { key: 'photos', ref: refs.photos, accept: 'image/*,video/*' },
     { key: 'camera', ref: refs.camera, accept: 'image/*', capture: 'environment' as const },
     { key: 'file', ref: refs.file },
   ]
@@ -52,7 +52,7 @@ export function PhotoButton({ picker }: { picker: RefObject<HTMLInputElement | n
   return (
     <ToolbarButton
       aria-label="Add photos"
-      title="Add photos (or paste or drop pictures in the box)"
+      title="Add photos or videos (or paste or drop files in the box)"
       onPointerDown={keepFocus} // keep the phone keyboard as it is
       onClick={() => picker.current?.click()}
     >
